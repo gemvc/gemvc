@@ -4,6 +4,8 @@ namespace Gemvc\Http;
 
 use Gemvc\Helper\TypeChecker;
 use Gemvc\Helper\TypeHelper;
+use Gemvc\Http\Components\RequestObjectMapper;
+use Gemvc\Http\Components\RequestSchemaValidator;
 use Gemvc\Http\JWTToken;
 use Gemvc\Http\Response;
 use Gemvc\Http\JsonResponse;
@@ -791,16 +793,12 @@ class Request
 
     public function setPostToObject(object $class): bool
     {
-        try {
-            foreach ($this->post as $key => $value) {
-                if (property_exists($class, $key)) {
-                    $class->$key = $value;
-                }
-            }
-            return true;
-        } catch (\Exception $e) {
-            return $this->setErrorResponse(["Error mapping post data to object: " . $e->getMessage()], 422);
+        $errors = RequestObjectMapper::setPost($this->post, $class);
+        if ($errors !== []) {
+            return $this->setErrorResponse($errors, 422);
         }
+
+        return true;
     }
 
     /**
@@ -816,44 +814,9 @@ class Request
      */
     public function validateStringPosts(array $stringPosts): bool
     {
-        $errors = [];
-
-        foreach ($stringPosts as $key => $constraint) {
-            // Check if POST key exists
-            if (!isset($this->post[$key])) {
-                $errors[] = "Missing POST key '$key'";
-                continue;  // Skip further checks if key is missing
-            }
-
-            // Set default min and max values
-            $min = 0;
-            $max = PHP_INT_MAX;
-
-            // Parse the constraint string if provided
-            if (!empty($constraint)) {
-                list($minConstraint, $maxConstraint) = explode('|', $constraint) + [0, null];
-                if (is_numeric($minConstraint)) {
-                    $min = (int) $minConstraint;
-                }
-                if (is_numeric($maxConstraint)) {
-                    $max = (int) $maxConstraint;
-                }
-            }
-            if (!is_string($this->post[$key])) {
-                $errors[] = "POST key '$key' is not a string";
-                continue;
-            }
-
-            // Validate string length against min and max constraints
-            $stringLength = strlen($this->post[$key]);
-            if ($stringLength < $min || $stringLength > $max) {
-                $errors[] = "String length for post '$key' is {$stringLength}, which is outside the range ({$min}-{$max})";
-            }
-        }
-
-        // If errors were found, set them and return false
-        if (!empty($errors)) {
-            $this->error = implode(', ', $errors);  // Combine all errors into a single string
+        $errors = RequestSchemaValidator::validateStringLengths($this->post, $stringPosts);
+        if ($errors !== []) {
+            $this->error = implode(', ', $errors);
             return false;
         }
 
@@ -953,85 +916,24 @@ class Request
      */
     private function mapPayloadToObject(?array $sourceData, object $object, ?array $manualMap, string $sourceName): null|object
     {
-        if (!is_array($sourceData) || count($sourceData) === 0) {
-            $this->setErrorResponse(["No {$sourceName} data available"], 422);
+        $result = RequestObjectMapper::mapPayload($sourceData, $object, $manualMap, $sourceName);
+        if ($result['errors'] !== []) {
+            $this->setErrorResponse($result['errors'], 422);
             return null;
         }
 
-        if ($manualMap === null) {
-            return $this->_mapArrayToObject($sourceData, $object, $sourceName);
-        }
-
-        $errors = [];
-        foreach ($manualMap as $keyName => $value) {
-            if (!isset($sourceData[$keyName])) {
-                $errors[] = "Manual map {$sourceName} {$keyName} not found in request";
-                continue;
-            }
-            try {
-                if (str_ends_with($value, '()')) {
-                    $methodName = substr($value, 0, -2);
-                    if (method_exists($object, $methodName)) {
-                        $object->$methodName($sourceData[$keyName]);
-                    } else {
-                        $errors[] = "Method {$value} not found in " . get_class($object);
-                    }
-                } else {
-                    if (property_exists($object, $keyName)) {
-                        $object->$keyName = $sourceData[$keyName];
-                    } else {
-                        $errors[] = "Property {$keyName} not found in " . get_class($object);
-                    }
-                }
-            } catch (\Exception $e) {
-                $errors[] = "Error mapping {$sourceName} {$keyName}: " . $e->getMessage();
-            }
-        }
-
-        if (!empty($errors)) {
-            $this->setErrorResponse($errors, 422);
-            return null;
-        }
-
-        return $object;
-    }
-
-    /**
-     * @param array<mixed, mixed> $assoc_array
-     */
-    private function _mapArrayToObject(array $assoc_array, object $object, string $method): null|object
-    {
-        try {
-            foreach ($assoc_array as $keyName => $value) {
-                if (property_exists($object, $keyName)) {
-                    $object->$keyName = $value;
-                }
-            }
-            return $object;
-        } catch (\Exception $e) {
-            $errorMsg = "$method $keyName cannot be set to " . get_class($object) . " because: " . $e->getMessage();
-            $this->setErrorResponse([$errorMsg], 422);
-            return null;
-        }
+        return $result['object'];
     }
 
     public static function mapPost(Request $request, object $object): null|object
     {
-        $name = get_class($object);
-        $errors = [];
-        
-        try {
-            foreach ($request->post as $postName => $value) {
-                if (property_exists($object, $postName)) {
-                    $object->$postName = $value;
-                }
-            }
-            return $object;
-        } catch (\Exception $e) {
-            $errorMsg = "Post $postName cannot be set to $name because: " . $e->getMessage();
-            $request->setErrorResponse([$errorMsg], 422);
+        $result = RequestObjectMapper::mapArray($request->post, $object, 'Post');
+        if ($result['errors'] !== []) {
+            $request->setErrorResponse($result['errors'], 422);
             return null;
         }
+
+        return $result['object'];
     }
 
     /**
@@ -1056,7 +958,6 @@ class Request
         return false;
     }
 
-    // Private methods
     /**
      * @param  array<string> $schemaDefinition Define data schema for validation
      * @param  string $dataSource Which data source to validate ('post', 'get', 'put', 'patch')
@@ -1064,7 +965,6 @@ class Request
      */
     private function defineSchema(array $schemaDefinition, string $dataSource): bool
     {
-        // Get the correct data source
         $target = match($dataSource) {
             'get' => $this->get,
             'put' => $this->put,
@@ -1072,131 +972,17 @@ class Request
             default => $this->post,
         };
 
-        // Validate that target is an array
-        if (!is_array($target)) {
-            return $this->setErrorResponse(["There is no $dataSource data"], 422);
+        $result = RequestSchemaValidator::validateSchema($target, $schemaDefinition, $dataSource);
+        if ($result['errors'] !== []) {
+            return $this->setErrorResponse($result['errors'], $result['status']);
         }
 
-        // Separate required and optional fields
-        $required = [];
-        $optional = [];
-        $allFields = [];
-        
-        foreach ($schemaDefinition as $fieldKey => $fieldType) {
-            if (substr($fieldKey, 0, 1) === '?') {
-                $fieldName = ltrim($fieldKey, '?');
-                $optional[$fieldName] = $fieldType;
-                $allFields[$fieldName] = $fieldType;
-            } else {
-                $required[$fieldKey] = $fieldType;
-                $allFields[$fieldKey] = $fieldType;
-            }
-        }
-
-        // Step 1: Check for unwanted fields
-        $errors = [];
-        foreach ($target as $fieldName => $fieldValue) {
-            if (!array_key_exists($fieldName, $allFields)) {
-                $errors[] = "Unwanted $dataSource field: $fieldName";
-            }
-        }
-        
-        if (!empty($errors)) {
-            return $this->setErrorResponse($errors, 400);
-        }
-
-        // Step 2: Check for required fields existence
-        foreach ($required as $fieldName => $fieldType) {
-            if (!array_key_exists($fieldName, $target) || $this->isMissingRequiredValue($target[$fieldName], $fieldType)) {
-                $errors[] = "Missing required field: $fieldName";
-            }
-        }
-        
-        if (!empty($errors)) {
-            return $this->setErrorResponse($errors, 400);
-        }
-
-        // Step 3: Validate required fields data types
-        foreach ($required as $fieldName => $fieldType) {
-            if (!TypeChecker::check($fieldType, $target[$fieldName])) {
-                $errors[] = "Invalid value for required field $fieldName, expected type: $fieldType";
-            }
-        }
-        
-        if (!empty($errors)) {
-            return $this->setErrorResponse($errors, 400);
-        }
-
-        // Step 4: Validate optional fields if they are present
-        foreach ($optional as $fieldName => $fieldType) {
-            if (array_key_exists($fieldName, $target) && !$this->isOptionalFieldEmpty($target[$fieldName], $fieldType)) {
-                if (!TypeChecker::check($fieldType, $target[$fieldName])) {
-                    $errors[] = "Invalid value for optional field $fieldName, expected type: $fieldType";
-                }
-            }
-        }
-        
-        if (!empty($errors)) {
-            return $this->setErrorResponse($errors, 400);
-        }
-
-        // All validations passed
         return true;
     }
 
     private function decimalValueToString(mixed $value): string|false
     {
-        if (is_string($value)) {
-            return trim($value);
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return (string) $value;
-        }
-
-        return false;
-    }
-
-    private function isMissingRequiredValue(mixed $value, string $fieldType): bool
-    {
-        if ($value === null) {
-            return true;
-        }
-
-        if ($this->allowsZeroAsPresent($fieldType)) {
-            if (is_string($value) && trim($value) === '') {
-                return true;
-            }
-
-            return false;
-        }
-
-        return empty($value);
-    }
-
-    private function isOptionalFieldEmpty(mixed $value, string $fieldType): bool
-    {
-        if ($value === null) {
-            return true;
-        }
-
-        if ($this->allowsZeroAsPresent($fieldType)) {
-            return is_string($value) && trim($value) === '';
-        }
-
-        return empty($value);
-    }
-
-    /** Numeric schema types treat 0 / "0.00" as present (not empty). */
-    private function allowsZeroAsPresent(string $fieldType): bool
-    {
-        $baseType = strtolower(ltrim($fieldType, '?'));
-
-        if (str_starts_with($baseType, 'decimal')) {
-            return true;
-        }
-
-        return in_array($baseType, ['int', 'integer', 'float', 'double', 'number', 'positive_int', 'timestamp'], true);
+        return RequestSchemaValidator::decimalValueToString($value);
     }
 
 }
