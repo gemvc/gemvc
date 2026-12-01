@@ -373,7 +373,7 @@ class Request
                 if (in_array($this->get["sort_by_asc"], $sortableGetValues)) {
                     $this->_sort_by_asc = $this->get["sort_by_asc"];
                 } else {
-                    $this->error .= "invalid search value type for" . $this->get["sort_by"];
+                    $this->error .= "invalid search value type for" . $this->get["sort_by_asc"];
                     $this->response = Response::badRequest($this->error);
                     return false;
                 }
@@ -914,51 +914,9 @@ class Request
      * @param array<string>|null  $manualMap
      * @return object|null
      */
-    public function mapPostToObject(object $object, ?array $manualMap = null): null|object  
+    public function mapPostToObject(object $object, ?array $manualMap = null): null|object
     {
-        if(count($this->post) == 0){
-            $this->setErrorResponse(["No post data available"], 422);
-            return null;
-        }
-        
-        if($manualMap == null){
-            return $this->_mapArrayToObject($this->post, $object, 'post');
-        }
-        $errors = [];
-        
-        foreach ($manualMap as $keyName => $value) {
-            if(!isset($this->post[$keyName])){
-                $errors[] = "Manual map post $keyName not found in request";
-            }
-            try{
-                if(str_ends_with($value,'()')){
-                    $methodName = substr($value, 0, -2);
-                    if(method_exists($object, $methodName)){
-                       $object->$methodName($this->post[$keyName]);
-                    }
-                    else{
-                        $errors[] = "Method $value not found in " . get_class($object);
-                    }
-                }
-                else{
-                    if(property_exists($object, $keyName)){
-                        $object->$keyName = $this->post[$keyName];
-                    }
-                    else{
-                        $errors[] = "Property $keyName not found in " . get_class($object);
-                    }
-                }
-            }catch(\Exception $e){
-                $errors[] = "Error mapping post $keyName: " . $e->getMessage();
-            }
-        }
-        
-        if(!empty($errors)){
-            $this->setErrorResponse($errors, 422);
-            return null;
-        }
-        
-        return $object;
+        return $this->mapPayloadToObject($this->post, $object, $manualMap, 'post');
     }
 
     /**
@@ -969,51 +927,9 @@ class Request
      * @param array<string>|null  $manualMap
      * @return object|null
      */
-    public function mapPutToObject(object $object, ?array $manualMap = null): null|object  
+    public function mapPutToObject(object $object, ?array $manualMap = null): null|object
     {
-        if(!is_array($this->put) || count($this->put) == 0){
-            $this->setErrorResponse(["No put data available"], 422);
-            return null;
-        }
-        
-        if($manualMap == null){
-            return $this->_mapArrayToObject($this->put, $object, 'put');
-        }
-        $errors = [];
-        
-        foreach ($manualMap as $keyName => $value) {
-            if(!isset($this->put[$keyName])){
-                $errors[] = "Manual map put $keyName not found in request";
-            }
-            try{
-                if(str_ends_with($value,'()')){
-                    $methodName = substr($value, 0, -2);
-                    if(method_exists($object, $methodName)){
-                       $object->$methodName($this->put[$keyName]);
-                    }
-                    else{
-                        $errors[] = "Method $value not found in " . get_class($object);
-                    }
-                }
-                else{
-                    if(property_exists($object, $keyName)){
-                        $object->$keyName = $this->put[$keyName];
-                    }
-                    else{
-                        $errors[] = "Property $keyName not found in " . get_class($object);
-                    }
-                }
-            }catch(\Exception $e){
-                $errors[] = "Error mapping put $keyName: " . $e->getMessage();
-            }
-        }
-        
-        if(!empty($errors)){
-            $this->setErrorResponse($errors, 422);
-            return null;
-        }
-        
-        return $object;
+        return $this->mapPayloadToObject($this->put, $object, $manualMap, 'put');
     }
 
     /**
@@ -1026,37 +942,49 @@ class Request
      */
     public function mapPatchToObject(object $object, ?array $manualMap = null): null|object
     {
-        if (!is_array($this->patch) || count($this->patch) == 0) {
-            $this->setErrorResponse(["No patch data available"], 422);
+        return $this->mapPayloadToObject($this->patch, $object, $manualMap, 'patch');
+    }
+
+    /**
+     * Shared mapper for POST/PUT/PATCH payloads onto an object (auto or manual map).
+     *
+     * @param array<mixed>|null $sourceData
+     * @param array<string>|null $manualMap
+     */
+    private function mapPayloadToObject(?array $sourceData, object $object, ?array $manualMap, string $sourceName): null|object
+    {
+        if (!is_array($sourceData) || count($sourceData) === 0) {
+            $this->setErrorResponse(["No {$sourceName} data available"], 422);
             return null;
         }
 
-        if ($manualMap == null) {
-            return $this->_mapArrayToObject($this->patch, $object, 'patch');
+        if ($manualMap === null) {
+            return $this->_mapArrayToObject($sourceData, $object, $sourceName);
         }
-        $errors = [];
 
+        $errors = [];
         foreach ($manualMap as $keyName => $value) {
-            if (!isset($this->patch[$keyName])) {
-                $errors[] = "Manual map patch $keyName not found in request";
+            if (!isset($sourceData[$keyName])) {
+                $errors[] = "Manual map {$sourceName} {$keyName} not found in request";
+                continue;
             }
             try {
                 if (str_ends_with($value, '()')) {
                     $methodName = substr($value, 0, -2);
                     if (method_exists($object, $methodName)) {
-                        $object->$methodName($this->patch[$keyName]);
+                        $object->$methodName($sourceData[$keyName]);
                     } else {
-                        $errors[] = "Method $value not found in " . get_class($object);
+                        $errors[] = "Method {$value} not found in " . get_class($object);
                     }
                 } else {
                     if (property_exists($object, $keyName)) {
-                        $object->$keyName = $this->patch[$keyName];
+                        $object->$keyName = $sourceData[$keyName];
                     } else {
-                        $errors[] = "Property $keyName not found in " . get_class($object);
+                        $errors[] = "Property {$keyName} not found in " . get_class($object);
                     }
                 }
             } catch (\Exception $e) {
-                $errors[] = "Error mapping patch $keyName: " . $e->getMessage();
+                $errors[] = "Error mapping {$sourceName} {$keyName}: " . $e->getMessage();
             }
         }
 

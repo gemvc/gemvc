@@ -9,7 +9,6 @@ use Gemvc\Core\GEMVCErrorHandler;
 use Gemvc\Http\HtmlResponse;
 use Gemvc\Helper\ProjectHelper;
 use Gemvc\Core\Apm\ApmFactory;
-use Gemvc\Core\Apm\ApmInterface;
 
 if(ProjectHelper::isDevEnvironment()) {
     ini_set('display_errors', 1);
@@ -34,12 +33,6 @@ class Bootstrap
      * @var array<GemvcError>
      */
     private array $errors = [];
-    
-    /**
-     * APM instance for request tracing (optional)
-     * @var ApmInterface|null
-     */
-    private ?ApmInterface $apm = null;
 
     public function __construct(Request $request)
     {
@@ -63,16 +56,7 @@ class Bootstrap
      */
     private function initializeApm(): void
     {
-        $apmName = ApmFactory::isEnabled();
-        if (!$apmName) {
-            return;
-        }
-        $this->apm = ApmFactory::create($this->request);
-        // Explicitly set $request->apm to ensure it's available for ApiService, Controller, etc.
-        // This ensures trace context propagation even if ApmFactory doesn't set it
-        if ($this->apm !== null) {
-            $this->request->setApm($this->apm);
-        }
+        ApiRequestDispatcher::initializeApm($this->request);
     }
 
     private function runApp(): void
@@ -431,25 +415,7 @@ class Bootstrap
      */
     private function recordExceptionInApm(\Throwable $exception): void
     {
-        // Use APM instance from Request (initialized in constructor)
-        // Fallback to creating APM if not initialized (edge case: exception before initialization)
-        $apm = $this->request->apm ?? null;
-        if ($apm === null) {
-            // Fallback: try to create APM for exception logging
-            $apmName = ApmFactory::isEnabled();
-            if ($apmName) {
-                $apm = ApmFactory::create($this->request);
-                // Explicitly set $request->apm to ensure it's available for subsequent operations
-                if ($apm !== null) {
-                    $this->request->setApm($apm);
-                }
-            }
-        }
-        
-        if ($apm !== null) {
-            // ApmInterface::recordException() already has graceful error handling
-            $apm->recordException([], $exception);
-        }
+        ApiRequestDispatcher::recordExceptionInApm($this->request, $exception);
     }
     
     /**
