@@ -70,6 +70,7 @@
     },
     "require-dev": {
         "gemvc/cli-dev": "^1.3",
+        "gemvc/dev-ui": "^1.0",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^10.1",
         "webonyx/graphql-php": "^15"
