@@ -3,8 +3,6 @@
 namespace Gemvc\Http;
 
 use Gemvc\Core\Apm\ApmFactory;
-use Gemvc\Core\Apm\ApmInterface;
-use Gemvc\Helper\ProjectHelper;
 
 /**
  * this class is responsible for creating consistently formatted structured JSON responses to use in API

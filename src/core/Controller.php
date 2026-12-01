@@ -6,7 +6,6 @@ use Gemvc\Database\Table;
 use Gemvc\Http\JsonResponse;
 use Gemvc\Http\Request;
 use Gemvc\Http\Response;
-use Gemvc\Core\Apm\ApmFactory;
 use Gemvc\Core\Apm\ApmInterface;
 use Gemvc\Helper\ProjectHelper;
 

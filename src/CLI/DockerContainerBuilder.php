@@ -1160,30 +1160,6 @@ class DockerContainerBuilder extends Command
     }
     
     /**
-     * Remove existing containers
-     * 
-     * @param array<string> $containerNames
-     * @return void
-     * @phpstan-ignore-next-line method.unused
-     */
-    private function removeContainers(array $containerNames): void
-    {
-        $this->info("Removing existing containers...");
-        
-        foreach ($containerNames as $containerName) {
-            $output = [];
-            $returnCode = 0;
-            exec("docker rm -f {$containerName} 2>&1", $output, $returnCode);
-            
-            if ($returnCode === 0) {
-                $this->info("✓ Removed container: {$containerName}");
-            } else {
-                $this->warning("Could not remove container: {$containerName}");
-            }
-        }
-    }
-    
-    /**
      * Build and start Docker containers
      * 
      * @return void

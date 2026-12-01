@@ -387,16 +387,6 @@ class Bootstrap
         $this->request->setMethodName($method);
     }
 
-    /**
-     * @deprecated Use GemvcError and GEMVCErrorHandler::handleErrors() instead
-     * This method is kept for backward compatibility but should not be used in new code
-     */
-    private function showNotFound(string $message): void
-    {
-        $error = new GemvcError($message, 404, __FILE__, __LINE__);
-        GEMVCErrorHandler::handleErrors([$error]);
-    }
-
     private function showWebNotFound(): void
     {
         header('HTTP/1.0 404 Not Found');
@@ -405,22 +395,6 @@ class Bootstrap
             include $custom404Path;
         } else {
             $this->show404Error();
-        }
-    }
-    
-    /**
-     * Show 500 server error page
-     * 
-     * @param \Throwable $exception The exception that caused the error
-     * @return void
-     */
-    private function showServerError(\Throwable $exception): void
-    {
-        $debugMode = ($_ENV['DEBUG'] ?? false) === true || ($_ENV['DEBUG'] ?? false) === 'true';
-        $templatePath = $this->getTemplatePath('error-500.php');
-        
-        if (file_exists($templatePath)) {
-            include $templatePath;
         }
     }
     

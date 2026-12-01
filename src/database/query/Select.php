@@ -6,7 +6,6 @@ namespace Gemvc\Database\Query;
 use Gemvc\Database\PdoQuery;
 use Gemvc\Database\QueryBuilderInterface;
 use Gemvc\Database\QueryBuilder;
-use Gemvc\Database\SqlEnumCondition;
 
 class Select implements QueryBuilderInterface
 {

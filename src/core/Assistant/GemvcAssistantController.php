@@ -7,7 +7,6 @@ use Gemvc\Core\Controller;
 use Gemvc\Http\Request;
 use Gemvc\Http\JsonResponse;
 use Gemvc\Http\HtmlResponse;
-use Gemvc\Http\Response;
 
 class GemvcAssistantController extends Controller
 {
