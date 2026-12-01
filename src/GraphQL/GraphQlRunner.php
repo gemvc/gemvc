@@ -33,11 +33,13 @@ final class GraphQlRunner
         $this->request = $request;
     }
 
+    /** Create a runner bound to the current HTTP Request. */
     public static function fromRequest(Request $request): self
     {
         return new self($request);
     }
 
+    /** Return a clone configured with an explicit webonyx GraphQL Schema instance. */
     public function withSchema(Schema $schema): self
     {
         $clone = clone $this;
@@ -46,6 +48,7 @@ final class GraphQlRunner
         return $clone;
     }
 
+    /** Return a clone configured with a custom schema file path (default: `app/graphql/schema.php`). */
     public function withSchemaPath(string $path): self
     {
         $clone = clone $this;
@@ -54,6 +57,12 @@ final class GraphQlRunner
         return $clone;
     }
 
+    /**
+     * Execute the GraphQL operation from POST (`query`, optional `variables`, `operationName`).
+     *
+     * Returns HTTP 200 GraphQL spec `{data, errors}` (via {@see GraphQlJsonResponse}),
+     * HTTP 400 on missing query, or HTTP 500 if `webonyx/graphql-php` or schema is missing.
+     */
     public function execute(): JsonResponse
     {
         if (!class_exists(GraphQL::class)) {

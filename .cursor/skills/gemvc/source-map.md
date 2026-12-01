@@ -55,7 +55,7 @@ Verified against `docs/` + source (2026-08).
 
 | Class | Path | Must know |
 |-------|------|-----------|
-| `SecurityManager` | `src/core/SecurityManager.php` | **OpenSwoole only** early path/extension deny + normalize |
+| `SecurityManager` | `src/core/SecurityManager.php` | Worker early path/extension deny + normalize (OpenSwoole & FrankenPHP worker) |
 | Apache `.htaccess` | `src/startup/apache/.htaccess` | Rewrite + deny sensitive paths |
 | `GemvcError` / `GEMVCErrorHandler` | `src/core/` | Structured JSON errors |
 
@@ -63,9 +63,10 @@ Verified against `docs/` + source (2026-08).
 
 | Class | Path | Must know |
 |-------|------|-----------|
-| `Table` | `src/database/Table.php` | Fluent select/where/run; `_detectPrimaryKey`; `setPrimaryKey` after parent ctor |
+| `Table` | `src/database/Table.php` | Fluent select/where/run; `_detectPrimaryKey`; `setPrimaryKey` after parent ctor; `payloadFields()` |
 | `CrudOperationsTrait` | `src/database/TableComponents/` | insert/update/delete; skip `_` props |
 | `PropertyCaster` | `src/database/TableComponents/` | `$_type_map` incl. decimal-as-string |
+| `PayloadMetadata` | `src/database/TableComponents/` | Public non-`_` payload field metadata for docs & `createList()` |
 | `ViewTable` / `ViewGenerator` | `src/database/` | SQL views; read-only writes; migrate CREATE VIEW |
 | `TableMigrateOrder` | `src/database/` | FK + `viewDependsOn` for `db:migrate --all` |
 | `Schema` | `src/database/Schema.php` | Migrate constraints DSL |
@@ -82,7 +83,8 @@ Connections live in **`gemvc/connection-pdo`** / **`connection-openswoole`** (no
 | Piece | Path | Must know |
 |-------|------|-----------|
 | `ApiDocGenerator` | `src/core/ApiDocGenerator.php` | Reflect API + `@http` + schema regex |
-| `Documentation` | `src/core/Documentation.php` | HTML/JSON doc UI |
+| `Documentation` | `src/core/Documentation.php` | HTML/JSON doc UI + Postman export |
+| `ResponseExampleResolver` / `Loader` | `src/core/Documentation/` | Resolves `mockResponse` > `app/response_example/*.json` > payload inference |
 | CLI entry | `bin/gemvc` | Dispatch; library has `init`, `db:migrate`; cli-dev commands via class_exists |
 | Init / migrate | `src/CLI/commands/` | InitProject, DbMigrate (`--default <value>`, `--force`, …) |
 | APM trait / test | `src/core/Apm/` | Tracing helpers; providers are external packages |
@@ -100,7 +102,7 @@ Installed here (this repo has **no** top-level `packages/`). Library engine is `
 | `vendor/gemvc/apm-contracts/src/` | `ApmInterface`, `ApmFactory`, abstract APM |
 | `vendor/gemvc/apm-tracekit/src/` | `TraceKitProvider`, `TraceKitToolkit` |
 | `vendor/gemvc/connection-contracts/src/` | Connection / manager interfaces |
-| `vendor/gemvc/connection-pdo/src/` | PDO adapter (Apache/Nginx/CLI) |
+| `vendor/gemvc/connection-pdo/src/` | PDO adapter (Apache/Nginx/FrankenPHP/CLI) |
 | `vendor/gemvc/connection-openswoole/src/` | Pooled Swoole connections |
 | `vendor/gemvc/cli-base/src/` | `Command`, generators base; `FileSystemManager::copyTemplatesFolder` → library `src/CLI/templates` |
 | `vendor/gemvc/cli-dev/src/Commands/` | `CreateCrud`, `Create*`, `DbList`/`DbDrop`/…, `Admin*` |
@@ -125,9 +127,9 @@ Installed here (this repo has **no** top-level `packages/`). Library engine is `
 
 ## Footguns (agent checklist)
 
-1. Apache expects `/api/...` + `api` hop; Swoole does **not** auto-skip `api` — configure sections or drop prefix
+1. Apache/Nginx/FrankenPHP expect `/api/...` + `api` hop; Swoole does **not** auto-skip `api` — configure sections or drop prefix
 2. `METHOD_IN_URL_SECTION` = **SwooleBootstrap only**
-3. Never `die`/`exit` on Swoole request path — details: [openswoole.md](../../../docs/guides/openswoole.md)
+3. Never `die`/`exit` on Swoole or FrankenPHP worker request paths — details: [openswoole.md](../../../docs/guides/openswoole.md) · [frankenphp.md](../../../docs/guides/frankenphp.md)
 4. Prefer `ApiService` / `ProtectedApiService` on all servers; `Swoole*` are deprecated aliases
 5. `requireAuth` must **throw**; JsonResponse from constructor does not abort method
 6. Auth: missing token **401**; bad verify / wrong role **403**
@@ -139,15 +141,15 @@ Installed here (this repo has **no** top-level `packages/`). Library engine is `
 12. Money = string + decimal type_map
 13. Doc generator defaults `@http` to POST; URL examples may lack `/api`
 14. On deprecated `SwooleApiService`, `validatePosts` now throws — use `safeValidatePosts` for old return style
-14. Prefer contracts (`APM_NAME`, connection packages) over hardcoding TraceKit / PDO pools
-15. `create:*` needs **cli-dev**; templates: project `templates/cli/` then cli-dev vendor; init does **not** ship create stubs from library
-16. CLI: `--default <value>` (space, not `=`); `db:drop --force`; `db:unique table/column`; `create:service X -cmt`
-17. DB: never invent pools — use `DatabaseManagerFactory`; Swoole must `releaseConnection`; PDO persistent default on
-18. Outbound HTTP: use `gemvc/http-client`, not raw curl; FAF = Async (Apache) or SwooleHttpClient (Swoole)
-19. Schema types live in **helper** `TypeChecker` — money = string + `decimal`, never float
+15. Prefer contracts (`APM_NAME`, connection packages) over hardcoding TraceKit / PDO pools
+16. `create:*` needs **cli-dev**; templates: project `templates/cli/` then cli-dev vendor; init does **not** ship create stubs from library
+17. CLI: `--default <value>` (space, not `=`); `db:drop --force`; `db:unique table/column`; `create:service X -cmt`
+18. DB: never invent pools — use `DatabaseManagerFactory`; Swoole must `releaseConnection`; PDO persistent default on
+19. Outbound HTTP: use `gemvc/http-client`, not raw curl; FAF = Async (Apache) or SwooleHttpClient (Swoole)
+20. Schema types live in **helper** `TypeChecker` — money = string + `decimal`, never float
 
 ## Related
 
 - [architecture.md](architecture.md)
-- [../improvements/](../improvements/) — **maintainer backlog only** (not for app developers; not shipped history)
+- [../../improvements/](../../improvements/) — **maintainer backlog only** (not for app developers; not shipped history)
 - [docs/ai/CORE_REFERENCE.md](../../../docs/ai/CORE_REFERENCE.md)

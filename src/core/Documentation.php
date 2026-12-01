@@ -10,6 +10,13 @@ use Gemvc\Http\JsonResponse;
 use Gemvc\Http\Response;
 use Gemvc\Http\HtmlResponse;
 
+/**
+ * Renders live HTML API documentation and Postman collection export at `/api/index/document`.
+ *
+ * Consumes endpoint metadata extracted by {@see ApiDocGenerator} from `app/api/` PHPDoc
+ * (`@http`, `@description`, `@example`, `@hidden`), `define*Schema()` calls, and response examples
+ * resolved via {@see \Gemvc\Core\Documentation\ResponseExampleResolver}.
+ */
 class Documentation
 {
     private ParameterTableGenerator $parameterTableGenerator;

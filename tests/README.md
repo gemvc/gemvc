@@ -206,7 +206,6 @@ class MyApiTest extends ApiTestCase
 
 ## 📚 Resources
 
-- [TEST_STRATEGY.md](../TEST_STRATEGY.md) - Complete test strategy
 - [PHPUnit Documentation](https://phpunit.de/documentation.html)
 - [PHPStan Documentation](https://phpstan.org/)
 

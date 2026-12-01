@@ -163,7 +163,7 @@ Receiver still uses `$this->requireInternalService()`. Details: [security.md](se
 
 ---
 
-## Family trust (outbound HMAC) — low-level
+## Family trust outbound HMAC
 
 Prefer [`ServiceCall`](#servicecall-phase-2b) for sibling calls. For one-off or non-mapped URLs, attach family HMAC with `InternalTrust::callerHeaders()` and send the **same** path + raw body you sign:
 
@@ -215,4 +215,4 @@ Receiver: `$this->requireInternalService()` — [security.md](security.md#family
 
 - Vendor: `vendor/gemvc/http-client/README.md`, `CHANGELOG.md`  
 - Ecosystem: [ecosystem.md](ecosystem.md)  
-- Signatures: [CORE_REFERENCE.md](../ai/CORE_REFERENCE.md#http-client-gemvchttp-client)  
+- Class map: [CORE_REFERENCE.md](../ai/CORE_REFERENCE.md)

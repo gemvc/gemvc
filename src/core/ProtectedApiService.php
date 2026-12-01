@@ -8,7 +8,7 @@ use Gemvc\Http\Request;
  * API service base that requires authentication for every method.
  *
  * Prefer this over {@see ApiService} for authenticated CRUD on **all** servers
- * (Apache, Nginx, OpenSwoole). Keep {@see ApiService} for public endpoints
+ * (Apache, Nginx, FrankenPHP, OpenSwoole). Keep {@see ApiService} for public endpoints
  * (login, register, health, docs).
  *
  *   class User extends ProtectedApiService {
@@ -19,7 +19,7 @@ use Gemvc\Http\Request;
  *
  * {@see ProtectedSwooleApiService} is a deprecated alias of this class.
  *
- * @throws AuthException from the constructor when auth fails (caught by Bootstrap / SwooleBootstrap → 401/403)
+ * @throws AuthException from the constructor when auth fails (caught by Bootstrap / FrankenPhpBootstrap / SwooleBootstrap → 401/403)
  */
 abstract class ProtectedApiService extends ApiService
 {

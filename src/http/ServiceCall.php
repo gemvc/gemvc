@@ -9,8 +9,9 @@ use Gemvc\Core\ServiceMap;
 /**
  * Family microservice caller: discovery (`GEMVC_SERVICES_JSON`) + optional HMAC trust.
  *
- * Delegates to {@see ApiCall} (default sync) or {@see AsyncApiCall} (explicit async).
+ * Delegates to {@see ApiCall} (sync GET/POST) or {@see AsyncApiCall} (async, and sync PUT/PATCH).
  * Encodes JSON payloads **once** and signs those exact bytes when trust is enabled.
+ * Production mapped calls require explicit {@see withInternalTrust()} or {@see withoutInternalTrust()}.
  *
  * @example
  * ServiceCall::to('auth')
@@ -63,24 +64,28 @@ final class ServiceCall
         return new self($serviceName, ServiceMap::baseUrl($serviceName));
     }
 
+    /** Execute synchronously (default). */
     public function sync(): self
     {
         $this->mode = self::MODE_SYNC;
         return $this;
     }
 
+    /** Execute via {@see AsyncApiCall} (required for {@see fireAndForget()}). */
     public function async(): self
     {
         $this->mode = self::MODE_ASYNC;
         return $this;
     }
 
+    /** Sign request with family HMAC headers (`GEMVC_INTERNAL_SECRET`). */
     public function withInternalTrust(): self
     {
         $this->trustMode = true;
         return $this;
     }
 
+    /** Explicitly opt out of family HMAC signing (required alternative in production). */
     public function withoutInternalTrust(): self
     {
         $this->trustMode = false;
@@ -88,8 +93,10 @@ final class ServiceCall
     }
 
     /**
-     * @param float|int $timeout Total timeout seconds
-     * @param float|int $connectTimeout Connect timeout seconds (0 = use $timeout)
+     * Configure total and connect timeouts (truncated to whole seconds via `(int)`).
+     *
+     * @param float|int $timeout Total timeout in seconds
+     * @param float|int $connectTimeout Connect timeout in seconds (0 = use $timeout)
      */
     public function withTimeout(float|int $timeout, float|int $connectTimeout = 0): self
     {
@@ -214,6 +221,7 @@ final class ServiceCall
      * Fire-and-forget (async path only).
      *
      * @throws ServiceCallException
+     * @throws \Gemvc\Core\InternalServiceException
      */
     public function fireAndForget(): bool
     {

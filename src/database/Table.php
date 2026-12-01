@@ -13,11 +13,18 @@ use Gemvc\Database\TableComponents\SoftDeleteOperationsTrait;
 use Gemvc\Http\Request;
 
 /**
- * Base table class for database operations
- * 
- * Provides a fluent interface for database queries and operations using composition with lazy loading
- * 
- * All child classes must implement getTable() method to return the database table name.
+ * Layer 4 physical database table base (`app/table/{Name}Table.php`).
+ *
+ * Conventions & contracts:
+ * - Typed properties map 1:1 to DB columns; declare `protected array $_type_map` (e.g. `'price' => 'decimal'`).
+ * - `_` prefixed properties (e.g. `$_orders`) are ignored in INSERT/UPDATE (use for Model aggregations).
+ * - `protected` properties are DB columns omitted from default API payloads (`payloadFields()` / `createList()`).
+ * - Money/precision: use `public string` + `$_type_map['col'] = 'decimal'` (never `float`).
+ * - Primary key: `public int $id` creates PK/AI via `db:migrate`; call `setPrimaryKey('uuid', 'uuid')` for runtime ORM identity.
+ * - `defineSchema(): array` returns `Schema::*` constraints (`unique`, `index`, `foreignKey`, `check`, `fullText`).
+ * - Concurrent writes: `beginTransaction()` → `select()->...->forUpdate()->run()` → `$this->updateSingleQuery()` → `commit()`.
+ * - For SQL views, extend {@see ViewTable} instead (never `db:migrate` a plain `Table` over a view).
+ * - All subclasses must implement {@see getTable()}.
  */
 abstract class Table
 {

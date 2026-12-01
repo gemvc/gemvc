@@ -1,62 +1,47 @@
-# AI assistants — read this first
+# AI Assistants — Read First
 
 **GEMVC is NOT Laravel or Symfony.** Do not invent routes files, Eloquent, or magic relations.
 
-**How you got here:** root [`.cursorrules`](../../.cursorrules); full briefs [`../AGENTS.md`](../AGENTS.md) / [`../CLAUDE.md`](../CLAUDE.md) / [`../GEMINI.md`](../GEMINI.md); map [`../../llms.txt`](../../llms.txt). Keep using **this** hierarchy for depth — do not invent from training data.
+**Entry points:** root [`.cursorrules`](../../.cursorrules) · briefs [`../AGENTS.md`](../AGENTS.md) / [`../CLAUDE.md`](../CLAUDE.md) / [`../GEMINI.md`](../GEMINI.md) · map [`../../llms.txt`](../../llms.txt).
 
-## Mandatory reading (in order)
+## Mandatory Reading Order
 
-1. **[CANONICAL.md](CANONICAL.md)** — 4-layer rules, Do/Don’t, auth, CRUD patterns, multi-DB, decimal
-2. **[CORE_REFERENCE.md](CORE_REFERENCE.md)** — framework class signatures, schema types (not HTTP endpoint docs)
+1. **[CANONICAL.md](CANONICAL.md)** — 4-layer architecture, auth, CRUD, lists, multi-DB, Do/Don't
+2. **[CORE_REFERENCE.md](CORE_REFERENCE.md)** — class map pointing to inline PHPDoc in `src/` (single source of truth)
 
-Optional machine/IDE mirrors (same content, not required):
-
-- [core-reference.jsonc](core-reference.jsonc)
-- [phpdoc-reference.php](phpdoc-reference.php)
-
-## When you need depth
+## Task-to-Guide Map
 
 | Task | Open |
 |------|------|
-| **All gemvc/* packages (ecosystem)** | [../guides/ecosystem.md](../guides/ecosystem.md) |
-| **`gemvc/helper`** (TypeChecker, CryptHelper, …) | [../guides/helper.md](../guides/helper.md) |
-| **`gemvc/http-client`** (outbound HTTP / ServiceCall) | [../guides/http-client.md](../guides/http-client.md) |
-| Migrations / Table / **ViewTable** / connections | [../guides/database.md](../guides/database.md) (+ [ecosystem](../guides/ecosystem.md)); 4-layer samples: [../examples/README.md](../examples/README.md) |
-| **Lists** `createList` + findable/filterable/sortable | [../guides/controller.md](../guides/controller.md#lists-createlist) (+ [api.md](../guides/api.md#list-allowlists)) |
-| **API** layer (schema / auth / call Controller) | [../guides/api.md](../guides/api.md) |
-| **GraphQL** single endpoint (`/api/Graphql/query`) | [../guides/graphql.md](../guides/graphql.md) |
-| **Controller** orchestration / lists | [../guides/controller.md](../guides/controller.md) |
-| **Model** logic (Table-backed **or** composition; JsonResponse **or** PHP types; money transfers) | [../guides/model.md](../guides/model.md) |
-| HTTP Request lifecycle / adapters | [../guides/http-lifecycle.md](../guides/http-lifecycle.md) |
-| **OpenSwoole isolation / pool / memory / FAQ** | **[../guides/openswoole.md](../guides/openswoole.md)** |
-| **FrankenPHP classic / worker / Caddyfile** | **[../guides/frankenphp.md](../guides/frankenphp.md)** |
-| Install → first API call | [../guides/installation.md](../guides/installation.md) |
-| Framework internals | [../guides/architecture.md](../guides/architecture.md) |
-| Codegen templates | [../guides/templates.md](../guides/templates.md) |
-| `gemvc init` / workflows / cli-dev | [../guides/cli.md](../guides/cli.md) |
-| Full CLI flags / troubleshooting | [../guides/cli-reference.md](../guides/cli-reference.md) |
-| APM `callController` / `createModel` | [../guides/apm.md](../guides/apm.md) |
-| JWT / security | [../guides/security.md](../guides/security.md) |
-| Auto API docs (`@http`) | [../guides/api-documentation.md](../guides/api-documentation.md) |
-| What changed (releases) | [../releases/README.md](../releases/README.md) — **5.16** ServiceCall; **5.15** family trust; **5.14** FrankenPHP; **5.13** unified `ApiService`; older notes as needed |
+| **Ecosystem packages (`gemvc/*`)** | [../guides/ecosystem.md](../guides/ecosystem.md) |
+| **`gemvc/helper`** (`TypeChecker`, `CryptHelper`, …) | [../guides/helper.md](../guides/helper.md) |
+| **`gemvc/http-client`** & **`ServiceCall`** mesh | [../guides/http-client.md](../guides/http-client.md) |
+| **API layer** (schema, auth, list allowlists, rate limit) | [../guides/api.md](../guides/api.md) |
+| **GraphQL** (`POST /api/Graphql/query`) | [../guides/graphql.md](../guides/graphql.md) |
+| **Controller** (`createModel`, `createList`) | [../guides/controller.md](../guides/controller.md) |
+| **Model** (business logic, composition, atomic money transfers) | [../guides/model.md](../guides/model.md) |
+| **Database** (`Table`, `ViewTable`, `db:migrate`, `forUpdate`) | [../guides/database.md](../guides/database.md) · samples: [../examples/README.md](../examples/README.md) |
+| **Security** (JWT, rate limit, family trust HMAC) | [../guides/security.md](../guides/security.md) |
+| **OpenSwoole** (isolation, pooling, no-`die()`, FAQ) | [../guides/openswoole.md](../guides/openswoole.md) |
+| **FrankenPHP** (classic + worker, Caddyfile) | [../guides/frankenphp.md](../guides/frankenphp.md) |
+| **HTTP lifecycle / adapters** | [../guides/http-lifecycle.md](../guides/http-lifecycle.md) |
+| **Install → first API call** | [../guides/installation.md](../guides/installation.md) |
+| **CLI** (`init`, `db:migrate`, `gemvc/cli-dev`) | [../guides/cli.md](../guides/cli.md) · flags: [../guides/cli-reference.md](../guides/cli-reference.md) |
+| **Codegen templates** (`cli-dev`) | [../guides/templates.md](../guides/templates.md) |
+| **APM** (`gemvc/apm-contracts`, `callController`/`createModel`) | [../guides/apm.md](../guides/apm.md) |
+| **Auto API docs** (`@http`, `mockResponse`, `app/response_example/`) | [../guides/api-documentation.md](../guides/api-documentation.md) |
+| **Internals / Philosophy** | [../guides/architecture.md](../guides/architecture.md) · [../ARCHITECTURE.md](../ARCHITECTURE.md) |
+| **Releases / Changelog** | [../releases/README.md](../releases/README.md) (skip unless version/migration task) |
 
-## Hard rules (never violate)
+## Hard Rules (Never Violate)
 
-- GEMVC is an **ecosystem** (`vendor/gemvc/*`) — not a single package; see [ecosystem.md](../guides/ecosystem.md)
-- Prefer **4 layers** for HTTP services: API → Controller → Model → Table/`ViewTable`. Bypassing a layer is possible but **strongly discouraged**
-- Authenticated CRUD: prefer **`ProtectedApiService`** (all servers). Public: `ApiService`. Deprecated: `SwooleApiService` / `ProtectedSwooleApiService`
-- Prefer **`ViewTable`** for SQL views (`defineView` + migrate); never `db:migrate` a plain `Table` that points at a view name
-- Never invent Eloquent-style relations or nested 1:n on views — views are flat; reshape in Model
-- Never skip schema validation (`definePostSchema` / `defineGetSchema`)
-- Never manually sanitize inputs (framework already does)
-- Never create a routes file (URL maps to `app/api/{Service}/{method}`)
-- Prefer `callController()` + `createModel()` for APM-ready code (`ApiService` on all servers) — see [api.md](../guides/api.md)
-- Family-only routes: `requireInternalService()` + `GEMVC_INTERNAL_SECRET` (not end-user JWT) — [security.md](../guides/security.md#family-trust-phase-2a)
-- Sibling mesh calls: `ServiceCall::to(...)->withInternalTrust()->run()` — [http-client.md](../guides/http-client.md#servicecall-phase-2b)
-- **Lists:** API `findable`/`filterable`/`sortable` then Controller `createList(..., $columns)` — see [controller.md](../guides/controller.md#lists-createlist)
-- Use `requireAuth()` in the service constructor to guard a whole service
-- **Global rate limit:** `REQUEST_RATE_LIMIT_PER_SEC` + `REQUEST_RATE_LIMIT_DRIVER` (`apcu`|`redis`|`both`|`none`) → Bootstrap `enforceFromEnv`
-- `requireRateLimit()` uses global driver; overrides: `requireRateLimitApcu|Redis|Both()` — **no auto-fallback** between stores
-- Unavailable chosen backend → fail-closed unless `REQUEST_RATE_LIMIT_FAIL_MODE=open`
-- Money/precision: `public string` + `$_type_map` `decimal` — never `float`; concurrent transfers: `beginTransaction` + `forUpdate` + BCMath (not raw PDO) — [model.md](../guides/model.md#atomic-money-transfers-pessimistic-lock)
-- Prefer existing `gemvc/*` packages over reinventing helper/DB/APM/CLI code — especially **`gemvc/helper`**, **`gemvc/http-client`**, and **`gemvc/apm-contracts`** (providers via `APM_NAME`; never hardcode TraceKit in `app/`)
+- **Ecosystem first:** use `gemvc/helper`, `gemvc/http-client`, `gemvc/apm-contracts`, `gemvc/connection-*` — never reinvent validators, crypto, curl wrappers, or PDO pools.
+- **4 layers:** `API → Controller → Model → Table/ViewTable`. Never create a routes file (`/api/{Service}/{method}`).
+- **Service bases:** `ProtectedApiService` (authenticated) or `ApiService` (public) on **all** servers. Never use deprecated `SwooleApiService` / `ProtectedSwooleApiService`.
+- **Validation:** always call `definePostSchema()` / `defineGetSchema()` (or `validateOrFail()`); never manually sanitize inputs.
+- **SQL views:** extend `ViewTable` + `defineView()` + `gemvc db:migrate`; never `db:migrate` a plain `Table` over a view or invent Eloquent relations.
+- **APM & lists:** use `callController()` + `createModel()`, and `findable`/`filterable`/`sortable` + `createList()`.
+- **Rate limit:** global `.env` (`REQUEST_RATE_LIMIT_*`) enforced by Bootstrap; per-service `requireRateLimit*()`. Drivers: `apcu|redis|both|none` — **no auto-fallback**.
+- **Family trust & mesh:** `requireInternalService()` (`GEMVC_INTERNAL_SECRET`) + `ServiceCall::to(...)->withInternalTrust()->run()`.
+- **Money:** `public string` + `$_type_map` `decimal` — never `float`; concurrent transfers use `beginTransaction()` + `forUpdate()` + BCMath on `$this`.
+- **CLI split:** only `init` and `db:migrate` ship in `gemvc/library`; `create:*`, `db:list|describe|drop`, `admin:*` require `composer require --dev gemvc/cli-dev`.

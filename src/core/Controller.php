@@ -11,11 +11,11 @@ use Gemvc\Core\Apm\ApmInterface;
 use Gemvc\Helper\ProjectHelper;
 
 /**
- * Base class for all controllers
- * 
- * @protected  GemLibrary\Http\Request $request
- * @protected  array<GemvcError> $errors
- * @function   validatePosts(array $post_schema):bool
+ * Base class for Layer 2 Controllers (`app/controller/{Name}Controller.php`).
+ *
+ * Orchestrates requests: maps sanitized {@see Request} payloads onto Models, attaches Request/APM
+ * via {@see createModel()}, builds paginated/allowlisted lists via {@see createList()}, and returns
+ * {@see JsonResponse}. Keep domain/business rules in `app/model/`.
  */
 class Controller
 {
@@ -33,26 +33,16 @@ class Controller
         $this->errors = [];
         $this->request = $request;
 
-        // APM is now initialized in Bootstrap/SwooleBootstrap, available via $request->apm
-        // No need to initialize here - this ensures all spans share the same traceId
+        // APM is initialized in Bootstrap / FrankenPhpBootstrap / SwooleBootstrap via $request->apm
     }
 
     /**
-     * Get APM instance (wrapper for Trait method)
-     * 
+     * Get the active APM instance attached to the current Request, if any.
+     *
      * @return ApmInterface|null
      */
     protected function getApm(): ?ApmInterface
     {
-        // Use Trait's implementation, aliasing it because Trait uses getApm as protected
-        // Actually ApmTracingTrait::getApm is protected, so we can just use $this->getApm() from trait?
-        // Wait, if we define getApm here, it overrides the trait.
-        // We should REMOVE this method if we want to use the trait's one.
-        // BUT, we need to check if Trait's getApm logic is compatible.
-        // Trait checks property_exists($this, 'request'). Controller has $request.
-        // So we can just DELETE this method and let the Trait provide it.
-        // However, I will alias it to be explicit or if I can't delete easily.
-        // Better: Delete it.
         return $this->request->apm;
     }
 

@@ -183,13 +183,13 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 | **AI docs** | **`vendor/gemvc/cli-base/AI-Assistant.md`** (mandatory before changing cli-base) |
 | **Docs** | `vendor/gemvc/cli-base/README.md` |
 
-#### `gemvc/cli-dev` (^1.2) — **require-dev**
+#### `gemvc/cli-dev` (^1.3) — **require-dev**
 
 | | |
 |--|--|
 | **Role** | Development commands: `create:crud|service|controller|model|table`, `db:init|list|describe|drop|unique`, `admin:*` |
 | **Install** | `composer require --dev gemvc/cli-dev` |
-| **Docs** | `vendor/gemvc/cli-dev/README.md`, `CLI_DEV.md` |
+| **Docs** | `vendor/gemvc/cli-dev/README.md`, `CLI_DEV.md`, [github.com/gemvc/cli-dev](https://github.com/gemvc/cli-dev) |
 
 **Always-on library CLI** (no cli-dev): `gemvc init`, `gemvc db:migrate` only.
 
@@ -201,10 +201,10 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 
 | Need | Package / place |
 |------|------------------|
-| 4-layer API, Table ORM, JWT Request, Bootstrap | `gemvc/library` |
+| 4-layer API, Table/ViewTable ORM, JWT Request, Bootstrap, GraphQL | `gemvc/library` |
 | Schema type check (`decimal`, `uuid`, …) | `gemvc/helper` → `TypeChecker` |
 | Password hash | `gemvc/helper` → `CryptHelper` |
-| Apache/Nginx DB connection | `gemvc/connection-pdo` |
+| Apache/Nginx/FrankenPHP DB connection | `gemvc/connection-pdo` |
 | OpenSwoole pooled DB | `gemvc/connection-openswoole` |
 | DB interfaces only | `gemvc/connection-contracts` |
 | Call external / sibling HTTP APIs | `gemvc/http-client` (+ library `ServiceCall` for family mesh) |
@@ -217,13 +217,13 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 
 ## Rules for AI assistants
 
-1. **Read first:** `docs/ai/INDEX.md` → `CANONICAL.md` → `CORE_REFERENCE.md`, then this ecosystem guide.
+1. **Read first:** `docs/ai/INDEX.md` → `CANONICAL.md` → `CORE_REFERENCE.md` (points to inline PHPDoc in `src/`).
 2. **GEMVC = ecosystem.** Never describe it as “a single PHP file framework” or “Laravel without routes.”
 3. **Core packages:** always prefer **`gemvc/helper`** and **`gemvc/http-client`** over inventing validators, crypto, or HTTP clients — [helper.md](helper.md) · [http-client.md](http-client.md).
 4. **Prefer Composer packages** already required by `library` over copying helper/DB/APM code into `app/`.
 5. **Read package READMEs** under `vendor/gemvc/<pkg>/` when changing connection, APM, CLI, TypeChecker, or outbound HTTP.
 6. **Contracts first:** new DB drivers or APM providers implement contracts packages; do not patch Table/Bootstrap with vendor-specific ifs when a package already exists.
-7. **Versions matter:** e.g. helper `^1.1` for new schema types; connection-pdo `^1.1` for Postgres/SQLite DSNs; library docs track **5.13.x** (unified `ApiService`, rate-limit drivers, Protected API, `forUpdate`, `ViewTable`, multi-DB).
+7. **Versions matter:** `helper ^1.1` for new schema types; `connection-pdo ^1.1` for Postgres/SQLite DSNs; `connection-openswoole ^1.1` (latest 1.2.x); `cli-dev ^1.3` for view-aware `db:list`.
 8. **cli-dev is optional** in production apps — codegen is a *dev* dependency by design.
 
 ---

@@ -11,6 +11,12 @@ use Gemvc\Http\JsonResponse;
  */
 final class JsonResponseBridge
 {
+    /**
+     * Return `$response->data` for 2xx/3xx responses, or throw on HTTP >= 400.
+     *
+     * @throws \GraphQL\Error\UserError When webonyx/graphql-php is installed and status >= 400
+     * @throws \RuntimeException When webonyx/graphql-php is not installed and status >= 400
+     */
     public static function dataOrThrow(JsonResponse $response): mixed
     {
         if ($response->response_code >= 400) {

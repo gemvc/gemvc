@@ -157,4 +157,4 @@ public function setPassword(string $plain): void
 
 - Vendor: `vendor/gemvc/helper/README.md`, `RELEASE_NOTES.md`  
 - Ecosystem: [ecosystem.md](ecosystem.md)  
-- Signatures: [CORE_REFERENCE.md](../ai/CORE_REFERENCE.md#helpers-gemvchelper)  
+- Class map: [CORE_REFERENCE.md](../ai/CORE_REFERENCE.md)

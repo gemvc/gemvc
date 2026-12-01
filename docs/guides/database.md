@@ -40,7 +40,7 @@ Deep wiring (only if you need it): [Under the hood](#under-the-hood-connection-s
 | Indexes, FK, unique | [Schema](#schema-defineschema) |
 | UUID / string PK | [Primary keys](#primary-keys-ddl-runtime) |
 | select / insert / update / delete | [Queries & CRUD](#queries-crud) |
-| Transactions / `FOR UPDATE` | [Transactions & FOR UPDATE](#transactions--for-update) |
+| Transactions / `FOR UPDATE` | [Transactions and FOR UPDATE](#transactions-and-for-update) |
 | Soft delete | [Soft delete](#soft-delete) |
 | Complex joins → SQL views | [SQL views via ViewTable](#sql-views-via-viewtable-recommended) |
 | Drivers & `db:migrate` | [Multi-DB & migrate](#multi-db-migrate) |
@@ -302,7 +302,7 @@ $this->select()->whereEqual('active', true)->noLimit()->run();
 $this->select()->all()->run(); // all() === noLimit()
 ```
 
-### Transactions & FOR UPDATE
+### Transactions and FOR UPDATE
 
 ```php
 $this->beginTransaction();

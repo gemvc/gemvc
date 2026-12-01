@@ -5,15 +5,16 @@ use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 
 /**
- * HS256 create/verify (TOKEN_SECRET) plus additive RS256 minting (TOKEN_PRIVATE_KEY).
+ * JWT minting and verification over firebase/php-jwt.
  *
- * Request::auth() verifies HS256 only. RS256 public-key verify is a later step.
+ * - Default (HS256): {@see createAccessToken()}, {@see createRefreshToken()}, {@see createLoginToken()},
+ *   {@see create()}, {@see verify()}, {@see renew()} using `TOKEN_SECRET` and `TOKEN_ISSUER`.
+ * - Additive RS256 minting: {@see createAsymmetricAccessToken()} / {@see createAsymmetric()} using
+ *   `TOKEN_PRIVATE_KEY` or `TOKEN_PRIVATE_KEY_PATH`. Note: {@see verify()} and {@see Request::auth()}
+ *   verify HS256 only.
  *
- * @public   function setToken(string $token):void
- * @function create(int $userId, int $timeToLiveSecond): string
- * @function verify(): bool
- * @function renew(int $extensionTime_sec): false|string
- * @function GetType():string|null
+ * Env: `TOKEN_SECRET`, `TOKEN_ISSUER`, `ACCESS_TOKEN_VALIDATION_IN_SECONDS` (300),
+ * `REFRESH_TOKEN_VALIDATION_IN_SECONDS` (3600), `LOGIN_TOKEN_VALIDATION_IN_SECONDS` (604800).
  */
 class JWTToken
 {
@@ -62,18 +63,21 @@ class JWTToken
         $this->_token = $token;
     }
 
+    /** Mint an HS256 access token (`ACCESS_TOKEN_VALIDATION_IN_SECONDS`, default 300s). */
     public function createAccessToken(int $user_id):string
     {
         $this->type = 'access';
         return $this->create($user_id, $this->envTtlSeconds('ACCESS_TOKEN_VALIDATION_IN_SECONDS', 300));
     }
 
+    /** Mint an HS256 refresh token (`REFRESH_TOKEN_VALIDATION_IN_SECONDS`, default 3600s). */
     public function createRefreshToken(int $user_id):string
     {
         $this->type = 'refresh';
         return $this->create($user_id, $this->envTtlSeconds('REFRESH_TOKEN_VALIDATION_IN_SECONDS', 3600));
     }
 
+    /** Mint an HS256 login token (`LOGIN_TOKEN_VALIDATION_IN_SECONDS`, default 604800s). */
     public function createLoginToken(int $user_id):string
     {
         $this->type = 'login';

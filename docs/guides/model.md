@@ -680,7 +680,7 @@ class AccountModel extends AccountTable
 
 `AccountTable`: `public string $balance` + `$_type_map['balance'] = 'decimal'`.
 
-Also: [`database.md` — Transactions & FOR UPDATE](database.md#transactions--for-update).
+Also: [`database.md` — Transactions and FOR UPDATE](database.md#transactions-and-for-update).
 
 ---
 

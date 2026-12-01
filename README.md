@@ -10,7 +10,7 @@
 [![FrankenPHP](https://img.shields.io/badge/FrankenPHP-Supported-000000.svg?style=flat-square)](https://frankenphp.dev/)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 
-**Latest:** 5.16.0 — ServiceCall mesh DX. Also **5.15** family trust HMAC, **5.14** FrankenPHP, **5.13** unified ApiService.
+**Latest:** 5.17.0 (unreleased / main; last tag `5.16.1`) — opt-in GraphQL, RS256 minting, JSON response examples (`app/response_example/`). Also **5.16** ServiceCall mesh, **5.15** family trust HMAC, **5.14** FrankenPHP, **5.13** unified ApiService.
 
 GEMVC is a **full-stack PHP framework built exclusively for backend REST microservices** — not a thin router, not MVC-in-disguise, and **not** Laravel/Symfony with the edges filed off.
 
@@ -235,20 +235,18 @@ GEMVC is **not** Laravel or Symfony. Do **not** invent routes files or Eloquent 
 
 Then read these three files in order (mandatory):
 
-1. [docs/ai/INDEX.md](docs/ai/INDEX.md) — reading order and hard rules  
+1. [docs/ai/INDEX.md](docs/ai/INDEX.md) — reading order, task map, and hard rules  
 2. [docs/ai/CANONICAL.md](docs/ai/CANONICAL.md) — 4-layer architecture, `requireAuth()`, CRUD patterns, decimal, multi-DB, CLI split, Do/Don’t  
-3. [docs/ai/CORE_REFERENCE.md](docs/ai/CORE_REFERENCE.md) — framework class signatures (Request/Response/Table/ViewTable/Controller) — not HTTP endpoint docs  
+3. [docs/ai/CORE_REFERENCE.md](docs/ai/CORE_REFERENCE.md) — class map pointing to inline PHPDoc in `src/`  
 
-Optional mirrors: [docs/ai/core-reference.jsonc](docs/ai/core-reference.jsonc), [docs/ai/phpdoc-reference.php](docs/ai/phpdoc-reference.php).
-
-**After `gemvc init` (application projects):** AI tools should use library docs when present, otherwise GitHub / gemvc.de — do not invent Laravel-shaped code:
+**After `gemvc init` (application projects):** AI tools should use inline PHPDoc in `vendor/gemvc/library/src/` and `.cursorrules` (always shipped), plus GitHub / gemvc.de for full guides:
 
 1. Prefer `vendor/gemvc/library/docs/ai/INDEX.md` → `CANONICAL.md` → `CORE_REFERENCE.md` when installed via **`--prefer-source`** or a path/git checkout  
-2. Packagist **dist** (default production install) **omits `docs/`** — use https://github.com/gemvc/gemvc or https://gemvc.de  
-3. Always available in vendor: `vendor/gemvc/library/.cursorrules` (short hard rules) and `vendor/gemvc/library/README.md`  
+2. Packagist **dist** (default production install) **omits `docs/`** — use inline PHPDoc in `vendor/gemvc/library/src/`, https://github.com/gemvc/gemvc, or https://gemvc.de  
+3. Always available in vendor: `vendor/gemvc/library/.cursorrules`, `vendor/gemvc/library/README.md`, and `vendor/gemvc/library/src/` PHPDoc  
 4. Full briefs (git/source): `docs/AGENTS.md` · Claude `docs/CLAUDE.md` · Antigravity `docs/GEMINI.md`
 
-Truth lives in `docs/` on GitHub (and `.cursorrules` in every install). App scaffolds no longer ship separate root `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`.
+Truth lives in `src/` PHPDoc + `docs/` on GitHub (and `.cursorrules` in every install). App scaffolds no longer ship separate root `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`.
 
 ### Guides (humans + deep dives)
 
@@ -262,6 +260,7 @@ Open a guide only when you need that topic. Prefer the **layer order**: API → 
 | Internals / request flow | [architecture.md](docs/guides/architecture.md) |
 | Install → first API call | [installation.md](docs/guides/installation.md) |
 | **API** | [api.md](docs/guides/api.md) |
+| **GraphQL** (opt-in) | [graphql.md](docs/guides/graphql.md) |
 | **Controller** | [controller.md](docs/guides/controller.md) |
 | **Model** | [model.md](docs/guides/model.md) |
 | **Table / DB** | [database.md](docs/guides/database.md) |

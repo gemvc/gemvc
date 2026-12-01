@@ -2,6 +2,9 @@
 
 namespace Gemvc\Http;
 
+/**
+ * HTML HTTP response for system pages and auto-generated API documentation.
+ */
 class HtmlResponse implements ResponseInterface
 {
     private string $content;
@@ -34,7 +37,7 @@ class HtmlResponse implements ResponseInterface
     }
 
     /**
-     * Show the response in Apache/Nginx (standard PHP)
+     * Emit the response in Apache, Nginx PHP-FPM, or FrankenPHP.
      */
     public function show(): void
     {

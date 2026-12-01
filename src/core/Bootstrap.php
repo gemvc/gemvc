@@ -17,6 +17,15 @@ if(ProjectHelper::isDevEnvironment()) {
     error_reporting(E_ALL);
 }
 
+/**
+ * Classic SAPI HTTP bootstrap (Apache, Nginx PHP-FPM, FrankenPHP classic).
+ *
+ * Lifecycle: routes `/api/{Service}/{method}` (no routes file) → initializes APM root span
+ * ({@see ApmFactory::create()}) → enforces global `.env` rate limit ({@see RateLimiter::enforceFromEnv()})
+ * → instantiates `App\Api\{Service}` with {@see Request} → emits {@see JsonResponse} / {@see HtmlResponse}.
+ *
+ * Long-lived workers use {@see SwooleBootstrap} or {@see FrankenPhpBootstrap} (no `die()`/`exit()`).
+ */
 class Bootstrap
 {
     private Request $request;

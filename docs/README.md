@@ -1,15 +1,15 @@
 # GEMVC Documentation
 
-Single entry point for humans and AI assistants. Framework version: **5.16.0**.
+Single entry point for humans and AI assistants.
 
-**Packaging:** `docs/` is **omitted from Composer dist** (Packagist / production `prefer-dist` installs) so vendor stays lean. Full docs remain on GitHub and at [gemvc.de](https://gemvc.de). For a local checkout with docs under `vendor/`, use `composer update gemvc/library --prefer-source`.
+**Packaging:** `docs/` is **omitted from Composer dist** (Packagist / production `prefer-dist` installs) so vendor stays lean. Full docs remain on GitHub and at [gemvc.de](https://gemvc.de); inline PHPDoc in `src/` always ships in `vendor/gemvc/library/src/`. For a local checkout with docs under `vendor/`, use `composer update gemvc/library --prefer-source`.
 
 ## Docs ownership
 
 | Path | Audience | In Composer dist |
 |------|----------|------------------|
 | `docs/ai`, `docs/guides`, `docs/releases`, `docs/ARCHITECTURE.md`, `docs/AGENTS.md`, … | Framework users + AI | **No** (git / prefer-source / website) |
-| Root `.cursorrules`, `llms.txt`, `README.md` | Root AI front door / crawler map | Yes |
+| Root `.cursorrules`, `llms.txt`, `README.md`, inline PHPDoc in `src/` | Root AI front door / class contracts | Yes |
 | `.cursor/improvements/` | Framework maintainers only | N/A — not product docs |
 
 ## For AI assistants (read first)
@@ -19,7 +19,7 @@ Single entry point for humans and AI assistants. Framework version: **5.16.0**.
 | File | Audience |
 |------|----------|
 | [`../.cursorrules`](../.cursorrules) | Root AI SSoT (short hard rules) |
-| [`AGENTS.md`](AGENTS.md) | Universal full brief |
+| [`AGENTS.md`](AGENTS.md) | Universal agent entry & checklist |
 | [`CLAUDE.md`](CLAUDE.md) | Claude Code |
 | [`GEMINI.md`](GEMINI.md) | Antigravity (overrides `AGENTS.md` on conflict) |
 | [`../llms.txt`](../llms.txt) | LLM / crawler map |
@@ -27,9 +27,9 @@ Single entry point for humans and AI assistants. Framework version: **5.16.0**.
 
 Mandatory path (3 files only):
 
-1. [`ai/INDEX.md`](ai/INDEX.md) — reading order and hard rules  
-2. [`ai/CANONICAL.md`](ai/CANONICAL.md) — 4-layer architecture, auth, CRUD, Do/Don’t  
-3. [`ai/CORE_REFERENCE.md`](ai/CORE_REFERENCE.md) — framework class signatures (Request / Response / Table / ViewTable / Controller)  
+1. [`ai/INDEX.md`](ai/INDEX.md) — reading order, task map, and hard rules  
+2. [`ai/CANONICAL.md`](ai/CANONICAL.md) — 4-layer architecture, auth, CRUD, Do/Don't  
+3. [`ai/CORE_REFERENCE.md`](ai/CORE_REFERENCE.md) — class map pointing to inline PHPDoc in `src/`  
 
 Then open topical guides only when needed.
 

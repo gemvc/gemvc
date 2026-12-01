@@ -1,16 +1,14 @@
 # GEMVC
 
-> Server-agnostic PHP REST API framework (Apache / Nginx / FrankenPHP / OpenSwoole). Four layers: API → Controller → Model → Table/ViewTable. Not Laravel or Symfony.
+> Server-agnostic PHP REST microservice framework (Apache / Nginx / FrankenPHP / OpenSwoole). Four layers: API → Controller → Model → Table/ViewTable. Not Laravel or Symfony.
 
-Version: 5.16.0 (gemvc/library)
+## AI Must Read First
 
-## AI must read first
-
-- .cursorrules: Root AI front door (short hard rules)
-- docs/ai/INDEX.md: Mandatory AI reading order and hard rules
-- docs/ai/CANONICAL.md: Architecture, auth, CRUD, Do/Don't
-- docs/ai/CORE_REFERENCE.md: Framework class signatures
-- docs/AGENTS.md: Universal agent full brief
+- .cursorrules: Root AI front door (short hard rules; ships in Composer dist)
+- docs/ai/INDEX.md: Mandatory AI reading order, task map, and hard rules
+- docs/ai/CANONICAL.md: Architecture, auth, rate limit, CRUD, lists, multi-DB, Do/Don't
+- docs/ai/CORE_REFERENCE.md: Framework class map → inline PHPDoc in `src/`
+- docs/AGENTS.md: Universal agent brief & checklist
 - docs/CLAUDE.md: Claude Code entry
 - docs/GEMINI.md: Antigravity entry (overrides docs/AGENTS.md on conflict)
 - docs/ARCHITECTURE.md: Philosophy (*why*)
@@ -19,24 +17,20 @@ Version: 5.16.0 (gemvc/library)
 
 - docs/README.md: Human + AI documentation index
 - docs/guides/architecture.md: Internals / request flow (*how*)
-- docs/guides/ecosystem.md: gemvc/* package map
-- [docs/guides/api.md](docs/guides/api.md): API layer + rate limit (DRIVER apcu/redis/both/none, requireRateLimit*)
-- docs/guides/graphql.md: GraphQL POST /api/Graphql/query (opt-in webonyx/graphql-php)
-- docs/guides/controller.md: Controller + createList
-- docs/guides/model.md: Model layer + atomic money transfers (forUpdate)
-- docs/guides/database.md: Table, ViewTable, migrate, transactions / forUpdate
-- docs/guides/model.md#atomic-money-transfers-pessimistic-lock: beginTransaction + forUpdate + BCMath (not raw PDO)
-- docs/guides/installation.md: Install → first API; APCu/Redis for rate-limit drivers
-- docs/guides/cli.md: CLI workflows
-- docs/guides/security.md: JWT, schema, rate-limit, family trust (requireInternalService / HMAC)
-- docs/guides/http-client.md: outbound HttpClient + ServiceCall mesh DX (GEMVC_SERVICES_JSON)
-- docs/guides/http-lifecycle.md: Adapters, unified Request, Apache vs Swoole delivery
-- docs/guides/openswoole.md: OpenSwoole isolation, pooling, no-die, production FAQ (canonical)
-- docs/guides/frankenphp.md: FrankenPHP classic + worker, Caddyfile path security (not .htaccess)
-- docs/guides/apm.md: APM tracing
-- docs/guides/api-documentation.md: Auto @http docs
-
-## Optional mirrors
-
-- docs/ai/core-reference.jsonc
-- docs/ai/phpdoc-reference.php
+- docs/guides/ecosystem.md: `gemvc/*` modular package map
+- docs/guides/api.md: API layer, auth, schemas, list allowlists, rate limit
+- docs/guides/graphql.md: Opt-in GraphQL `POST /api/Graphql/query` (`webonyx/graphql-php`)
+- docs/guides/controller.md: Controller orchestration & `createList`
+- docs/guides/model.md: Model layer, composition, atomic money transfers (`forUpdate`)
+- docs/guides/database.md: `Table`, `ViewTable`, `db:migrate`, `payloadFields()`, transactions
+- docs/guides/installation.md: Install → first API call
+- docs/guides/cli.md: CLI workflows & `gemvc/cli-dev` split
+- docs/guides/cli-reference.md: Core CLI reference (`init`, `db:migrate`)
+- docs/guides/security.md: JWT (HS256 + RS256 mint), schema, rate limit, family trust HMAC
+- docs/guides/http-client.md: Outbound `gemvc/http-client` + `ServiceCall` mesh (`GEMVC_SERVICES_JSON`)
+- docs/guides/http-lifecycle.md: Adapters, unified `Request`, classic vs worker delivery
+- docs/guides/openswoole.md: OpenSwoole isolation, Hyperf pooling, no-`die()`, FAQ
+- docs/guides/frankenphp.md: FrankenPHP classic + worker, Caddyfile security
+- docs/guides/apm.md: Pluggable APM (`gemvc/apm-contracts`)
+- docs/guides/api-documentation.md: Auto `@http` docs, Postman export, `app/response_example/` fixtures
+- docs/releases/CHANGELOG.md: Version history

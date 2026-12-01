@@ -8,7 +8,7 @@ namespace Gemvc\Core;
  * Used by {@see ApiService} (and inherited by deprecated {@see SwooleApiService}).
  * Consuming classes must declare `protected Request $request`.
  *
- * Response delivery stays in Bootstrap / SwooleBootstrap — this trait never die()/exit().
+ * Response delivery stays in Bootstrap / FrankenPhpBootstrap / SwooleBootstrap — this trait never die()/exit().
  *
  * @property \Gemvc\Http\Request $request
  *

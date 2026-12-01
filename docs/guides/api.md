@@ -32,7 +32,7 @@ You extend `Gemvc\Core\ApiService` (or `ProtectedApiService` for auth) on **all*
 | Goal | Section |
 |------|---------|
 | Role & rules | [Hard rules](#hard-rules-ai) |
-| Base class choice | [ApiService vs SwooleApiService](#apiservice-vs-swooleapiservice) |
+| Base class choice | [One public base (`ApiService`)](#one-public-base-apiservice) |
 | Auth | [Authentication](#authentication) |
 | Schemas | [Schema validation](#schema-validation) |
 | Lists | [List allowlists](#list-allowlists) |

@@ -8,8 +8,14 @@ use Gemvc\Http\JWTToken;
 use Gemvc\Http\Response;
 use Gemvc\Http\JsonResponse;
 /**
- * Class Request provides a structured way for managing and validating incoming HTTP request data,
- * handling errors, and forward request to external APIs
+ * Unified cross-server HTTP request (Apache, Nginx, FrankenPHP, OpenSwoole).
+ *
+ * Populated and sanitized by {@see StandardHttpRequest} or {@see SwooleRequest}.
+ * - Schema validation (`gemvc/helper` TypeChecker; `?field` = optional; unlisted fields rejected):
+ *   {@see definePostSchema()}, {@see defineGetSchema()}, {@see definePutSchema()}, {@see definePatchSchema()}, {@see validateStringPosts()}.
+ * - Auth: {@see auth()} (401 missing token; 403 invalid token or wrong role), {@see userId()}, {@see userRole()}, {@see getJwtToken()}.
+ * - List allowlists (for `Controller::createList()`): {@see findable()} (`find_like`), {@see filterable()} (`filter_by`), {@see sortable()} (`sort_by` / `sort_by_asc`).
+ * - Mapping: {@see mapPostToObject()}, {@see mapPutToObject()}, {@see mapPatchToObject()} (`'field' => 'setMethod()'` calls setter).
  */
 class Request
 {

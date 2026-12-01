@@ -22,7 +22,7 @@ use Gemvc\Http\Request;
  *   REQUEST_RATE_LIMIT_SCOPE=both|ip|token
  *   REQUEST_RATE_LIMIT_FAIL_MODE=closed|open
  *
- * DX (ApiService / SwooleApiService):
+ * DX (ApiService / ProtectedApiService):
  *   $this->requireRateLimit();              // uses global driver
  *   $this->requireRateLimitApcu(30, 'ip');  // force APCu
  *   $this->requireRateLimitRedis(5, 'ip');  // force Redis

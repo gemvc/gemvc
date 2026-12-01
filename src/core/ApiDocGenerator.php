@@ -6,6 +6,9 @@ use ReflectionClass;
 use ReflectionMethod;
 
 /**
+ * Reflects `app/api/*` services to extract `@http` endpoints, request schemas, list params,
+ * and response examples ({@see \Gemvc\Core\Documentation\ResponseExampleResolver}).
+ *
  * @template T of object
  */
 class ApiDocGenerator

@@ -12,11 +12,15 @@ use Gemvc\Core\Documentation\ResponseExampleResolver;
 
 
 /**
- * Base class for all API services (Apache, Nginx PHP-FPM, and OpenSwoole).
+ * Base class for all API services (Apache, Nginx PHP-FPM, FrankenPHP, and OpenSwoole).
+ *
+ * Layer 1 (public service contract): owns auth, authorization, schema validation,
+ * rate limiting, and auto API docs (`@http` + `mockResponse()`), then delegates to a Controller
+ * via {@see callController()} or magic `$this->UserController->method()`.
  *
  * Shared auth, rate-limit, and callController live in {@see ApiServiceSharedTrait}.
- * OpenSwoole apps should extend this class (or {@see ProtectedApiService}); the old
- * {@see SwooleApiService} / {@see ProtectedSwooleApiService} names are deprecated aliases.
+ * Prefer {@see ProtectedApiService} for authenticated CRUD; {@see SwooleApiService} /
+ * {@see ProtectedSwooleApiService} are deprecated aliases.
  *
  * @property Request $request
  * @property-read mixed $errors
@@ -25,9 +29,6 @@ use Gemvc\Core\Documentation\ResponseExampleResolver;
  * @property-read \Gemvc\Core\ControllerTracingProxy $UserController  Access App\Controller\UserController
  * @property-read \Gemvc\Core\ControllerTracingProxy $ProfileController Access App\Controller\ProfileController
  * @property-read \Gemvc\Core\ControllerTracingProxy $AnyController   Access App\Controller\AnyController
- *
- * Public service is suitable for endpoints without Authentication (Login, Register, etc.).
- * For authenticated CRUD prefer {@see ProtectedApiService}.
  */
 class ApiService
 {
@@ -112,7 +113,7 @@ class ApiService
     /**
      * Validates POST data against a schema.
      *
-     * Preferred cross-runtime helper (Apache/Nginx and OpenSwoole): throws on failure.
+     * Preferred cross-runtime helper (Apache/Nginx/FrankenPHP/OpenSwoole): throws on failure.
      * Prefer {@see Request::definePostSchema()} + {@see Request::returnResponse()} for the
      * canonical bool path, or this method when you want throw-style like requireAuth().
      *
@@ -140,14 +141,13 @@ class ApiService
     }
 
     /**
-     * Validates POST data against a schema
+     * Validates POST data against a schema (prefix `?` marks optional fields).
      *
      * @param array<string> $post_schema Define Post Schema to validation
      * @return void
      * @throws ValidationException If validation fails (HTTP 400)
      *
      * @example validatePosts(['email'=>'email' , 'id'=>'int' , '?name' => 'string'])
-     * @help : ?name means it is optional
      */
     protected function validatePosts(array $post_schema): void
     {

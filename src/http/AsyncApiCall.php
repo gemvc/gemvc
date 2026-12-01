@@ -6,176 +6,20 @@ use Gemvc\Http\Client\AsyncHttpClient;
 use Gemvc\Http\Client\SwooleHttpClient;
 
 /**
- * High-Performance Async API Call Class for PHP 8.4
- * 
- * Features:
- * - Concurrent request execution using curl_multi
- * - Connection pooling and reuse
- * - Batch request processing
- * - Fire-and-forget mode for non-blocking background tasks
- * - Full backward compatibility with ApiCall configuration
- * - PHP 8.4 typed properties and union types
- * 
- * Performance improvements:
- * - Execute multiple requests in parallel
- * - Reduced latency for batch operations
- * - Better resource utilization
- * - Automatic connection management
- * 
+ * Asynchronous / concurrent outbound HTTP client wrapper (PHP 8.2+).
+ *
+ * Wraps `gemvc/http-client` ({@see AsyncHttpClient} via `curl_multi`, or {@see SwooleHttpClient}
+ * coroutines under OpenSwoole). Supports batched concurrent calls via {@see executeAll()} and
+ * non-blocking {@see fireAndForget()}. For sibling microservice calls with discovery and HMAC trust,
+ * prefer {@see ServiceCall}.
+ *
  * @package Gemvc\Http
- * 
+ *
  * @example
- * // Example 1: Basic concurrent requests
- * $async = new AsyncApiCall();
- * $async->setMaxConcurrency(5)
- *       ->setTimeouts(10, 30);
- * 
+ * $async = (new AsyncApiCall())->setMaxConcurrency(5)->setTimeouts(10, 30);
  * $async->addGet('users', 'https://api.example.com/users', ['page' => 1])
- *       ->addGet('posts', 'https://api.example.com/posts', ['limit' => 10])
  *       ->addPost('create', 'https://api.example.com/create', ['name' => 'Test']);
- * 
  * $results = $async->executeAll();
- * 
- * foreach ($results as $requestId => $result) {
- *     if ($result['success']) {
- *         echo "Request {$requestId}: {$result['body']}\n";
- *         echo "Duration: {$result['duration']}s\n";
- *     }
- * }
- * 
- * @example
- * // Example 2: Fire-and-forget for APM logging (NON-BLOCKING)
- * // Perfect for logging, analytics, or any background tasks
- * // This will NOT block your main application response
- * 
- * public function someApiMethod(): JsonResponse
- * {
- *     // Your main business logic
- *     $data = $this->processData();
- *     $response = Response::success($data, 1, "Success");
- *     
- *     // Fire-and-forget APM logging (NON-BLOCKING)
- *     $apm = new AsyncApiCall();
- *     $apm->setTimeouts(2, 5) // Short timeouts for logging
- *         ->addPost('apm-log', 'https://apm.example.com/log', [
- *             'endpoint' => '/api/User/list',
- *             'duration' => 0.123,
- *             'status' => 200,
- *             'timestamp' => time()
- *         ])
- *         ->fireAndForget(); // ⚡ Does NOT block!
- *     
- *     // Response is sent immediately, APM logging happens in background
- *     return $response;
- * }
- * 
- * @example
- * // Example 3: Different request types
- * $async = new AsyncApiCall();
- * 
- * // GET request
- * $async->addGet('req1', 'https://api.example.com/data', ['id' => 123]);
- * 
- * // POST with JSON data
- * $async->addPost('req2', 'https://api.example.com/create', ['name' => 'John']);
- * 
- * // POST form data (application/x-www-form-urlencoded)
- * $async->addPostForm('req3', 'https://api.example.com/submit', [
- *     'email' => 'user@example.com',
- *     'name' => 'John Doe'
- * ]);
- * 
- * // POST multipart with files
- * $async->addPostMultipart('req4', 'https://api.example.com/upload', 
- *     ['description' => 'My file'],
- *     ['file' => '/path/to/file.jpg']
- * );
- * 
- * // POST raw body
- * $async->addPostRaw('req5', 'https://api.example.com/xml', 
- *     '<xml>data</xml>',
- *     'application/xml'
- * );
- * 
- * $results = $async->executeAll();
- * 
- * @example
- * // Example 4: With callbacks
- * $async = new AsyncApiCall();
- * 
- * $async->addGet('users', 'https://api.example.com/users')
- *       ->onResponse('users', function($result, $requestId) {
- *           if ($result['success']) {
- *               // Process successful response
- *               $data = json_decode($result['body'], true);
- *               // Do something with $data
- *           } else {
- *               // Handle error
- *               error_log("Request {$requestId} failed: {$result['error']}");
- *           }
- *       });
- * 
- * $async->executeAll(); // Callbacks are executed automatically
- * 
- * @example
- * // Example 5: Configuration options
- * $async = new AsyncApiCall();
- * 
- * // Set maximum concurrent requests (default: 10)
- * $async->setMaxConcurrency(20);
- * 
- * // Set timeouts (connection, total)
- * $async->setTimeouts(10, 30);
- * 
- * // Configure SSL
- * $async->setSsl('/path/to/cert.pem', '/path/to/key.pem', '/path/to/ca.pem');
- * 
- * // Set custom user agent
- * $async->setUserAgent('MyApp/1.0');
- * 
- * // Configure retries (reserved for future implementation)
- * $async->setRetries(3, 200, [500, 502, 503]);
- * 
- * @example
- * // Example 6: APM logging best practice
- * private function logToAPM(array $metrics): void
- * {
- *     try {
- *         $apm = new AsyncApiCall();
- *         $apm->setTimeouts(1, 2) // Very short timeouts for logging
- *             ->addPost('apm', 'https://apm.example.com/metrics', $metrics)
- *             ->onResponse('apm', function($result, $id) {
- *                 if (!$result['success']) {
- *                     // Log error but don't throw - APM failures shouldn't break app
- *                     error_log("APM logging failed: " . $result['error']);
- *                 }
- *             })
- *             ->fireAndForget(); // Non-blocking
- *     } catch (\Throwable $e) {
- *         // Silently fail - don't let APM logging break your app
- *         error_log("APM logging error: " . $e->getMessage());
- *     }
- * }
- * 
- * // Usage in your API method:
- * public function list(): JsonResponse
- * {
- *     $startTime = microtime(true);
- *     
- *     // Your main logic
- *     $data = $this->fetchData();
- *     $response = Response::success($data, count($data), "Success");
- *     
- *     // Log to APM (non-blocking)
- *     $this->logToAPM([
- *         'endpoint' => '/api/User/list',
- *         'duration' => microtime(true) - $startTime,
- *         'status' => 200,
- *         'count' => count($data)
- *     ]);
- *     
- *     return $response; // Response sent immediately
- * }
  */
 class AsyncApiCall
 {

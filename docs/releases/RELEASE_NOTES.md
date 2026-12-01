@@ -1,6 +1,24 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.15.0...5.16.0
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.16.1...main
 # GEMVC Framework - Release Notes
+
+## Version 5.17.0 - GraphQL Phase 1, JWT Hardening/RS256 & Response Examples
+
+**Release Date**: August 2026 (unreleased on `main`; last tag `5.16.1`)  
+**Type**: Minor Release (backward compatible)
+
+### Overview
+
+- **Opt-in GraphQL (Phase 1):** `Gemvc\GraphQL\GraphQlRunner` (`POST /api/Graphql/query`) + `JsonResponseBridge::dataOrThrow()`, powered by optional `webonyx/graphql-php` (fail-closed HTTP 500 if not installed). Guide: [graphql.md](../guides/graphql.md).
+- **JWT Hardening & Additive RS256 Minting:** `JWTToken` adds `createAsymmetricAccessToken()` / `createAsymmetric*()` (`TOKEN_PRIVATE_KEY` / `TOKEN_PRIVATE_KEY_PATH`), adds `iat` and `iss` validation, hardens `verify()` / `authorize()` / `userId()` / `userRole()` (403 on invalid token, no exception text leaks). HS256 remains the default for `Request::auth()`. Guide: [security.md](../guides/security.md).
+- **Payload Contract & Response Examples:** `Table::payloadFields()` / `payloadFieldNames()` define API-visible public columns; `ApiService::mockResponse()` resolves PHP override > `app/response_example/{ShortName}.{method}.json` > safe inference for `create|read|list|update` > `[]`. Guides: [database.md](../guides/database.md) · [api-documentation.md](../guides/api-documentation.md).
+- **Inline PHPDoc & Lean Docs:** Core contracts moved into inline PHPDoc in `src/` (always shipped in Composer dist), redundant AI mirrors removed, and guides deduplicated.
+
+### Migration
+
+No breaking changes. Optional: `composer require webonyx/graphql-php` for GraphQL; add `app/response_example/{Short}.{method}.json` fixtures as desired.
+
+---
 
 ## Version 5.16.0 - ServiceCall mesh DX (Phase 2b)
 
