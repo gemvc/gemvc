@@ -2,19 +2,25 @@
 namespace Gemvc\Http;
 
 use Firebase\JWT\JWT;
-use Firebase\JWT\Key;
+use Gemvc\Http\Auth\TokenVerifierFactory;
+use Gemvc\Http\Auth\TokenVerifierInterface;
 
 /**
  * JWT minting and verification over firebase/php-jwt.
  *
  * - Default (HS256): {@see createAccessToken()}, {@see createRefreshToken()}, {@see createLoginToken()},
  *   {@see create()}, {@see verify()}, {@see renew()} using `TOKEN_SECRET` and `TOKEN_ISSUER`.
- * - Additive RS256 minting: {@see createAsymmetricAccessToken()} / {@see createAsymmetric()} using
- *   `TOKEN_PRIVATE_KEY` or `TOKEN_PRIVATE_KEY_PATH`. Note: {@see verify()} and {@see Request::auth()}
- *   verify HS256 only.
+ * - RS256 minting: {@see createAsymmetricAccessToken()} / {@see createAsymmetric()} using
+ *   `TOKEN_PRIVATE_KEY` or `TOKEN_PRIVATE_KEY_PATH`.
+ * - Verification: delegates signature decoding to {@see TokenVerifierInterface} via
+ *   {@see TokenVerifierFactory::resolve()} (`TOKEN_VERIFY_ALG=HS256` default, or `RS256` with
+ *   `TOKEN_PUBLIC_KEY` / `TOKEN_PUBLIC_KEY_PATH`, or custom JWKS/OIDC verifier via
+ *   {@see TokenVerifierFactory::setDefault()}). No automatic HS256↔RS256 fallback.
  *
- * Env: `TOKEN_SECRET`, `TOKEN_ISSUER`, `ACCESS_TOKEN_VALIDATION_IN_SECONDS` (300),
- * `REFRESH_TOKEN_VALIDATION_IN_SECONDS` (3600), `LOGIN_TOKEN_VALIDATION_IN_SECONDS` (604800).
+ * Env: `TOKEN_SECRET`, `TOKEN_ISSUER`, `TOKEN_VERIFY_ALG` (`HS256`|`RS256`),
+ * `TOKEN_PRIVATE_KEY` / `TOKEN_PRIVATE_KEY_PATH`, `TOKEN_PUBLIC_KEY` / `TOKEN_PUBLIC_KEY_PATH`,
+ * `ACCESS_TOKEN_VALIDATION_IN_SECONDS` (300), `REFRESH_TOKEN_VALIDATION_IN_SECONDS` (3600),
+ * `LOGIN_TOKEN_VALIDATION_IN_SECONDS` (604800).
  */
 class JWTToken
 {
@@ -35,10 +41,12 @@ class JWTToken
     public ?string   $error;
     public ?int      $branch_id;
     private ?string  $_token;
+    private ?TokenVerifierInterface $verifier;
 
 
-    public function __construct()
+    public function __construct(?TokenVerifierInterface $verifier = null)
     {
+        $this->verifier = $verifier;
         $this->_token = null;
         $this->error = null;
         $this->iss = is_string($_ENV['TOKEN_ISSUER'] ?? null) ? $_ENV['TOKEN_ISSUER'] : 'undefined';
@@ -144,9 +152,8 @@ class JWTToken
             return false;
         }
         try {
-            $secret = $this->hmacSecret();
-            $key = new Key($secret, 'HS256');
-            $decodedToken = JWT::decode($this->_token, $key);
+            $verifier = $this->verifier ?? TokenVerifierFactory::resolve();
+            $decodedToken = $verifier->decode($this->_token);
             if (!$this->claimsAreAcceptable($decodedToken)) {
                 $this->isTokenValid = false;
                 if ($this->error === null) {

@@ -52,7 +52,7 @@ Deep guides: [openswoole.md](../guides/openswoole.md) · [frankenphp.md](../guid
 
 - **Authenticated CRUD:** extend `ProtectedApiService` and call `parent::__construct($request, ['admin'])` (or `null`/`[]` for any authenticated user). Public services extend `ApiService` (can still call `$this->requireAuth(['role'])` or `$this->request->auth()`).
 - **Status codes:** **401** missing/unextractable token · **403** invalid token or wrong role.
-- **JWT:** HS256 default (`TOKEN_SECRET`); additive RS256 minting via `JWTToken::createAsymmetric*()` (`verify()` / `Request::auth()` verify HS256 only).
+- **JWT:** HS256 default (`TOKEN_SECRET`); RS256 mint (`createAsymmetric*()`) & verify (`TOKEN_VERIFY_ALG=RS256` + `TOKEN_PUBLIC_KEY` / `TOKEN_PUBLIC_KEY_PATH`); custom JWKS/OIDC verifiers plug in via `TokenVerifierFactory::setDefault(TokenVerifierInterface)`. No HS256↔RS256 auto-fallback.
 - **Family trust (m2m):** `$this->requireInternalService()` (`GEMVC_INTERNAL_SECRET` HMAC). Caller: `ServiceCall::to('auth')->post(...)->withInternalTrust()->run()` (`GEMVC_SERVICES_JSON`).
 - **Global rate limit (automatic):** set `REQUEST_RATE_LIMIT_PER_SEC > 0` + `REQUEST_RATE_LIMIT_DRIVER=apcu|redis|both|none` in `.env` (no Redis↔APCu auto-fallback; see `src/core/RateLimiter.php` PHPDoc). Per-service: `$this->requireRateLimit*()`.
 

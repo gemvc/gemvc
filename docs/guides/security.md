@@ -374,6 +374,11 @@ class User extends ApiService
 }
 ```
 
+**Verification algorithms & custom verifiers (`src/http/Auth/`):**
+- Default is **HS256** (`TOKEN_SECRET`).
+- To verify **RS256** tokens (minted via `JWTToken::createAsymmetric*()`), set `TOKEN_VERIFY_ALG=RS256` and `TOKEN_PUBLIC_KEY` (or `TOKEN_PUBLIC_KEY_PATH`). Each verifier enforces its own algorithm strictly (no HS256↔RS256 fallback; prevents algorithm confusion).
+- For **JWKS / OIDC / custom** providers, implement `Gemvc\Http\Auth\TokenVerifierInterface` and register it once at boot via `TokenVerifierFactory::setDefault($verifier)`.
+
 ### Family trust (Phase 2a)
 
 Machine-to-machine gate for **internal** service calls. Orthogonal to end-user JWT (`requireAuth` / `ProtectedApiService`).

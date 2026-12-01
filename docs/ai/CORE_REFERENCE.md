@@ -20,8 +20,8 @@ Source of truth for signatures, `@throws`, and env contracts is **inline PHPDoc 
 | **HTTP Inbound** | `Request` | `src/http/Request.php` | `define*Schema()`, `validateStringPosts()`, `auth()` (401/403), `findable/filterable/sortable`, `map*ToObject()`, `*ValuePost/Get()` |
 | **HTTP Adapters** | `StandardHttpRequest`, `SwooleRequest` | `src/http/StandardHttpRequest.php`, `src/http/SwooleRequest.php` | Populate & sanitize `Request` (Apache/Nginx/FrankenPHP vs OpenSwoole) |
 | **HTTP Outbound** | `Response`, `JsonResponse`, `HtmlResponse` | `src/http/Response.php`, `src/http/JsonResponse.php`, `src/http/HtmlResponse.php` | Static factories (`200`, `201`, `209` updated, `210` deleted, `429`, …); `show()` / `showSwoole()` |
-| **Auth / JWT** | `JWTToken` | `src/http/JWTToken.php` | HS256 create/verify/renew (`TOKEN_SECRET`); additive RS256 minting (`TOKEN_PRIVATE_KEY*`) |
-| **Rate Limiting** | `RateLimiter` | `src/core/RateLimiter.php` | `enforceFromEnv()` / `enforce()`; drivers `apcu\|redis\|both\|none` (no auto-fallback) |
+| **Auth / JWT** | `JWTToken`, `TokenVerifierInterface`, `TokenVerifierFactory` | `src/http/JWTToken.php`, `src/http/Auth/` | HS256 (default) + RS256 mint/verify (`TOKEN_VERIFY_ALG=HS256\|RS256`), pluggable `TokenVerifierInterface` (JWKS/OIDC) |
+| **Rate Limiting** | `RateLimiter`, `RateLimitStoreInterface` | `src/core/RateLimiter.php`, `src/core/RateLimit/` | `enforceFromEnv()` / `enforce()`; drivers `apcu\|redis\|both\|none` (no auto-fallback) |
 | **Family Trust** | `InternalTrust` | `src/core/InternalTrust.php` | HMAC-SHA256 machine-to-machine gate (`GEMVC_INTERNAL_SECRET`) |
 | **Service Mesh** | `ServiceCall`, `ServiceMap` | `src/http/ServiceCall.php`, `src/core/ServiceMap.php` | Sibling calls via `GEMVC_SERVICES_JSON` (`withInternalTrust()`, `async()`, `fireAndForget()`) |
 | **Outbound HTTP** | `ApiCall`, `AsyncApiCall` | `src/http/ApiCall.php`, `src/http/AsyncApiCall.php` | Wrappers over `gemvc/http-client` (sync + concurrent / fire-and-forget) |
@@ -44,7 +44,7 @@ Prefix `?` marks an optional field: `'?phone' => 'string'`. Unlisted fields are 
 | Area | Variables |
 |---|---|
 | **Database** | `DB_DRIVER` (`mysql\|pgsql\|sqlite`), `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `QUERY_LIMIT` |
-| **JWT** | `TOKEN_SECRET`, `TOKEN_ISSUER`, `ACCESS_TOKEN_VALIDATION_IN_SECONDS`, `REFRESH_TOKEN_VALIDATION_IN_SECONDS`, `LOGIN_TOKEN_VALIDATION_IN_SECONDS`, optional `TOKEN_PRIVATE_KEY` / `TOKEN_PRIVATE_KEY_PATH` |
+| **JWT** | `TOKEN_SECRET`, `TOKEN_ISSUER`, `TOKEN_VERIFY_ALG` (`HS256\|RS256`), `TOKEN_PRIVATE_KEY*`, `TOKEN_PUBLIC_KEY*`, `ACCESS_TOKEN_VALIDATION_IN_SECONDS`, `REFRESH_TOKEN_VALIDATION_IN_SECONDS`, `LOGIN_TOKEN_VALIDATION_IN_SECONDS` |
 | **Rate limit** | `REQUEST_RATE_LIMIT_DRIVER` (`apcu\|redis\|both\|none`), `REQUEST_RATE_LIMIT_PER_SEC`, `REQUEST_RATE_LIMIT_BLOCK_SECONDS`, `REQUEST_RATE_LIMIT_SCOPE` (`both\|ip\|token`), `REQUEST_RATE_LIMIT_FAIL_MODE` (`closed\|open`) |
 | **Mesh / Trust** | `GEMVC_INTERNAL_SECRET`, `GEMVC_INTERNAL_SECRET_PREVIOUS`, `GEMVC_INTERNAL_TRUST_SKEW_SECONDS`, `GEMVC_SERVICES_JSON` |
 | **APM** | `APM_NAME` (e.g. `TraceKit`), `APM_ENABLED`, `APM_SAMPLE_RATE`, `APM_TRACE_CONTROLLER`, `APM_TRACE_DB_QUERY`, `APM_TRACE_RESPONSE`, `APM_TRACE_REQUEST_BODY` |
