@@ -48,11 +48,14 @@ class SwooleBootstrap
             (count($segments) <= 2 && empty(array_filter($segments)));
 
         if ($isRootUrl) {
-            // Load environment to check APP_ENV
+            // Route root URL to Developer/app only when optional gemvc/dev-ui is installed in dev mode
             try {
                 ProjectHelper::loadEnv();
-                if (ProjectHelper::isDevEnvironment()) {
-                    // Route root URL to Developer/app (SPA shell) in dev mode
+                if (
+                    ProjectHelper::isDevEnvironment()
+                    && class_exists(\Gemvc\Core\Developer\DeveloperController::class)
+                    && file_exists(ProjectHelper::appDir() . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . 'Developer.php')
+                ) {
                     $this->request->setServiceName("Developer");
                     $this->request->setMethodName("app");
                     return;

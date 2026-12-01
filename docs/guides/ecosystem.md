@@ -210,7 +210,8 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 | Call external / sibling HTTP APIs | `gemvc/http-client` (+ library `ServiceCall` for family mesh) |
 | Distributed tracing | `gemvc/apm-contracts` + `gemvc/apm-tracekit` |
 | Project init / migrate | `gemvc/library` CLI |
-| Codegen / db:list / admin | `gemvc/cli-dev` |
+| Codegen / db:list / admin | `gemvc/cli-dev` (`--dev`) |
+| Dev UI / Assistant / Monitoring | `gemvc/dev-ui` (`--dev`) — [github.com/gemvc/dev-ui](https://github.com/gemvc/dev-ui) |
 | CLI colors / Command base | `gemvc/cli-base` |
 
 ---
