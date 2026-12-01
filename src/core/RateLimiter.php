@@ -2,10 +2,16 @@
 
 namespace Gemvc\Core;
 
+use Gemvc\Core\RateLimit\ApcuRateLimitStore;
+use Gemvc\Core\RateLimit\RateLimitStoreInterface;
+use Gemvc\Core\RateLimit\RedisRateLimitStore;
 use Gemvc\Http\Request;
 
 /**
  * Optional rate limiter with explicit storage drivers (no automatic fallback).
+ *
+ * Storage backends implement {@see RateLimitStoreInterface} ({@see ApcuRateLimitStore},
+ * {@see RedisRateLimitStore}).
  *
  * Drivers (`REQUEST_RATE_LIMIT_DRIVER`):
  *   apcu  — per PHP instance (default)
@@ -45,55 +51,15 @@ class RateLimiter
     /** Redis keys relative to RedisManager OPT_PREFIX (avoid doubling gemvc:). */
     public const REDIS_KEY_PREFIX = 'rl:';
 
-    private static bool $apcuWarningLogged = false;
-    private static bool $redisWarningLogged = false;
-    private static bool $fullCacheWarningLogged = false;
-    private static ?bool $apcuAvailable = null;
-    private static ?bool $redisAvailable = null;
-
-    /** @internal Override APCu availability (unit tests). */
-    private static ?bool $forcedApcuAvailability = null;
-
-    /** @internal Override Redis availability (unit tests). */
-    private static ?bool $forcedRedisAvailability = null;
-
-    /**
-     * When non-null, use process memory instead of APCu (unit tests / CI without APCu).
-     *
-     * @var array{counters: array<string, int>, blocks: array<string, int>}|null
-     */
-    private static ?array $memoryStore = null;
-
-    /**
-     * When non-null, in-process Redis substitute for unit tests.
-     *
-     * @var array{counters: array<string, int>, blocks: array<string, int>}|null
-     */
-    private static ?array $redisMemoryStore = null;
-
-    /** @internal Remaining simulated write failures (APCu/memory-store tests). */
-    private static int $forcedWriteFailures = 0;
+    private static ?ApcuRateLimitStore $apcuStore = null;
+    private static ?RedisRateLimitStore $redisStore = null;
 
     /**
      * @internal Testing helper — APCu substitute that works without the extension.
      */
     public static function useInMemoryStoreForTests(bool $enable = true): void
     {
-        if ($enable) {
-            self::$memoryStore = ['counters' => [], 'blocks' => []];
-            self::$apcuAvailable = true;
-            self::$forcedApcuAvailability = null;
-            self::$apcuWarningLogged = true;
-            self::$fullCacheWarningLogged = false;
-            self::$forcedWriteFailures = 0;
-            return;
-        }
-        self::$memoryStore = null;
-        self::$apcuAvailable = null;
-        self::$forcedApcuAvailability = null;
-        self::$apcuWarningLogged = false;
-        self::$fullCacheWarningLogged = false;
-        self::$forcedWriteFailures = 0;
+        self::apcuStore()->useInMemoryStoreForTests($enable);
     }
 
     /**
@@ -101,17 +67,7 @@ class RateLimiter
      */
     public static function useRedisMemoryStoreForTests(bool $enable = true): void
     {
-        if ($enable) {
-            self::$redisMemoryStore = ['counters' => [], 'blocks' => []];
-            self::$redisAvailable = true;
-            self::$forcedRedisAvailability = null;
-            self::$redisWarningLogged = true;
-            return;
-        }
-        self::$redisMemoryStore = null;
-        self::$redisAvailable = null;
-        self::$forcedRedisAvailability = null;
-        self::$redisWarningLogged = false;
+        self::redisStore()->useInMemoryStoreForTests($enable);
     }
 
     /**
@@ -127,16 +83,7 @@ class RateLimiter
      */
     public static function forceApcuAvailabilityForTests(?bool $available): void
     {
-        self::$forcedApcuAvailability = $available;
-        if ($available === false) {
-            self::$memoryStore = null;
-            self::$apcuAvailable = false;
-        } elseif ($available === true) {
-            self::$apcuAvailable = true;
-        } else {
-            self::$apcuAvailable = null;
-        }
-        self::$apcuWarningLogged = false;
+        self::apcuStore()->forceAvailabilityForTests($available);
     }
 
     /**
@@ -144,16 +91,7 @@ class RateLimiter
      */
     public static function forceRedisAvailabilityForTests(?bool $available): void
     {
-        self::$forcedRedisAvailability = $available;
-        if ($available === false) {
-            self::$redisMemoryStore = null;
-            self::$redisAvailable = false;
-        } elseif ($available === true) {
-            self::$redisAvailable = true;
-        } else {
-            self::$redisAvailable = null;
-        }
-        self::$redisWarningLogged = false;
+        self::redisStore()->forceAvailabilityForTests($available);
     }
 
     /**
@@ -161,7 +99,7 @@ class RateLimiter
      */
     public static function forceWriteFailuresForTests(int $count): void
     {
-        self::$forcedWriteFailures = max(0, $count);
+        self::apcuStore()->forceWriteFailuresForTests($count);
     }
 
     /**
@@ -193,20 +131,24 @@ class RateLimiter
     }
 
     /**
-     * Whether the effective driver’s storage is usable.
+     * Whether the effective driver's storage is usable.
      *
      * @param 'apcu'|'redis'|'both'|'none'|string|null $driver null = resolveDriver()
      */
     public static function isAvailable(?string $driver = null): bool
     {
-        $driver = self::normalizeDriver($driver ?? self::resolveDriver());
+        $stores = self::storesForDriver($driver);
+        if ($stores === []) {
+            return false;
+        }
 
-        return match ($driver) {
-            self::DRIVER_NONE => false,
-            self::DRIVER_REDIS => self::isRedisBackendAvailable(),
-            self::DRIVER_BOTH => self::isApcuBackendAvailable() && self::isRedisBackendAvailable(),
-            default => self::isApcuBackendAvailable(),
-        };
+        foreach ($stores as $store) {
+            if (!$store->isAvailable()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -231,18 +173,14 @@ class RateLimiter
     public static function enforceFromEnv(Request $request): void
     {
         $raw = $_ENV['REQUEST_RATE_LIMIT_PER_SEC'] ?? getenv('REQUEST_RATE_LIMIT_PER_SEC') ?: null;
-        if ($raw === null || $raw === '' || $raw === false) {
-            return;
-        }
-        if (!is_numeric($raw) || (int) $raw <= 0) {
+        if ($raw === null || !is_numeric($raw) || (int) $raw <= 0) {
             return;
         }
 
         $limit = (int) $raw;
         $block = self::envInt('REQUEST_RATE_LIMIT_BLOCK_SECONDS', self::DEFAULT_BLOCK_SECONDS);
-        $scope = self::normalizeScope(
-            (string) ($_ENV['REQUEST_RATE_LIMIT_SCOPE'] ?? getenv('REQUEST_RATE_LIMIT_SCOPE') ?: self::SCOPE_BOTH)
-        );
+        $rawScope = $_ENV['REQUEST_RATE_LIMIT_SCOPE'] ?? getenv('REQUEST_RATE_LIMIT_SCOPE') ?: self::SCOPE_BOTH;
+        $scope = self::normalizeScope(is_string($rawScope) ? $rawScope : self::SCOPE_BOTH);
 
         self::enforce($request, $limit, $scope, $block, 'bootstrap', self::resolveDriver());
     }
@@ -280,21 +218,7 @@ class RateLimiter
 
         $scope = self::normalizeScope($scope);
         $blockSeconds = $blockSeconds > 0 ? $blockSeconds : self::DEFAULT_BLOCK_SECONDS;
-
-        $ip = self::clientIp($request);
-        $tokenKey = self::tokenKey($request);
-
-        $buckets = [];
-        if ($scope === self::SCOPE_IP || $scope === self::SCOPE_BOTH) {
-            $buckets[] = ['type' => 'ip', 'id' => $ip, 'key' => 'ip:' . $ip];
-        }
-        if (($scope === self::SCOPE_TOKEN || $scope === self::SCOPE_BOTH) && $tokenKey !== null) {
-            $buckets[] = ['type' => 'token', 'id' => $tokenKey, 'key' => 'tok:' . $tokenKey];
-        }
-
-        if ($buckets === []) {
-            $buckets[] = ['type' => 'ip', 'id' => $ip, 'key' => 'ip:' . $ip];
-        }
+        $buckets = self::extractBuckets($request, $scope);
 
         foreach ($buckets as $bucket) {
             if (self::isBlocked($bucket['key'], $driver)) {
@@ -341,14 +265,21 @@ class RateLimiter
             return false;
         }
 
-        if ($driver === self::DRIVER_BOTH) {
-            return self::hitBoth($bucketKey, $limitPerSec, $blockSeconds);
-        }
-        if ($driver === self::DRIVER_REDIS) {
-            return self::hitRedis($bucketKey, $limitPerSec, $blockSeconds);
+        $stores = self::storesForDriver($driver);
+        $allAllowed = true;
+        foreach ($stores as $store) {
+            if (!$store->hit($bucketKey, $limitPerSec, $blockSeconds)) {
+                $allAllowed = false;
+            }
         }
 
-        return self::hitApcu($bucketKey, $limitPerSec, $blockSeconds);
+        if (!$allAllowed && count($stores) > 1) {
+            foreach ($stores as $store) {
+                $store->block($bucketKey, $blockSeconds);
+            }
+        }
+
+        return $allAllowed;
     }
 
     /**
@@ -361,11 +292,13 @@ class RateLimiter
             return false;
         }
 
-        return match ($driver) {
-            self::DRIVER_REDIS => self::isBlockedRedis($bucketKey),
-            self::DRIVER_BOTH => self::isBlockedApcu($bucketKey) || self::isBlockedRedis($bucketKey),
-            default => self::isBlockedApcu($bucketKey),
-        };
+        foreach (self::storesForDriver($driver) as $store) {
+            if ($store->isBlocked($bucketKey)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -381,11 +314,8 @@ class RateLimiter
             return;
         }
 
-        if ($driver === self::DRIVER_REDIS || $driver === self::DRIVER_BOTH) {
-            self::blockRedis($bucketKey, $seconds);
-        }
-        if ($driver === self::DRIVER_APCU || $driver === self::DRIVER_BOTH) {
-            self::blockApcu($bucketKey, $seconds);
+        foreach (self::storesForDriver($driver) as $store) {
+            $store->block($bucketKey, $seconds);
         }
     }
 
@@ -399,14 +329,9 @@ class RateLimiter
             return;
         }
 
-        if ($driver === self::DRIVER_REDIS || $driver === self::DRIVER_BOTH) {
-            if (self::isRedisBackendAvailable()) {
-                self::unblockRedis($bucketKey);
-            }
-        }
-        if ($driver === self::DRIVER_APCU || $driver === self::DRIVER_BOTH) {
-            if (self::isApcuBackendAvailable()) {
-                self::unblockApcu($bucketKey);
+        foreach (self::storesForDriver($driver) as $store) {
+            if ($store->isAvailable()) {
+                $store->unblock($bucketKey);
             }
         }
     }
@@ -418,386 +343,57 @@ class RateLimiter
      */
     public static function recoverFromFullCache(): int
     {
-        if (self::$memoryStore !== null) {
-            $n = count(self::$memoryStore['counters']) + count(self::$memoryStore['blocks']);
-            self::$memoryStore['counters'] = [];
-            self::$memoryStore['blocks'] = [];
-            return $n;
-        }
-
-        return self::purgeApcuRateLimitKeys();
+        return self::apcuStore()->recoverFromFullCache();
     }
 
-    private static function hitApcu(string $bucketKey, int $limitPerSec, int $blockSeconds): bool
+    private static function apcuStore(): ApcuRateLimitStore
     {
-        $count = self::incrementCounterApcu($bucketKey);
-        if ($count === null) {
-            self::recoverFromFullCache();
-            $count = self::incrementCounterApcu($bucketKey);
-            if ($count === null) {
-                self::logStorageFailure('counter');
-                return false;
-            }
-        }
-
-        if ($count > $limitPerSec) {
-            self::blockApcu($bucketKey, $blockSeconds);
-            return false;
-        }
-
-        return true;
+        return self::$apcuStore ??= new ApcuRateLimitStore();
     }
 
-    private static function hitRedis(string $bucketKey, int $limitPerSec, int $blockSeconds): bool
+    private static function redisStore(): RedisRateLimitStore
     {
-        $count = self::incrementCounterRedis($bucketKey);
-        if ($count === null) {
-            self::logRedisStorageFailure('counter');
-            return false;
-        }
-
-        if ($count > $limitPerSec) {
-            self::blockRedis($bucketKey, $blockSeconds);
-            return false;
-        }
-
-        return true;
-    }
-
-    private static function hitBoth(string $bucketKey, int $limitPerSec, int $blockSeconds): bool
-    {
-        $apcuOk = self::hitApcu($bucketKey, $limitPerSec, $blockSeconds);
-        $redisOk = self::hitRedis($bucketKey, $limitPerSec, $blockSeconds);
-
-        if (!$apcuOk || !$redisOk) {
-            self::blockApcu($bucketKey, $blockSeconds);
-            self::blockRedis($bucketKey, $blockSeconds);
-            return false;
-        }
-
-        return true;
-    }
-
-    private static function isApcuBackendAvailable(): bool
-    {
-        if (self::$forcedApcuAvailability !== null) {
-            if (self::$forcedApcuAvailability === false && !self::$apcuWarningLogged) {
-                self::$apcuWarningLogged = true;
-                error_log(
-                    'GEMVC RateLimiter: APCu cache is not activated on this server. '
-                    . 'Enable the APCu PHP extension (apc.enable_cli=1 for CLI tests). '
-                    . 'When rate limits are configured for APCu/both, requests are rejected (fail-closed) '
-                    . 'unless REQUEST_RATE_LIMIT_FAIL_MODE=open. No automatic fallback to Redis.'
-                );
-            }
-
-            return self::$forcedApcuAvailability;
-        }
-
-        if (self::$memoryStore !== null) {
-            return true;
-        }
-
-        if (self::$apcuAvailable !== null) {
-            return self::$apcuAvailable;
-        }
-
-        $ok = \extension_loaded('apcu')
-            && \function_exists('apcu_enabled')
-            && \apcu_enabled()
-            && \function_exists('apcu_inc')
-            && \function_exists('apcu_store')
-            && \function_exists('apcu_fetch');
-
-        self::$apcuAvailable = $ok;
-
-        if (!$ok && !self::$apcuWarningLogged) {
-            self::$apcuWarningLogged = true;
-            error_log(
-                'GEMVC RateLimiter: APCu cache is not activated on this server. '
-                . 'Enable the APCu PHP extension (apc.enable_cli=1 for CLI tests). '
-                . 'When rate limits are configured for APCu/both, requests are rejected (fail-closed) '
-                . 'unless REQUEST_RATE_LIMIT_FAIL_MODE=open. No automatic fallback to Redis.'
-            );
-        }
-
-        return $ok;
-    }
-
-    private static function isRedisBackendAvailable(): bool
-    {
-        if (self::$forcedRedisAvailability !== null) {
-            if (self::$forcedRedisAvailability === false && !self::$redisWarningLogged) {
-                self::$redisWarningLogged = true;
-                error_log(
-                    'GEMVC RateLimiter: Redis is not available. '
-                    . 'Configure REDIS_* and enable ext-redis. '
-                    . 'When rate limits use redis/both, requests are rejected (fail-closed) '
-                    . 'unless REQUEST_RATE_LIMIT_FAIL_MODE=open. No automatic fallback to APCu.'
-                );
-            }
-
-            return self::$forcedRedisAvailability;
-        }
-
-        if (self::$redisMemoryStore !== null) {
-            return true;
-        }
-
-        if (self::$redisAvailable !== null) {
-            return self::$redisAvailable;
-        }
-
-        if (!\extension_loaded('redis') || !\class_exists(\Redis::class)) {
-            self::$redisAvailable = false;
-            if (!self::$redisWarningLogged) {
-                self::$redisWarningLogged = true;
-                error_log(
-                    'GEMVC RateLimiter: Redis PHP extension is not loaded. '
-                    . 'When rate limits use redis/both, requests are rejected (fail-closed) '
-                    . 'unless REQUEST_RATE_LIMIT_FAIL_MODE=open. No automatic fallback to APCu.'
-                );
-            }
-
-            return false;
-        }
-
-        try {
-            $mgr = RedisManager::getInstance();
-            $ok = $mgr->connect() && $mgr->getRedis() !== null;
-            self::$redisAvailable = $ok;
-            if (!$ok && !self::$redisWarningLogged) {
-                self::$redisWarningLogged = true;
-                $err = $mgr->getError() ?? 'connection failed';
-                error_log(
-                    'GEMVC RateLimiter: Redis connection failed (' . $err . '). '
-                    . 'No automatic fallback to APCu. FAIL_MODE applies.'
-                );
-            }
-
-            return $ok;
-        } catch (\Throwable $e) {
-            self::$redisAvailable = false;
-            if (!self::$redisWarningLogged) {
-                self::$redisWarningLogged = true;
-                error_log('GEMVC RateLimiter: Redis error: ' . $e->getMessage());
-            }
-
-            return false;
-        }
-    }
-
-    private static function isBlockedApcu(string $bucketKey): bool
-    {
-        if (self::$memoryStore !== null) {
-            $until = self::$memoryStore['blocks'][$bucketKey] ?? 0;
-            if ($until <= time()) {
-                unset(self::$memoryStore['blocks'][$bucketKey]);
-                return false;
-            }
-            return true;
-        }
-        $ok = false;
-        $val = \apcu_fetch(self::KEY_PREFIX . 'b:' . $bucketKey, $ok);
-        return $ok === true && $val !== false;
-    }
-
-    private static function isBlockedRedis(string $bucketKey): bool
-    {
-        if (self::$redisMemoryStore !== null) {
-            $until = self::$redisMemoryStore['blocks'][$bucketKey] ?? 0;
-            if ($until <= time()) {
-                unset(self::$redisMemoryStore['blocks'][$bucketKey]);
-                return false;
-            }
-            return true;
-        }
-
-        try {
-            $redis = RedisManager::getInstance()->getRedis();
-            if ($redis === null) {
-                return false;
-            }
-            return (bool) $redis->exists(self::REDIS_KEY_PREFIX . 'b:' . $bucketKey);
-        } catch (\Throwable) {
-            return false;
-        }
-    }
-
-    private static function blockApcu(string $bucketKey, int $seconds): void
-    {
-        if ($seconds <= 0) {
-            return;
-        }
-        if (self::$memoryStore !== null) {
-            if (self::consumeForcedWriteFailure()) {
-                self::recoverFromFullCache();
-                if (self::consumeForcedWriteFailure()) {
-                    self::logStorageFailure('block');
-                    return;
-                }
-            }
-            self::$memoryStore['blocks'][$bucketKey] = time() + $seconds;
-            return;
-        }
-
-        $key = self::KEY_PREFIX . 'b:' . $bucketKey;
-        $stored = \apcu_store($key, time() + $seconds, $seconds);
-        if ($stored === false) {
-            self::recoverFromFullCache();
-            $stored = \apcu_store($key, time() + $seconds, $seconds);
-            if ($stored === false) {
-                self::logStorageFailure('block');
-            }
-        }
-    }
-
-    private static function blockRedis(string $bucketKey, int $seconds): void
-    {
-        if ($seconds <= 0) {
-            return;
-        }
-        if (self::$redisMemoryStore !== null) {
-            self::$redisMemoryStore['blocks'][$bucketKey] = time() + $seconds;
-            return;
-        }
-
-        try {
-            $redis = RedisManager::getInstance()->getRedis();
-            if ($redis === null) {
-                self::logRedisStorageFailure('block');
-                return;
-            }
-            $redis->setex(self::REDIS_KEY_PREFIX . 'b:' . $bucketKey, $seconds, (string) (time() + $seconds));
-        } catch (\Throwable) {
-            self::logRedisStorageFailure('block');
-        }
-    }
-
-    private static function unblockApcu(string $bucketKey): void
-    {
-        if (self::$memoryStore !== null) {
-            unset(self::$memoryStore['blocks'][$bucketKey]);
-            return;
-        }
-        \apcu_delete(self::KEY_PREFIX . 'b:' . $bucketKey);
-    }
-
-    private static function unblockRedis(string $bucketKey): void
-    {
-        if (self::$redisMemoryStore !== null) {
-            unset(self::$redisMemoryStore['blocks'][$bucketKey]);
-            return;
-        }
-        try {
-            RedisManager::getInstance()->getRedis()?->del(self::REDIS_KEY_PREFIX . 'b:' . $bucketKey);
-        } catch (\Throwable) {
-            // ignore
-        }
+        return self::$redisStore ??= new RedisRateLimitStore();
     }
 
     /**
-     * @return int|null New count, or null if increment failed
+     * Resolve active storage backend(s) for a driver name.
+     *
+     * @return list<RateLimitStoreInterface>
      */
-    private static function incrementCounterApcu(string $bucketKey): ?int
+    private static function storesForDriver(?string $driver): array
     {
-        $windowKey = self::KEY_PREFIX . 'c:' . $bucketKey . ':' . (string) time();
+        $resolved = self::normalizeDriver($driver ?? self::resolveDriver());
 
-        if (self::$memoryStore !== null) {
-            if (self::consumeForcedWriteFailure()) {
-                return null;
-            }
-            $prev = self::$memoryStore['counters'][$windowKey] ?? 0;
-            $count = $prev + 1;
-            self::$memoryStore['counters'][$windowKey] = $count;
-            return $count;
-        }
-
-        $success = false;
-        /** @var int|false $count */
-        $count = \apcu_inc($windowKey, 1, $success, 2);
-        if ($count === false || $success === false) {
-            return null;
-        }
-        return $count;
+        return match ($resolved) {
+            self::DRIVER_NONE => [],
+            self::DRIVER_REDIS => [self::redisStore()],
+            self::DRIVER_BOTH => [self::apcuStore(), self::redisStore()],
+            default => [self::apcuStore()],
+        };
     }
 
     /**
-     * @return int|null New count, or null if increment failed
+     * @return non-empty-list<array{type: string, id: string, key: string}>
      */
-    private static function incrementCounterRedis(string $bucketKey): ?int
+    private static function extractBuckets(Request $request, string $scope): array
     {
-        $windowKey = self::REDIS_KEY_PREFIX . 'c:' . $bucketKey . ':' . (string) time();
+        $ip = self::clientIp($request);
+        $tokenKey = self::tokenKey($request);
 
-        if (self::$redisMemoryStore !== null) {
-            $prev = self::$redisMemoryStore['counters'][$windowKey] ?? 0;
-            $count = $prev + 1;
-            self::$redisMemoryStore['counters'][$windowKey] = $count;
-            return $count;
+        $buckets = [];
+        if ($scope === self::SCOPE_IP || $scope === self::SCOPE_BOTH) {
+            $buckets[] = ['type' => 'ip', 'id' => $ip, 'key' => 'ip:' . $ip];
+        }
+        if (($scope === self::SCOPE_TOKEN || $scope === self::SCOPE_BOTH) && $tokenKey !== null) {
+            $buckets[] = ['type' => 'token', 'id' => $tokenKey, 'key' => 'tok:' . $tokenKey];
         }
 
-        try {
-            $redis = RedisManager::getInstance()->getRedis();
-            if ($redis === null) {
-                return null;
-            }
-            $count = $redis->incr($windowKey);
-            if ($count === false) {
-                return null;
-            }
-            if ((int) $count === 1) {
-                $redis->expire($windowKey, 2);
-            }
-            return (int) $count;
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
-    private static function consumeForcedWriteFailure(): bool
-    {
-        if (self::$forcedWriteFailures <= 0) {
-            return false;
-        }
-        self::$forcedWriteFailures--;
-        return true;
-    }
-
-    /**
-     * @return int
-     */
-    private static function purgeApcuRateLimitKeys(): int
-    {
-        $deleted = 0;
-
-        if (!\function_exists('apcu_cache_info') || !\function_exists('apcu_delete')) {
-            return 0;
+        if ($buckets === []) {
+            $buckets[] = ['type' => 'ip', 'id' => $ip, 'key' => 'ip:' . $ip];
         }
 
-        try {
-            $info = \apcu_cache_info(false);
-        } catch (\Throwable $e) {
-            return 0;
-        }
-
-        if (!is_array($info) || !isset($info['cache_list']) || !is_array($info['cache_list'])) {
-            return 0;
-        }
-
-        foreach ($info['cache_list'] as $entry) {
-            if (!is_array($entry)) {
-                continue;
-            }
-            $key = $entry['info'] ?? $entry['key'] ?? null;
-            if (!is_string($key) || !str_starts_with($key, self::KEY_PREFIX)) {
-                continue;
-            }
-            if (\apcu_delete($key)) {
-                $deleted++;
-            }
-        }
-
-        return $deleted;
+        return $buckets;
     }
 
     private static function unavailableMessage(string $driver): string
@@ -813,30 +409,10 @@ class RateLimiter
         };
     }
 
-    private static function logStorageFailure(string $op): void
-    {
-        if (self::$fullCacheWarningLogged) {
-            return;
-        }
-        self::$fullCacheWarningLogged = true;
-        error_log(
-            'GEMVC RateLimiter: APCu write failed for ' . $op . ' after purging gemvc:rl:* keys. '
-            . 'Failing closed (deny). Increase apc.shm_size or free APCu usage.'
-        );
-    }
-
-    private static function logRedisStorageFailure(string $op): void
-    {
-        error_log(
-            'GEMVC RateLimiter: Redis write failed for ' . $op . '. '
-            . 'Failing closed (deny). No automatic fallback to APCu.'
-        );
-    }
-
     private static function clientIp(Request $request): string
     {
         $ip = $request->remoteAddress ?? '';
-        if (!is_string($ip) || $ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
+        if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
             return 'unknown';
         }
         return $ip;
@@ -845,8 +421,8 @@ class RateLimiter
     private static function tokenKey(Request $request): ?string
     {
         $jwt = $request->getJwtToken();
-        if ($jwt !== null && isset($jwt->user_id) && is_numeric($jwt->user_id)) {
-            return 'uid:' . (string) (int) $jwt->user_id;
+        if ($jwt !== null && isset($jwt->user_id)) {
+            return 'uid:' . (string) $jwt->user_id;
         }
         $raw = $request->jwtTokenStringInHeader ?? null;
         if (!is_string($raw) || $raw === '') {
@@ -877,7 +453,7 @@ class RateLimiter
     private static function envInt(string $name, int $default): int
     {
         $raw = $_ENV[$name] ?? getenv($name) ?: null;
-        if ($raw === null || $raw === '' || $raw === false || !is_numeric($raw)) {
+        if ($raw === null || !is_numeric($raw)) {
             return $default;
         }
         $n = (int) $raw;
@@ -892,9 +468,9 @@ class RateLimiter
         string $context,
         bool $alreadyBlocked
     ): void {
-        $path = $request->requestedUrl ?? ($request->requestMethod ?? '');
-        $service = method_exists($request, 'getServiceName') ? $request->getServiceName() : '';
-        $method = method_exists($request, 'getMethodName') ? $request->getMethodName() : '';
+        $path = $request->requestedUrl !== '' ? $request->requestedUrl : ($request->requestMethod ?? '');
+        $service = $request->getServiceName();
+        $method = $request->getMethodName();
         $state = $alreadyBlocked ? 'blocked' : 'exceeded';
         error_log(sprintf(
             'GEMVC RateLimit %s context=%s type=%s id=%s limit=%d/s path=%s service=%s method=%s',
@@ -903,9 +479,9 @@ class RateLimiter
             $type,
             $id,
             $limitPerSec,
-            is_string($path) ? $path : '',
-            is_string($service) ? $service : '',
-            is_string($method) ? $method : ''
+            $path,
+            $service,
+            $method
         ));
     }
 }
