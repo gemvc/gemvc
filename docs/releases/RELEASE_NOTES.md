@@ -1,22 +1,25 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.16.1...main
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.16.1...5.17.0
 # GEMVC Framework - Release Notes
 
-## Version 5.17.0 - GraphQL Phase 1, JWT Hardening/RS256 & Response Examples
+## Version 5.17.0 - GraphQL Phase 1, RS256/TokenVerifier, RateLimitStore & `gemvc/dev-ui`
 
-**Release Date**: August 2026 (unreleased on `main`; last tag `5.16.1`)  
-**Type**: Minor Release (backward compatible)
+**Release Date**: Monday, 30 November 2026  
+**Type**: Minor Release (backward compatible)  
+**Tag**: `5.17.0`
 
 ### Overview
 
 - **Opt-in GraphQL (Phase 1):** `Gemvc\GraphQL\GraphQlRunner` (`POST /api/Graphql/query`) + `JsonResponseBridge::dataOrThrow()`, powered by optional `webonyx/graphql-php` (fail-closed HTTP 500 if not installed). Guide: [graphql.md](../guides/graphql.md).
-- **JWT Hardening & Additive RS256 Minting:** `JWTToken` adds `createAsymmetricAccessToken()` / `createAsymmetric*()` (`TOKEN_PRIVATE_KEY` / `TOKEN_PRIVATE_KEY_PATH`), adds `iat` and `iss` validation, hardens `verify()` / `authorize()` / `userId()` / `userRole()` (403 on invalid token, no exception text leaks). HS256 remains the default for `Request::auth()`. Guide: [security.md](../guides/security.md).
+- **JWT Hardening, RS256 Mint/Verify & Pluggable `TokenVerifierInterface`:** `JWTToken` adds `createAsymmetric*()` (`TOKEN_PRIVATE_KEY*`) and delegates verification to `Gemvc\Http\Auth\{TokenVerifierInterface, Hs256TokenVerifier, Rs256TokenVerifier, TokenVerifierFactory}` (`TOKEN_VERIFY_ALG=HS256|RS256`, `TOKEN_PUBLIC_KEY*`, or custom JWKS/OIDC verifier via `setDefault()`). Default remains HS256. Guide: [security.md](../guides/security.md).
+- **Contract-Based `RateLimitStoreInterface`:** Extracted `ApcuRateLimitStore` and `RedisRateLimitStore` behind `RateLimiter` with zero public API changes.
+- **Dev UI Extracted to `gemvc/dev-ui` (`^1.0`):** Moved dev-only `Developer`, `Assistant`, `Monitoring`, and SPA `system_pages` out of production `gemvc/library` into optional `composer require --dev gemvc/dev-ui`.
 - **Payload Contract & Response Examples:** `Table::payloadFields()` / `payloadFieldNames()` define API-visible public columns; `ApiService::mockResponse()` resolves PHP override > `app/response_example/{ShortName}.{method}.json` > safe inference for `create|read|list|update` > `[]`. Guides: [database.md](../guides/database.md) · [api-documentation.md](../guides/api-documentation.md).
-- **Inline PHPDoc & Lean Docs:** Core contracts moved into inline PHPDoc in `src/` (always shipped in Composer dist), redundant AI mirrors removed, and guides deduplicated.
+- **SOLID Core Cleanup & Lean Inline Docs:** Extracted `ApiRequestDispatcher`, `RequestSchemaValidator`, and `RequestObjectMapper` (zero API changes); moved core contracts into inline PHPDoc in `src/` and trimmed duplicate markdown docs.
 
 ### Migration
 
-No breaking changes. Optional: `composer require webonyx/graphql-php` for GraphQL; add `app/response_example/{Short}.{method}.json` fixtures as desired.
+No breaking changes for production APIs. If you use the Dev UI (`Developer` / `GemvcAssistant` / `GemvcMonitoring`) locally, install `composer require --dev gemvc/dev-ui`. Optional: `composer require webonyx/graphql-php` for GraphQL.
 
 ---
 

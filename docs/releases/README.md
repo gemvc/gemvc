@@ -22,9 +22,9 @@ These narrative files are large (~1–2k lines). They are **not** part of the AI
 4. Drop finished rows from [`.cursor/improvements/`](../../.cursor/improvements/) (maintainer backlog); document shipped work in guides
 5. Optionally draft `github-X.Y.Z.md` → paste into GitHub Release → **delete the file** after publish
 
-Current framework branch in docs: **5.17.0** (last tagged release: `5.16.1`) — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+Current framework version: **5.17.0** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
 
-**5.17.0:** Opt-in GraphQL (`GraphQlRunner`), JWT hardening + RS256 minting, `Table::payloadFields()`, and JSON response examples (`app/response_example/`). See [graphql.md](../guides/graphql.md), [security.md](../guides/security.md), [api-documentation.md](../guides/api-documentation.md).
+**5.17.0:** Opt-in GraphQL (`GraphQlRunner`), JWT hardening + RS256 mint/verify (`TokenVerifierInterface`), `RateLimitStoreInterface`, `gemvc/dev-ui` dev extraction, `Table::payloadFields()`, and JSON response examples (`app/response_example/`). See [graphql.md](../guides/graphql.md), [security.md](../guides/security.md), [api-documentation.md](../guides/api-documentation.md).
 
 **5.16.0:** ServiceCall + `GEMVC_SERVICES_JSON` (Phase 2b mesh DX). See [RELEASE_NOTES](RELEASE_NOTES.md) and [http-client.md](../guides/http-client.md#servicecall-phase-2b).
 

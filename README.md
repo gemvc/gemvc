@@ -10,7 +10,7 @@
 [![FrankenPHP](https://img.shields.io/badge/FrankenPHP-Supported-000000.svg?style=flat-square)](https://frankenphp.dev/)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 
-**Latest:** 5.17.0 (unreleased / main; last tag `5.16.1`) — opt-in GraphQL, RS256 minting, JSON response examples (`app/response_example/`). Also **5.16** ServiceCall mesh, **5.15** family trust HMAC, **5.14** FrankenPHP, **5.13** unified ApiService.
+**Latest:** 5.17.0 — opt-in GraphQL, RS256 mint & verify (`TokenVerifierInterface`), `RateLimitStoreInterface`, `gemvc/dev-ui` dev extraction, JSON response examples (`app/response_example/`). Also **5.16** ServiceCall mesh, **5.15** family trust HMAC, **5.14** FrankenPHP, **5.13** unified ApiService.
 
 GEMVC is a **full-stack PHP framework built exclusively for backend REST microservices** — not a thin router, not MVC-in-disguise, and **not** Laravel/Symfony with the edges filed off.
 

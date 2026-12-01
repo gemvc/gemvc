@@ -7,25 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > Full narratives: [RELEASE_NOTES.md](RELEASE_NOTES.md). Docs live under [`docs/`](../README.md).
 
-## [5.17.0] - 2026-08-24
+## [5.17.0] - 2026-11-30
 
 ### Fixed
 
 - **JWTToken / Request::auth hardening** — failed `verify()` now always sets `isTokenValid = false`; HS256 `create()` requires a non-empty `TOKEN_SECRET`; `token_id` is a 32-char hex id (`bin2hex(random_bytes(16))`); `verify()` uses `isset`/int casts; `GetType()` decodes base64url; Bearer extraction is case-insensitive and sets `$error` on bad format; `authorize()` trims roles, allows 1-character roles, and uses strict `in_array`; `userId()` / `userRole()` return **403** for a present-but-invalid token (401 remains missing token); `setJwtToken()` sets `isAuthenticated`; HTTP 403 bodies no longer leak firebase/php-jwt exception text
+- **`Request::sortable()` copy-paste bug** — fixed `sort_by_asc` error branch referencing undefined `$this->get['sort_by']`
 
 ### Added
 
-- **RS256 minting** — `JWTToken::createAsymmetricAccessToken()` / `createAsymmetricRefreshToken()` / `createAsymmetricLoginToken()` / `createAsymmetric()` signed with `TOKEN_PRIVATE_KEY` or `TOKEN_PRIVATE_KEY_PATH`. Default `create*()` and `Request::auth()` stay HS256. Public-key verify is not in this release.
+- **RS256 minting & pluggable `TokenVerifierInterface`** — `JWTToken::createAsymmetric*()` (`TOKEN_PRIVATE_KEY*`) + `Gemvc\Http\Auth\{TokenVerifierInterface, Hs256TokenVerifier, Rs256TokenVerifier, TokenVerifierFactory}` supporting `TOKEN_VERIFY_ALG=HS256|RS256` (`TOKEN_PUBLIC_KEY*`) and custom JWKS/OIDC verifiers via `TokenVerifierFactory::setDefault()` (no HS256↔RS256 fallback)
 - New tokens include `iat`. When `TOKEN_ISSUER` is set (and not `undefined`), `verify()` requires matching `iss`.
 - **GraphQL Phase 1** — `Gemvc\GraphQL\GraphQlRunner` (`POST /api/Graphql/query`); spec `{data,errors}` envelope; `webonyx/graphql-php` via Composer `suggest` (fail-closed if missing)
 - **Payload contract** — `Table::payloadFields()` / `payloadFieldNames()` (API-visible public fields; not SQL). `createList` SELECT is still `get_object_vars`; list JSON is filtered by the payload contract
 - **Response examples** — optional `app/response_example/{ShortName}.{method}.json`; `ApiService::mockResponse()` resolves PHP override > JSON fixture > inference for `create|read|list|update` from payload fields > `[]`. `delete` is not inferred (returns deleted id).
+- **Contract-based `RateLimitStoreInterface`** — extracted `Gemvc\Core\RateLimit\{RateLimitStoreInterface, ApcuRateLimitStore, RedisRateLimitStore}` behind `RateLimiter` (zero API changes)
+
+### Changed
+
+- **Dev UI extracted to `gemvc/dev-ui` (`^1.0`, `--dev`)** — moved `Developer`, `Assistant`, `Monitoring`, and Dev UI `system_pages` out of production `gemvc/library` into optional `gemvc/dev-ui` (`composer require --dev gemvc/dev-ui`)
+- **SOLID core cleanup (zero API changes)** — extracted `ApiRequestDispatcher` (shared across `Bootstrap`, `FrankenPhpBootstrap`, `SwooleBootstrap`), `RequestSchemaValidator`, and `RequestObjectMapper`; removed zero-risk dead private methods and unused imports
 
 ### Documentation
 
-- [security.md](../guides/security.md) JWT section; [CORE_REFERENCE.md](../ai/CORE_REFERENCE.md) `JWTToken` / `GraphQlRunner` signatures
-- [graphql.md](../guides/graphql.md)
-- [database.md](../guides/database.md) payload contract vs query metadata; [api-documentation.md](../guides/api-documentation.md) response examples
+- Streamlined markdown guides & AI entry points, removed drifting mirrors (`core-reference.jsonc`, `phpdoc-reference.php`), and moved core contracts into inline PHPDoc in `src/`
+- [security.md](../guides/security.md) JWT/RS256/`TokenVerifierInterface`; [graphql.md](../guides/graphql.md); [database.md](../guides/database.md); [api-documentation.md](../guides/api-documentation.md); [ecosystem.md](../guides/ecosystem.md)
 
 ## [5.16.0] - 2026-08-03
 
