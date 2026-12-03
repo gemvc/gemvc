@@ -681,11 +681,15 @@ class UniversalQueryExecuter
 
         try {
             $this->db = $this->getConnection();
-            if ($this->db === null) {
+            if ($this->db === null || $this->activeConnection === null) {
                 // Error already set by getConnection()
                 return false;
             }
-            $this->db->beginTransaction();
+            if (!$this->activeConnection->beginTransaction()) {
+                $this->setError('Error starting transaction: ' . ($this->activeConnection->getError() ?? 'Unknown error'));
+                $this->releaseConnection(true);
+                return false;
+            }
             $this->inTransaction = true;
             return true;
         } catch (Throwable $e) {
@@ -697,12 +701,15 @@ class UniversalQueryExecuter
 
     public function commit(): bool
     {
-        if (!$this->inTransaction || !$this->db) {
+        if (!$this->inTransaction || !$this->db || $this->activeConnection === null) {
             $this->setError('No active transaction to commit');
             return false;
         }
         try {
-            $this->db->commit();
+            if (!$this->activeConnection->commit()) {
+                $this->setError('Error committing transaction: ' . ($this->activeConnection->getError() ?? 'Unknown error'));
+                return false;
+            }
             $this->inTransaction = false;
             return true;
         } catch (Throwable $e) {
@@ -715,12 +722,15 @@ class UniversalQueryExecuter
 
     public function rollback(): bool
     {
-        if (!$this->inTransaction || !$this->db) {
+        if (!$this->inTransaction || !$this->db || $this->activeConnection === null) {
             $this->setError('No active transaction to rollback');
             return false;
         }
         try {
-            $this->db->rollBack();
+            if (!$this->activeConnection->rollback()) {
+                $this->setError('Error rolling back transaction: ' . ($this->activeConnection->getError() ?? 'Unknown error'));
+                return false;
+            }
             $this->inTransaction = false;
             return true;
         } catch (Throwable $e) {
@@ -736,9 +746,9 @@ class UniversalQueryExecuter
      */
     public function secure(bool $forceRollback = false): void
     {
-        if ($this->inTransaction && $this->db && $forceRollback) {
+        if ($this->inTransaction && $this->activeConnection !== null && $forceRollback) {
             try {
-                $this->db->rollBack();
+                $this->activeConnection->rollback();
                 $this->debug("Transaction rolled back in secure()");
             } catch (Throwable $e) {
                 error_log('Error during forced rollback in secure(): ' . $e->getMessage());
@@ -756,10 +766,10 @@ class UniversalQueryExecuter
             $this->statement->closeCursor();
             $this->statement = null;
         }
-        if ($this->inTransaction && $this->db !== null) {
+        if ($this->inTransaction && $this->activeConnection !== null) {
             try {
-                if ($this->db->inTransaction()) {
-                    $this->db->rollBack();
+                if ($this->activeConnection->inTransaction()) {
+                    $this->activeConnection->rollback();
                     $this->debug("Rolled back active transaction before releasing connection.");
                 }
             } catch (Throwable $e) {
@@ -771,9 +781,9 @@ class UniversalQueryExecuter
             try {
                 /** @var ConnectionInterface $connection */
                 $connection = $this->activeConnection;
-                $this->dbManager->releaseConnection($connection);
+                $this->dbManager->releaseConnection($connection, $isBroken);
                 if ($isBroken) {
-                    $this->debug("Broken connection released back to pool.");
+                    $this->debug("Broken connection discarded from pool.");
                 }
             } catch (Throwable $e) {
                 error_log('Error releasing connection: ' . $e->getMessage());
