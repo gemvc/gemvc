@@ -22,7 +22,13 @@ These narrative files are large (~1–2k lines). They are **not** part of the AI
 4. Drop finished rows from [`.cursor/improvements/`](../../.cursor/improvements/) (maintainer backlog); document shipped work in guides
 5. Optionally draft `github-X.Y.Z.md` → paste into GitHub Release → **delete the file** after publish
 
-Current framework version: **5.18.1** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+Current framework version: **5.18.3** (with `connection-contracts ^2.0` on `main` / `5.19.x-dev`) — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+
+**Unreleased (`main` / `5.19.x-dev`):** Migrated `UniversalQueryExecuter` and Composer dependencies to `gemvc/connection-contracts ^2.0`, `gemvc/connection-pdo ^2.0`, and `gemvc/connection-openswoole ^2.0` (contract-level transactions + broken-connection `$discard` eviction). See [RELEASE_NOTES](RELEASE_NOTES.md).
+
+**5.18.3:** Database layer bug fixes across transactions, `QueryBuilder` (`WhereTrait`, `Select`, `Insert`, `Update`), `Table` / `ViewTable`, `PropertyCaster`, MySQL/PostgreSQL dialects, and `SchemaGenerator` / `TableGenerator`. See [RELEASE_NOTES](RELEASE_NOTES.md).
+
+**5.18.2:** Guaranteed APM flush on unhandled errors, web responses, and worker exit (`Bootstrap`, `FrankenPhpWorker`, `OpenSwooleServer`, `ClassicResponseEmitter`), truncated SQL spans, and bumped `apm-contracts ^1.6` / `apm-tracekit ^2.2`. See [RELEASE_NOTES](RELEASE_NOTES.md).
 
 **5.18.1:** APM hot-path & latency fixes (post-response flush with `fastcgi_finish_request()`, cached standalone APM in `ApmTracingTrait` & `UniversalQueryExecuter`, dead-code cleanup). See [RELEASE_NOTES](RELEASE_NOTES.md).
 

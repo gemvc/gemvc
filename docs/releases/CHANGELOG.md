@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > Full narratives: [RELEASE_NOTES.md](RELEASE_NOTES.md). Docs live under [`docs/`](../README.md).
 
+## [Unreleased]
+
+### Changed (Breaking — `connection-contracts ^2.0`)
+
+- **Migrated to `gemvc/connection-contracts` `^2.0`, `gemvc/connection-pdo` `^2.0`, and `gemvc/connection-openswoole` `^2.0`** — `UniversalQueryExecuter` now runs transactions directly through `ConnectionInterface` (`beginTransaction()`, `commit()`, `rollback()`, `inTransaction()`) and passes `$isBroken` (`$discard`) to `ConnectionManagerInterface::releaseConnection()` so broken connections are evicted instead of recycled into pools/caches
+- **Strict typing & Composer metadata** — enabled `declare(strict_types=1);` in `UniversalQueryExecuter` and `JsonResponse`, bumped `branch-alias` to `5.19.x-dev`, and updated `ApmModel` fallback version to `5.18.3`
+
+## [5.18.3] - 2026-12-03
+
+### Fixed
+
+- **Database layer & transactions (`UniversalQueryExecuter`, `PdoQuery`)** — forced transaction rollback on destruction (`secure(true)`), CTE leading-keyword detection, accurate duplicate-key vs foreign-key error classification across MySQL / PostgreSQL / SQLite (no longer misclassifying generic SQLSTATE `23000`), and error preservation prior to executor initialization
+- **QueryBuilder (`WhereTrait`, `Select`, `Insert`, `Update`, `Delete`, `SqlEnumCondition`)** — fixed `orWhere` generating invalid `AND OR` SQL, prevented bind parameter collisions on repeated columns, fixed empty/associative `whereIn` arrays, reset `Insert` columns/values safely, deduplicated repeated `Update::set()` assignments, reset previous `Select` results, and fixed `IS NOT NULL` spacing
+- **ORM, Dialects & Schema (`Table`, `ViewTable`, `PropertyCaster`, `SoftDeleteOperationsTrait`, `MysqlDialect`, `PostgresDialect`, `SchemaGenerator`, `TableGenerator`)** — fixed `orderBy` chaining, dotted columns, uninitialized UUID primary keys, SQLite soft-delete/pagination, blocked all write methods on read-only `ViewTable`, fixed JSON `null` defaults & PostgreSQL booleans, backtick escaping & numeric formatting, composite index preservation, foreign-key validation, and transaction rollback on early return
+
+## [5.18.2] - 2026-12-03
+
+### Fixed
+
+- **Guaranteed APM flush across runtimes & errors** — ensured APM traces flush on unhandled errors, non-API/web responses, and worker exit across `Bootstrap`, `FrankenPhpWorker`, `OpenSwooleServer`, and `ClassicResponseEmitter`
+- **Bounded SQL span attributes (`UniversalQueryExecuter`)** — truncated oversized SQL strings recorded on APM database spans
+- **Updated APM constraints** — bumped `gemvc/apm-contracts` to `^1.6` and `gemvc/apm-tracekit` to `^2.2` in `composer.json`
+
 ## [5.18.1] - 2026-12-03
 
 ### Fixed

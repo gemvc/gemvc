@@ -100,28 +100,28 @@ Table → PdoQuery → UniversalQueryExecuter → DatabaseManagerFactory
 
 See the full stack in [database.md — Under the hood](database.md#under-the-hood-connection-stack).
 
-#### `gemvc/connection-contracts`
+#### `gemvc/connection-contracts` (^2.0)
 
 | | |
 |--|--|
-| **Role** | Framework-agnostic **interfaces** only: `ConnectionInterface`, `ConnectionManagerInterface` |
+| **Role** | Framework-agnostic **interfaces** only: `ConnectionInterface` (transactions + `release()`), `ConnectionManagerInterface` (`getConnection()` + `releaseConnection($conn, $discard = false)`) |
 | **Why it exists** | Library/query layer depends on contracts; PDO vs OpenSwoole implementations stay swappable |
 | **Docs** | `vendor/gemvc/connection-contracts/README.md` |
 
-#### `gemvc/connection-pdo` (^1.1)
+#### `gemvc/connection-pdo` (^2.0)
 
 | | |
 |--|--|
 | **Role** | **PDO** connection manager for Apache/Nginx/FrankenPHP classic (and CLI). Builds DSN from `DB_DRIVER` / `DB_*` — **MySQL, PostgreSQL, SQLite** |
-| **Pooling** | Simple cache / optional persistent connections — **not** a Hyperf-style pool |
+| **Pooling** | Simple cache / optional persistent connections with broken-connection discard — **not** a Hyperf-style pool |
 | **Key pieces** | `PdoConnection` (manager) + `PdoConnectionAdapter` |
 | **Docs** | `vendor/gemvc/connection-pdo/README.md`, `CHANGELOG.md` |
 
-#### `gemvc/connection-openswoole` (^1.1+)
+#### `gemvc/connection-openswoole` (^2.0)
 
 | | |
 |--|--|
-| **Role** | **True connection pooling** for OpenSwoole (Hyperf pool), get + release per operation |
+| **Role** | **True connection pooling** for OpenSwoole (Hyperf pool), `O(1)` tracking, broken-connection discard, coroutine-safe errors, idle pool flush, and live pool stats |
 | **Drivers** | MySQL (primary), **PostgreSQL** supported; same contracts |
 | **When used** | `WebserverDetector` → `swoole` and class exists; else factory falls back to PDO |
 | **Docs** | `vendor/gemvc/connection-openswoole/README.md`, `RELEASE_NOTES.md`; library runtime behavior: [openswoole.md](openswoole.md) |
@@ -137,7 +137,7 @@ See the full stack in [database.md — Under the hood](database.md#under-the-hoo
 
 ### APM (Application Performance Monitoring)
 
-#### `gemvc/apm-contracts` (^1.5)
+#### `gemvc/apm-contracts` (^1.6)
 
 | | |
 |--|--|
@@ -145,7 +145,7 @@ See the full stack in [database.md — Under the hood](database.md#under-the-hoo
 | **Unified env** | `APM_NAME`, `APM_ENABLED`, `APM_SAMPLE_RATE`, `APM_TRACE_*`, … |
 | **Docs** | `vendor/gemvc/apm-contracts/README.md` · library [apm.md](apm.md) |
 
-#### `gemvc/apm-tracekit` (^2.0)
+#### `gemvc/apm-tracekit` (^2.2)
 
 | | |
 |--|--|
@@ -224,7 +224,7 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 4. **Prefer Composer packages** already required by `library` over copying helper/DB/APM code into `app/`.
 5. **Read package READMEs** under `vendor/gemvc/<pkg>/` when changing connection, APM, CLI, TypeChecker, or outbound HTTP.
 6. **Contracts first:** new DB drivers or APM providers implement contracts packages; do not patch Table/Bootstrap with vendor-specific ifs when a package already exists.
-7. **Versions matter:** `helper ^1.1` for new schema types; `connection-pdo ^1.1` for Postgres/SQLite DSNs; `connection-openswoole ^1.1` (latest 1.2.x); `cli-dev ^1.3` for view-aware `db:list`.
+7. **Versions matter:** `helper ^1.1` for new schema types; `connection-contracts ^2.0`, `connection-pdo ^2.0`, and `connection-openswoole ^2.0` (`2.0.1+`) for contract transactions, `$discard` eviction, and pooling fixes; `apm-contracts ^1.6` / `apm-tracekit ^2.2`; `cli-dev ^1.3` for view-aware `db:list`.
 8. **cli-dev is optional** in production apps — codegen is a *dev* dependency by design.
 
 ---

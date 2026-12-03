@@ -1,6 +1,50 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.18.0...5.18.1
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.18.2...5.18.3
 # GEMVC Framework - Release Notes
+
+## Unreleased (`main` / `5.19.x-dev`) - `connection-contracts` v2.0 Migration
+
+**Type**: Breaking Dependency Upgrade (next minor/major release)
+
+### Overview
+
+- **Contract-Based Transactions & Broken-Connection Discard:** Migrated `UniversalQueryExecuter` and `composer.json` to `gemvc/connection-contracts ^2.0`, `gemvc/connection-pdo ^2.0`, and `gemvc/connection-openswoole ^2.0` (with `2.0.1` pooling fixes: `O(1)` tracking via `spl_object_id`, coroutine-isolated errors, `getActiveConnection()` reconnect check, pool slot leak prevention, and idle pool flush).
+- **Safe Connection Eviction:** Failed transaction starts and broken connections now call `releaseConnection($connection, true)` (`$discard = true`), closing/evicting broken sockets instead of returning them to the pool or request cache.
+- **Strict Typing Hygiene:** Enabled `declare(strict_types=1);` in `UniversalQueryExecuter` and `JsonResponse`.
+
+### Migration
+
+- Custom `ConnectionManagerInterface` / `ConnectionInterface` implementations must upgrade to `gemvc/connection-contracts ^2.0` (`ConnectionInterface::release()` and `ConnectionManagerInterface::releaseConnection(ConnectionInterface $connection, bool $discard = false)`). Standard `gemvc/connection-pdo` and `gemvc/connection-openswoole` users receive compatible `^2.0` versions automatically via Composer.
+
+---
+
+## Version 5.18.3 - Database Layer Bug Fixes
+
+**Release Date**: Thursday, 3 December 2026  
+**Type**: Patch Release (100% backward compatible)  
+**Tag**: `5.18.3`
+
+### Overview
+
+- **Transactions & Error Classification (`UniversalQueryExecuter`, `PdoQuery`):** Forced rollback of open transactions on object destruction, CTE query keyword detection, accurate duplicate-key vs foreign-key error detection across MySQL, PostgreSQL, and SQLite, and preserved connection errors before executor initialization.
+- **QueryBuilder Fixes (`WhereTrait`, `Select`, `Insert`, `Update`, `Delete`, `SqlEnumCondition`):** Fixed `orWhere` SQL generation, prevented parameter bind collisions on repeated columns, fixed empty/associative `whereIn` handling, safe `Insert` column resets, deduplicated `Update::set()`, reset stale `Select` results, and fixed `IS NOT NULL` spacing.
+- **ORM, Dialects & Schema (`Table`, `ViewTable`, `PropertyCaster`, `SoftDeleteOperationsTrait`, `MysqlDialect`, `PostgresDialect`, `SchemaGenerator`, `TableGenerator`):** Fixed `orderBy` chaining, dotted column filters, uninitialized UUID primary keys, SQLite soft-delete & pagination, enforced read-only write guards on `ViewTable`, fixed JSON `null` defaults & Postgres booleans, backtick escaping, composite indexes, and DDL rollback on early return.
+
+---
+
+## Version 5.18.2 - Guaranteed APM Flush & Bounded SQL Spans
+
+**Release Date**: Thursday, 3 December 2026  
+**Type**: Patch Release (100% backward compatible)  
+**Tag**: `5.18.2`
+
+### Overview
+
+- **Complete APM Flush Coverage:** Flushes APM traces reliably on unhandled exceptions, non-API/web exits, and worker shutdown across `Bootstrap`, `FrankenPhpWorker`, `OpenSwooleServer`, and `ClassicResponseEmitter`.
+- **Truncated SQL Spans:** Prevents oversized SQL statements from bloating APM span payloads in `UniversalQueryExecuter`.
+- **APM Package Constraints:** Bumped `gemvc/apm-contracts` to `^1.6` and `gemvc/apm-tracekit` to `^2.2`.
+
+---
 
 ## Version 5.18.1 - APM Performance & Hot-Path Cleanup
 
