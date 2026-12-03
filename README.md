@@ -10,7 +10,9 @@
 [![FrankenPHP](https://img.shields.io/badge/FrankenPHP-Supported-000000.svg?style=flat-square)](https://frankenphp.dev/)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 
-**Latest:** 5.17.0 — opt-in GraphQL, RS256 mint & verify (`TokenVerifierInterface`), `RateLimitStoreInterface`, `gemvc/dev-ui` dev extraction, JSON response examples (`app/response_example/`). Also **5.16** ServiceCall mesh, **5.15** family trust HMAC, **5.14** FrankenPHP, **5.13** unified ApiService.
+**Latest:** 5.18.0 — REST-safe input normalization (no HTML-encoding of JSON/passwords, CRLF header stripping, no superglobal mutation), JSON `PUT`/`PATCH` in `StandardHttpRequest`, compact production JSON (`JSON_PRETTY_PRINT` in dev only), unified `HttpKernel` / `RouteResolver` / `ResponseEmitterInterface` across all runtimes, pluggable `RateLimiter::setCustomStore()`, PSR-4 `ControllerTracingProxy`. Also **5.17** GraphQL, RS256 (`TokenVerifierInterface`), `gemvc/dev-ui`; **5.16** ServiceCall mesh; **5.15** family trust HMAC; **5.14** FrankenPHP.
+
+> **Upgrading to 5.18 (Behavioral Note):** Incoming REST strings are no longer HTML-entity encoded (`FILTER_SANITIZE_FULL_SPECIAL_CHARS` removed), PHP superglobals (`$_SERVER`/`$_POST`/`$_GET`) are no longer mutated by `StandardHttpRequest`, and `JsonResponse::show()` no longer runs `html_entity_decode()` (plus JSON is compact in production). **If you render user input in HTML views**, escape at output with `htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')`. **If an existing DB holds legacy HTML-encoded rows** (e.g. `AT&amp;T`), decode them once in a migration or in your Model getter. See [security.md](docs/guides/security.md) and [RELEASE_NOTES.md](docs/releases/RELEASE_NOTES.md).
 
 GEMVC is a **full-stack PHP framework built exclusively for backend REST microservices** — not a thin router, not MVC-in-disguise, and **not** Laravel/Symfony with the edges filed off.
 

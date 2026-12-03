@@ -28,79 +28,59 @@ class InputSanitizationTest extends TestCase
         parent::tearDown();
     }
     
-    public function testXssAttackPreventionInPost(): void
+    public function testRestPostPayloadIntegrityAndNullByteStripping(): void
     {
-        $xssPayloads = [
-            '<script>alert("XSS")</script>',
-            '<img src=x onerror="alert(\'XSS\')">',
-            '<svg onload=alert("XSS")>',
-            'javascript:alert("XSS")',
-            '<iframe src="javascript:alert(\'XSS\')"></iframe>',
-            '<body onload=alert("XSS")>',
+        $payloads = [
+            'AT&T <Corp> "Inc" \'Ltd\'',
+            "P@ss<w0rd>&\"'\0!",
+            '  trimmed value  ',
         ];
-        
-        foreach ($xssPayloads as $payload) {
+
+        foreach ($payloads as $payload) {
             $_POST['input'] = $payload;
             $_SERVER['REQUEST_METHOD'] = 'POST';
             $_SERVER['REQUEST_URI'] = '/api/test';
-            
+
             $ar = new StandardHttpRequest();
             $request = $ar->request;
-            
-            // All XSS payloads should be sanitized (HTML entities encoded)
+
             if (isset($request->post['input']) && is_string($request->post['input'])) {
-                $sanitized = $request->post['input'];
-                
-                // HTML tags should be encoded (if payload contains <)
-                if (str_contains($payload, '<')) {
-                    $this->assertStringNotContainsString('<script>', $sanitized);
-                    $this->assertStringContainsString('&lt;', $sanitized);
-                }
-                
-                // Special characters like quotes should be encoded
-                if (str_contains($payload, '"')) {
-                    $this->assertStringContainsString('&quot;', $sanitized);
-                }
-                
-                // All inputs should be sanitized (not equal to original if it had special chars)
-                if (preg_match('/[<>"\'&]/', $payload)) {
-                    $this->assertNotEquals($payload, $sanitized, 'Input with special characters should be sanitized');
-                }
-                
-                // Note: Input sanitization prevents XSS by encoding HTML entities
-                // Real protection comes from schema validation and prepared statements
+                $normalized = $request->post['input'];
+                $this->assertStringNotContainsString("\0", $normalized);
+                $this->assertSame(trim(str_replace("\0", '', $payload)), $normalized);
+                // Superglobal $_POST must not be mutated
+                $this->assertSame($payload, $_POST['input']);
             } else {
                 $this->fail('POST input should be a string');
             }
         }
     }
-    
-    public function testXssAttackPreventionInGet(): void
+
+    public function testRestGetPayloadIntegrityAndNullByteStripping(): void
     {
-        $xssPayloads = [
-            '<script>document.cookie</script>',
-            '<img src=x onerror="alert(1)">',
-            'javascript:void(0)',
+        $payloads = [
+            "search & filter\0",
+            '  <tag>  ',
         ];
-        
-        foreach ($xssPayloads as $payload) {
+
+        foreach ($payloads as $payload) {
             $_GET['search'] = $payload;
             $_SERVER['REQUEST_METHOD'] = 'GET';
             $_SERVER['REQUEST_URI'] = '/api/test';
             $_SERVER['QUERY_STRING'] = 'search=' . urlencode($payload);
-            
+
             $ar = new StandardHttpRequest();
             $request = $ar->request;
-            
-            // XSS should be sanitized
+
             if (is_array($request->get) && isset($request->get['search']) && is_string($request->get['search'])) {
-                $this->assertStringNotContainsString('<script>', $request->get['search']);
+                $this->assertStringNotContainsString("\0", $request->get['search']);
+                $this->assertSame(trim(str_replace("\0", '', $payload)), $request->get['search']);
             } else {
                 $this->fail('GET search should be a string');
             }
         }
     }
-    
+
     public function testHeaderInjectionPrevention(): void
     {
         $maliciousHeaders = [
@@ -108,19 +88,24 @@ class InputSanitizationTest extends TestCase
             'HTTP_REFERER' => "http://example.com\r\nX-Injected: header",
             'HTTP_AUTHORIZATION' => "Bearer token\r\nX-Injected: header",
         ];
-        
+
         foreach ($maliciousHeaders as $headerName => $headerValue) {
-            $_SERVER[$headerName] = $headerValue;
-            $_SERVER['REQUEST_METHOD'] = 'GET';
-            $_SERVER['REQUEST_URI'] = '/api/test';
-            
+            $_SERVER = [
+                'REQUEST_METHOD' => 'GET',
+                'REQUEST_URI' => '/api/test',
+                $headerName => $headerValue,
+            ];
+
             $ar = new StandardHttpRequest();
-            
-            // Headers should be sanitized (HTML entities encoded)
-            $sanitized = $_SERVER[$headerName];
-            // Sanitization encodes special characters but may not remove newlines
-            // Real protection comes from proper header handling in the framework
+            $request = $ar->request;
+            $normalizedKey = strtolower(str_replace('_', '-', substr($headerName, 5)));
+            $sanitized = $request->getHeader($normalizedKey);
+
             $this->assertIsString($sanitized);
+            $this->assertStringNotContainsString("\r", $sanitized);
+            $this->assertStringNotContainsString("\n", $sanitized);
+            // Superglobal $_SERVER must not be mutated
+            $this->assertSame($headerValue, $_SERVER[$headerName]);
         }
     }
     

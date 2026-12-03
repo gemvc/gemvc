@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gemvc\Http\Emitter;
+
+use Gemvc\Core\ApiRequestDispatcher;
+use Gemvc\Http\Request;
+use Gemvc\Http\ResponseInterface;
+
+/**
+ * Emits responses for classic PHP SAPIs (Apache, Nginx PHP-FPM) and FrankenPHP (classic & worker).
+ *
+ * Flushes APM traces before writing headers/body and never calls `die()`/`exit()`.
+ */
+final class ClassicResponseEmitter implements ResponseEmitterInterface
+{
+    public function emit(ResponseInterface $response, Request $request, ?object $nativeResponse = null): void
+    {
+        $responseCode = ApiRequestDispatcher::resolveResponseCode($response);
+        ApiRequestDispatcher::flushApm($request, $responseCode);
+
+        if (method_exists($response, 'show')) {
+            /** @var callable(): void $show */
+            $show = [$response, 'show'];
+            $show();
+        }
+    }
+}

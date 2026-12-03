@@ -31,82 +31,79 @@ class ApacheRequestTest extends TestCase
         parent::tearDown();
     }
     
-    public function testXssInputSanitizationInPost(): void
+    public function testRestPostInputPreservesSpecialCharsAndStripsNullBytes(): void
     {
-        $_POST['name'] = '<script>alert("XSS")</script>';
-        $_POST['description'] = '<img src=x onerror="alert(\'XSS\')">';
+        $_POST['company'] = '  AT&T <Corp> "Inc" \'Ltd\'  ';
+        $_POST['password'] = "P@ss<w0rd>&\"'\0!";
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_SERVER['REQUEST_URI'] = '/api/test';
-        
+
         $ar = new StandardHttpRequest();
         $request = $ar->request;
-        
+
         $this->assertInstanceOf(Request::class, $request);
-        $this->assertIsString($request->post['name']);
-        $this->assertIsString($request->post['description']);
-        
-        // XSS should be sanitized (HTML entities encoded)
-        $this->assertStringNotContainsString('<script>', $request->post['name']);
-        $this->assertStringNotContainsString('<img', $request->post['description']);
-        $this->assertStringContainsString('&lt;script&gt;', $request->post['name']);
-        $this->assertStringContainsString('&lt;img', $request->post['description']);
+        $this->assertSame('AT&T <Corp> "Inc" \'Ltd\'', $request->post['company']);
+        $this->assertSame("P@ss<w0rd>&\"'!", $request->post['password']);
+        // Superglobal $_POST must not be mutated
+        $this->assertSame('  AT&T <Corp> "Inc" \'Ltd\'  ', $_POST['company']);
     }
-    
-    public function testXssInputSanitizationInGet(): void
+
+    public function testRestGetInputPreservesSpecialCharsAndStripsNullBytes(): void
     {
-        $_GET['search'] = '<script>document.cookie</script>';
-        $_GET['query'] = 'javascript:alert("XSS")';
+        $_GET['search'] = "  foo & bar <baz>\0  ";
+        $_GET['query'] = 'a=1&b=2';
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/api/test';
-        $_SERVER['QUERY_STRING'] = 'search=test&query=test';
-        
+        $_SERVER['QUERY_STRING'] = 'search=foo&query=bar';
+
         $ar = new StandardHttpRequest();
         $request = $ar->request;
-        
-        // Request->get can be string|array, check if it's array
+
         if (is_array($request->get)) {
-            $this->assertIsString($request->get['search']);
-            $this->assertIsString($request->get['query']);
-            
-            // XSS should be sanitized
-            $this->assertStringNotContainsString('<script>', $request->get['search']);
-            $this->assertStringContainsString('&lt;script&gt;', $request->get['search']);
+            $this->assertSame('foo & bar <baz>', $request->get['search']);
+            $this->assertSame('a=1&b=2', $request->get['query']);
+            // Superglobal $_GET must not be mutated
+            $this->assertSame("  foo & bar <baz>\0  ", $_GET['search']);
         } else {
             $this->fail('GET should be an array');
         }
     }
-    
-    public function testHeaderSanitization(): void
+
+    public function testHeaderSanitizationStripsCrlfWithoutMutatingServerSuperglobal(): void
     {
-        $_SERVER['HTTP_USER_AGENT'] = '<script>alert("XSS")</script>';
-        $_SERVER['HTTP_REFERER'] = 'javascript:alert("XSS")';
+        $rawAgent = "Mozilla/5.0\r\nX-Injected: evil\0";
+        $_SERVER['HTTP_USER_AGENT'] = $rawAgent;
+        $_SERVER['HTTP_REFERER'] = "https://example.com/?a=1&b=2\r\nInjected: 1";
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/api/test';
-        
+
         $ar = new StandardHttpRequest();
-        
-        // Headers should be sanitized
-        $this->assertStringNotContainsString('<script>', $_SERVER['HTTP_USER_AGENT']);
-        $this->assertStringContainsString('&lt;script&gt;', $_SERVER['HTTP_USER_AGENT']);
+        $request = $ar->request;
+
+        // Request headers strip CRLF and null bytes while preserving normal characters
+        $this->assertSame('Mozilla/5.0X-Injected: evil', $request->userMachine);
+        $this->assertSame('https://example.com/?a=1&b=2Injected: 1', $request->getHeader('referer'));
+        // Superglobal $_SERVER must not be mutated
+        $this->assertSame($rawAgent, $_SERVER['HTTP_USER_AGENT']);
     }
-    
-    public function testArrayInputSanitization(): void
+
+    public function testArrayInputNormalization(): void
     {
         $_POST['tags'] = [
-            '<script>alert("XSS")</script>',
-            '<img src=x onerror="alert(1)">',
+            "  tag&one\0  ",
+            '  <tag>  ',
             'normal-tag'
         ];
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_SERVER['REQUEST_URI'] = '/api/test';
-        
+
         $ar = new StandardHttpRequest();
         $request = $ar->request;
-        
+
         $this->assertIsArray($request->post['tags']);
-        $this->assertStringNotContainsString('<script>', $request->post['tags'][0]);
-        $this->assertStringNotContainsString('<img', $request->post['tags'][1]);
-        $this->assertEquals('normal-tag', $request->post['tags'][2]);
+        $this->assertSame('tag&one', $request->post['tags'][0]);
+        $this->assertSame('<tag>', $request->post['tags'][1]);
+        $this->assertSame('normal-tag', $request->post['tags'][2]);
     }
     
     public function testRequestObjectCreation(): void
@@ -304,36 +301,37 @@ class ApacheRequestTest extends TestCase
         $this->assertEquals('Bearer primary-token', $request->authorizationHeader);
     }
     
-    public function testAuthHeaderWithXssAttempt(): void
+    public function testAuthHeaderStripsCrlfInjection(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/api/User/read';
-        $_SERVER['HTTP_AUTHORIZATION'] = '<script>alert("XSS")</script>';
-        
+        $_SERVER['HTTP_AUTHORIZATION'] = "Bearer token123\r\nX-Injected: evil";
+
         $ar = new StandardHttpRequest();
         $request = $ar->request;
-        
-        // Header should be sanitized
-        $this->assertStringNotContainsString('<script>', $request->authorizationHeader);
-        $this->assertStringContainsString('&lt;script&gt;', $request->authorizationHeader);
+
+        $this->assertSame('Bearer token123X-Injected: evil', $request->authorizationHeader);
+        $this->assertStringNotContainsString("\r", (string) $request->authorizationHeader);
+        $this->assertStringNotContainsString("\n", (string) $request->authorizationHeader);
     }
     
     // ============================================
     // Query String Tests
     // ============================================
     
-    public function testQueryStringSanitization(): void
+    public function testQueryStringPreservesAmpersandAndStripsNullBytes(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/api/User/read';
-        $_SERVER['QUERY_STRING'] = 'id=1&name=<script>alert("XSS")</script>';
-        
+        $_SERVER['QUERY_STRING'] = "id=1&name=AT&T\0";
+
         $ar = new StandardHttpRequest();
         $request = $ar->request;
-        
+
         $this->assertInstanceOf(Request::class, $request);
-        // Query string should be sanitized
-        $this->assertStringNotContainsString('<script>', $request->queryString);
+        $this->assertSame('id=1&name=AT&T', $request->queryString);
+        // Superglobal $_SERVER['QUERY_STRING'] must not be mutated
+        $this->assertSame("id=1&name=AT&T\0", $_SERVER['QUERY_STRING']);
     }
     
     public function testQueryStringWithEmptyValue(): void
@@ -512,17 +510,75 @@ class ApacheRequestTest extends TestCase
     // Header Sanitization Tests
     // ============================================
     
-    public function testHeaderArraySanitization(): void
+    public function testHeaderArrayDoesNotMutateSuperglobal(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/api/User/read';
-        $_SERVER['HTTP_CUSTOM_HEADER'] = ['value1' => '<script>alert("XSS")</script>', 'value2' => 'normal'];
-        
+        $_SERVER['HTTP_CUSTOM_HEADER'] = ['value1' => 'raw', 'value2' => 'normal'];
+
         $ar = new StandardHttpRequest();
-        
-        // Headers should be sanitized
-        $this->assertStringNotContainsString('<script>', $_SERVER['HTTP_CUSTOM_HEADER']['value1']);
-        $this->assertStringContainsString('&lt;script&gt;', $_SERVER['HTTP_CUSTOM_HEADER']['value1']);
+        $request = $ar->request;
+
+        $this->assertSame('', $request->getHeader('custom-header'));
+        $this->assertSame(['value1' => 'raw', 'value2' => 'normal'], $_SERVER['HTTP_CUSTOM_HEADER']);
+    }
+
+    public function testJsonPutRequestParsing(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_SERVER['REQUEST_URI'] = '/api/User/update';
+        $_SERVER['CONTENT_TYPE'] = 'Application/JSON; charset=utf-8';
+
+        $rawJson = (string) json_encode(['name' => 'AT&T <Corp>', 'password' => "P@ss\"'&123"]);
+        $ar = new StandardHttpRequest($rawJson);
+        $request = $ar->request;
+
+        $this->assertSame('PUT', $request->requestMethod);
+        $this->assertSame($rawJson, $request->rawBody);
+        $this->assertSame(['name' => 'AT&T <Corp>', 'password' => "P@ss\"'&123"], $request->put);
+    }
+
+    public function testJsonPatchRequestParsing(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PATCH';
+        $_SERVER['REQUEST_URI'] = '/api/User/patch';
+        $_SERVER['CONTENT_TYPE'] = 'application/json';
+
+        $rawJson = (string) json_encode(['bio' => "  Line <1> & '2'\0  ", 'active' => true]);
+        $ar = new StandardHttpRequest($rawJson);
+        $request = $ar->request;
+
+        $this->assertSame('PATCH', $request->requestMethod);
+        $this->assertSame(['bio' => "Line <1> & '2'", 'active' => true], $request->patch);
+    }
+
+    public function testFormUrlEncodedPutAndPatchParsing(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_SERVER['REQUEST_URI'] = '/api/User/update';
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+
+        $ar = new StandardHttpRequest('name=AT%26T&role=admin');
+        $request = $ar->request;
+
+        $this->assertSame(['name' => 'AT&T', 'role' => 'admin'], $request->put);
+        $this->assertSame(['name' => 'AT&T', 'role' => 'admin'], $request->patch);
+    }
+
+    public function testJsonPostRequestPreservesSpecialCharsWithoutMutatingPostSuperglobal(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['REQUEST_URI'] = '/api/User/create';
+        $_SERVER['CONTENT_TYPE'] = 'application/json; charset=UTF-8';
+        $_POST = [];
+
+        $rawJson = (string) json_encode(['company' => 'AT&T', 'nested' => ['quote' => 'a"b\'c']]);
+        $ar = new StandardHttpRequest($rawJson);
+        $request = $ar->request;
+
+        $this->assertSame(['company' => 'AT&T', 'nested' => ['quote' => 'a"b\'c']], $request->post);
+        // $_POST superglobal must remain untouched
+        $this->assertSame([], $_POST);
     }
 
     public function testDeprecatedApacheRequestAliasStillWorks(): void

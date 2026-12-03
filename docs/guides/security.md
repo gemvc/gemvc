@@ -30,15 +30,15 @@ Request Arrives
     ↓
 1. Path Access Security — OpenSwoole: SecurityManager; Apache: .htaccess; Nginx: nginx.conf; FrankenPHP: Caddyfile
     ↓
-2. Header Sanitization (StandardHttpRequest / SwooleRequest) AUTOMATIC
+2. Header Sanitization (StandardHttpRequest / SwooleRequest — strips CR/LF/NUL, no superglobal mutation) AUTOMATIC
     ↓
-3. Input Sanitization (FILTER_SANITIZE_FULL_SPECIAL_CHARS) AUTOMATIC
+3. Input Normalization (trim + null-byte stripping, preserves raw REST JSON/strings) AUTOMATIC
     ↓
 4. Schema Validation (define*Schema) Developer calls
     ↓
 5. Authentication & Authorization (JWT auth / requireAuth) Developer calls
     ↓
-6. File name/MIME — Swoole sanitizes uploads; Apache leaves $_FILES raw — Signature/encryption Developer calls
+6. File name/MIME — Swoole normalizes upload name/MIME; Apache leaves $_FILES raw — Signature/encryption Developer calls
     ↓
 7. Mass-assignment filtering — only after define*Schema Developer calls
     ↓
@@ -65,8 +65,8 @@ Do not copy Apache `.htaccess` into a FrankenPHP project expecting path protecti
 **Apache / Nginx / FrankenPHP classic** (`Bootstrap.php`):
 ```php
 // Edge path deny: .htaccess / nginx.conf / Caddyfile (not SecurityManager)
-// Security sanitization happens BEFORE any API code runs
-new Bootstrap($request); // All sanitization happens in Request constructor
+// Header sanitization & input normalization happen BEFORE any API code runs
+new Bootstrap($request); // Handled in StandardHttpRequest without mutating superglobals
 ```
 
 **OpenSwoole Environment** (`SwooleBootstrap.php`):
@@ -76,11 +76,11 @@ if (!$this->security->isRequestAllowed($requestUri)) {
     $this->security->sendSecurityResponse($response); // Returns 403
     return;
 }
-// THEN sanitization happens in SwooleRequest constructor
-new SwooleBootstrap($sr->request); // All sanitization already done
+// THEN header sanitization & input normalization happen in SwooleRequest constructor
+new SwooleBootstrap($sr->request);
 ```
 
-**Result**: Your `app/api/` code never needs to worry about sanitization - it's already done!
+**Result**: Your `app/api/` code receives normalized inputs and CRLF-safe headers automatically across all runtimes!
 
 ---
 
@@ -141,37 +141,32 @@ Result: 403 Forbidden - "Direct file access is not permitted"
 
 ### AUTOMATIC - StandardHttpRequest.php & SwooleRequest.php
 
-**Status**: **Automatically enabled** - All headers sanitized in Request constructors!
+**Status**: **Automatically enabled** - All headers sanitized in Request adapters without mutating `$_SERVER`!
 
-**Purpose**: Sanitizes all HTTP headers to prevent header injection and XSS.
+**Purpose**: Strips CR (`\r`), LF (`\n`), and null bytes (`\0`) from all HTTP headers to prevent CRLF header injection while keeping valid header values intact.
 
 **Implementation**:
 ```php
-// StandardHttpRequest.php - Line 41-56
-private function sanitizeAllServerHttpRequestHeaders(): void
+// StandardHttpRequest.php & SwooleRequest.php
+private function sanitizeHeaderValue(string $input): string
 {
-    foreach ($_SERVER as $key => $value) {
-        if (strpos($key, 'HTTP_') === 0) {
-            // All HTTP headers sanitized
-            $_SERVER[$key] = $this->sanitizeInput($value);
-        }
-    }
+    return trim(str_replace(["\r", "\n", "\0"], '', $input));
 }
 ```
 
 **Sanitized Headers**:
-- `HTTP_AUTHORIZATION` → Sanitized before JWT extraction
+- `HTTP_AUTHORIZATION` / `REDIRECT_HTTP_AUTHORIZATION` → Sanitized before JWT extraction
 - `HTTP_USER_AGENT` → Sanitized before logging
 - `HTTP_X_FORWARDED_FOR` → Sanitized for security
-- All custom headers (`HTTP_*`) → Automatically sanitized
+- All custom headers (`HTTP_*`) → Normalized to lowercase keys on `$request->headers` (original `$_SERVER` superglobal is never mutated)
 
 **Attack Prevented**:
 ```
-Attack: 
-Authorization: Bearer <script>alert('XSS')</script>
+Attack:
+Authorization: Bearer token123\r\nX-Injected: evil
 
 Sanitized:
-Authorization: Bearer &lt;script&gt;alert('XSS')&lt;/script&gt;
+Authorization: Bearer token123X-Injected: evil  // CR/LF/NUL stripped
 ```
 
 ### SwooleRequest.php - Cookie Security
@@ -194,45 +189,34 @@ Authorization: Bearer &lt;script&gt;alert('XSS')&lt;/script&gt;
 
 ---
 
-## Layer 3: Input Sanitization (XSS Prevention)
+## Layer 3: Input Normalization (REST-Safe)
 
 ### AUTOMATIC - StandardHttpRequest.php & SwooleRequest.php
 
-**Status**: **Automatically enabled** - All inputs sanitized when Request object is created!
+**Status**: **Automatically enabled** - All string inputs are normalized when the `Request` object is created, without mutating `$_POST` / `$_GET` superglobals.
 
-**Core Sanitization Method**:
+**Core Normalization Method**:
 ```php
-// StandardHttpRequest.php - Line 189-195
-private function sanitizeInput(mixed $input): mixed
+// StandardHttpRequest.php (normalizeString) & SwooleRequest.php (sanitizeInput)
+private function normalizeString(string $input): string
 {
-    if(!is_string($input)) {
-        return $input;
-    }
-    return filter_var(trim($input), FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+    return trim(str_replace("\0", '', $input));
 }
 ```
 
-**What Gets Sanitized** (request constructors):
-- All POST / GET / PUT / PATCH data
-- All HTTP headers
-- Query strings / request URIs (as implemented per adapter)
-- **Upload name/MIME:** OpenSwoole `SwooleRequest` yes; **Apache `$_FILES` not auto-sanitized**. Apache also only copies the upload field named **`file`** into `$request->files` (see `StandardHttpRequest`).
+**Why REST inputs are NOT HTML-encoded**:
+- GEMVC is a REST API framework. Running `FILTER_SANITIZE_FULL_SPECIAL_CHARS` on incoming payloads corrupts legitimate REST data such as passwords containing `<>&"'`, company names (`AT&T`), and query strings (`a=1&b=2`).
+- JSON responses are emitted with `Content-Type: application/json` (compact in production, `JSON_PRETTY_PRINT` only in `dev`) and are not post-processed with `html_entity_decode()`.
+- XSS prevention belongs at **HTML output encoding** in clients/views and **strict schema validation** (`define*Schema()`), not by mutating incoming JSON payloads.
+
+**What Gets Normalized** (request adapters):
+- All `POST` / `GET` / `PUT` / `PATCH` data (both `application/json` and `application/x-www-form-urlencoded` are supported for `POST`, `PUT`, and `PATCH` across all runtimes)
+- All HTTP headers (CR/LF/NUL stripped)
+- Query strings (`\0` stripped, `&` preserved) and request URIs (`FILTER_SANITIZE_URL`)
+- **Upload name/MIME:** OpenSwoole `SwooleRequest` normalizes upload name/MIME; **Apache/Nginx/FrankenPHP `$_FILES` is passed through** and copies the upload field named **`file`** into `$request->files`.
 - Dangerous cookies: filtered on **Swoole** only
 
-**XSS Attack Prevention**:
-```
-Attack Input:
-<script>alert('XSS')</script>
-<img src=x onerror="alert('XSS')">
-javascript:alert('XSS')
-
-Sanitized Output:
-&lt;script&gt;alert('XSS')&lt;/script&gt;
-&lt;img src=x onerror="alert('XSS')"&gt;
-javascript:alert('XSS')  // Special chars escaped
-```
-
-**Result**: All inputs are HTML-entity encoded, preventing XSS execution.
+**Result**: Null bytes are stripped and whitespace is trimmed consistently across all runtimes while preserving exact REST payload fidelity.
 
 ---
 
@@ -782,11 +766,11 @@ $user->deleteSingleQuery();
    Path allowed (/api/Upload/upload)
    
 3. Header Sanitization:
-   All headers sanitized
+   All headers have CR/LF/NUL stripped (superglobals untouched)
    
-4. Input Sanitization:
-   name: &lt;script&gt;alert('XSS')&lt;/script&gt; (XSS prevented)
-   email: "admin' OR '1'='1" (still contains SQL)
+4. Input Normalization:
+   Null bytes stripped and whitespace trimmed (raw REST JSON preserved)
+   email: "admin' OR '1'='1" (validated in step 5)
    
 5. Schema Validation:
    definePostSchema(['name' => 'string', 'email' => 'email'])
@@ -806,18 +790,18 @@ $user->deleteSingleQuery();
 
 | Layer | Protection | Technique | Status |
 |-------|-----------|-----------|--------|
-| Path Access | File access blocking | SecurityManager |  Blocked |
-| Header Sanitization | Header injection | FILTER_SANITIZE |  Protected |
-| Input Sanitization | XSS prevention | FILTER_SANITIZE_FULL_SPECIAL_CHARS |  Protected |
-| Schema Validation | Request filtering | TypeChecker + defineSchema |  Validated |
-| Type Validation | Type safety | TypeChecker::check() |  Enforced |
-| Authentication | Token security | JWT HS256 verify + exp; optional RS256 mint |  Verified |
-| Authorization | Role-based access | Role checking |  Enforced |
-| File Name Sanitization | Path traversal | sanitizeInput() |  Protected |
-| File MIME Sanitization | MIME injection | sanitizeInput() |  Protected |
-| File Signature Detection | Type spoofing | getimagesize() magic bytes |  Verified |
-| File Encryption | Confidentiality | AES-256-CBC + HMAC |  Encrypted |
-| Database | SQL injection | Prepared statements |  Prevented |
+| Path Access | File access blocking | SecurityManager / `.htaccess` / `nginx.conf` / `Caddyfile` | Blocked |
+| Header Sanitization | CRLF header injection | `sanitizeHeaderValue()` (strips `\r`, `\n`, `\0`) | Protected |
+| Input Normalization | Null-byte & whitespace hygiene | `normalizeString()` / `sanitizeInput()` (no HTML-encoding of REST JSON) | Normalized |
+| Schema Validation | Request filtering | TypeChecker + `define*Schema()` | Validated |
+| Type Validation | Type safety | `TypeChecker::check()` | Enforced |
+| Authentication | Token security | JWT HS256 / RS256 verify + exp; pluggable `TokenVerifierInterface` | Verified |
+| Authorization | Role-based access | Role checking | Enforced |
+| File Name Normalization | Null-byte hygiene | `sanitizeInput()` (Swoole) | Normalized |
+| File MIME Normalization | Null-byte hygiene | `sanitizeInput()` (Swoole) | Normalized |
+| File Signature Detection | Type spoofing | `getimagesize()` magic bytes (`ImageHelper`) | Verified |
+| File Encryption | Confidentiality | AES-256-CBC + HMAC (`FileHelper`) | Encrypted |
+| Database | SQL injection | Prepared statements | Prevented |
 
 ---
 
@@ -857,14 +841,14 @@ echo '<pre>' . htmlspecialchars($e->getTraceAsString()) . '</pre>';
 
 | Attack Type | Attack Vector | GEMVC Protection | Result |
 |------------|--------------|------------------|--------|
-| **XSS** | `<script>alert('XSS')</script>` | Input sanitization |  Prevented |
-| **SQL Injection** | `admin' OR '1'='1` | Prepared statements |  Prevented |
-| **Path Traversal** | `../../../etc/passwd` | Path blocking + filename sanitization |  Prevented |
-| **File Upload** | `malware.php.jpg` | Signature detection |  Prevented |
-| **MIME Spoofing** | PHP file with `image/jpeg` MIME | Magic byte verification |  Prevented |
-| **Mass Assignment** | `{is_admin: true}` | Schema validation |  Prevented |
-| **Type Confusion** | `id: "1' OR '1'='1"` | Type validation |  Prevented |
-| **Header Injection** | `\r\n` in headers | Header sanitization |  Prevented |
+| **XSS (REST API)** | `<script>alert('XSS')</script>` | `Content-Type: application/json` + schema validation (HTML output encoding belongs in client/view) | Mitigated |
+| **SQL Injection** | `admin' OR '1'='1` | Prepared statements | Prevented |
+| **Path Traversal** | `../../../etc/passwd` | Path blocking (`SecurityManager` / edge config) | Prevented |
+| **File Upload** | `malware.php.jpg` | Signature detection (`ImageHelper`) | Prevented |
+| **MIME Spoofing** | PHP file with `image/jpeg` MIME | Magic byte verification | Prevented |
+| **Mass Assignment** | `{is_admin: true}` | Schema validation (`define*Schema()`) | Prevented |
+| **Type Confusion** | `id: "1' OR '1'='1"` | Type validation | Prevented |
+| **Header Injection** | `\r\n` in headers | `sanitizeHeaderValue()` (strips `\r`, `\n`, `\0`) | Prevented |
 | **JWT Forgery** | Modified token | Signature verification |  Prevented |
 | **Token Replay** | Expired token | Expiration check |  Prevented |
 | **Role Escalation** | User accessing admin endpoint | Authorization check |  Prevented |

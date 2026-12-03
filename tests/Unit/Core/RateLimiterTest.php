@@ -442,4 +442,106 @@ class RateLimiterTest extends TestCase
         $service->ping();
         $this->assertTrue(true);
     }
+
+    public function testCustomRateLimitStoreIsUsedForDefaultEnforceAndEnforceFromEnv(): void
+    {
+        $customStore = new class implements \Gemvc\Core\RateLimit\RateLimitStoreInterface {
+            /** @var array<string, int> */
+            public array $hits = [];
+            /** @var array<string, bool> */
+            public array $blocked = [];
+
+            public function isAvailable(): bool
+            {
+                return true;
+            }
+
+            public function hit(string $bucketKey, int $limitPerSec, int $blockSeconds): bool
+            {
+                $this->hits[$bucketKey] = ($this->hits[$bucketKey] ?? 0) + 1;
+                if ($this->hits[$bucketKey] > $limitPerSec) {
+                    $this->blocked[$bucketKey] = true;
+                    return false;
+                }
+                return true;
+            }
+
+            public function isBlocked(string $bucketKey): bool
+            {
+                return $this->blocked[$bucketKey] ?? false;
+            }
+
+            public function block(string $bucketKey, int $seconds): void
+            {
+                $this->blocked[$bucketKey] = true;
+            }
+
+            public function unblock(string $bucketKey): void
+            {
+                unset($this->blocked[$bucketKey]);
+            }
+        };
+
+        try {
+            RateLimiter::setCustomStore($customStore);
+            $this->assertSame($customStore, RateLimiter::getCustomStore());
+            $this->assertTrue(RateLimiter::isAvailable());
+
+            $_ENV['REQUEST_RATE_LIMIT_PER_SEC'] = '1';
+            $_ENV['REQUEST_RATE_LIMIT_SCOPE'] = 'ip';
+            RateLimiter::enforceFromEnv($this->request);
+
+            $this->assertCount(1, $customStore->hits);
+
+            $this->expectException(RateLimitException::class);
+            RateLimiter::enforceFromEnv($this->request);
+        } finally {
+            RateLimiter::setCustomStore(null);
+            unset($_ENV['REQUEST_RATE_LIMIT_PER_SEC'], $_ENV['REQUEST_RATE_LIMIT_SCOPE']);
+        }
+    }
+
+    public function testCustomRateLimitStoreFailsClosedWhenUnavailable(): void
+    {
+        $unavailableStore = new class implements \Gemvc\Core\RateLimit\RateLimitStoreInterface {
+            public function isAvailable(): bool { return false; }
+            public function hit(string $bucketKey, int $limitPerSec, int $blockSeconds): bool { return false; }
+            public function isBlocked(string $bucketKey): bool { return false; }
+            public function block(string $bucketKey, int $seconds): void {}
+            public function unblock(string $bucketKey): void {}
+        };
+
+        try {
+            RateLimiter::setCustomStore($unavailableStore);
+            $this->assertFalse(RateLimiter::isAvailable());
+
+            $this->expectException(RateLimitException::class);
+            $this->expectExceptionMessage('custom RateLimitStoreInterface');
+            RateLimiter::enforce($this->request, 5, RateLimiter::SCOPE_IP, 30, 'test', null);
+        } finally {
+            RateLimiter::setCustomStore(null);
+        }
+    }
+
+    public function testCustomRateLimitStoreRespectsDriverNone(): void
+    {
+        $customStore = new class implements \Gemvc\Core\RateLimit\RateLimitStoreInterface {
+            public int $calls = 0;
+            public function isAvailable(): bool { return true; }
+            public function hit(string $bucketKey, int $limitPerSec, int $blockSeconds): bool { $this->calls++; return false; }
+            public function isBlocked(string $bucketKey): bool { return false; }
+            public function block(string $bucketKey, int $seconds): void {}
+            public function unblock(string $bucketKey): void {}
+        };
+
+        try {
+            $_ENV['REQUEST_RATE_LIMIT_DRIVER'] = 'none';
+            RateLimiter::setCustomStore($customStore);
+            RateLimiter::enforce($this->request, 1, RateLimiter::SCOPE_IP, 30, 'test', null);
+            $this->assertSame(0, $customStore->calls);
+        } finally {
+            RateLimiter::setCustomStore(null);
+            unset($_ENV['REQUEST_RATE_LIMIT_DRIVER']);
+        }
+    }
 }

@@ -156,42 +156,26 @@ class OpenSwooleServer
      */
     private function setupRequestHandler(): void
     {
-        $this->server->on("request", function ($request, $response) {
+        $emitter = new \Gemvc\Http\Emitter\SwooleResponseEmitter();
+        $kernel = new HttpKernel();
+
+        $this->server->on("request", function ($request, $response) use ($emitter, $kernel) {
             try {
                 // Security check
                 if (!$this->security->isRequestAllowed($request->server['request_uri'] ?? '')) {
                     $this->security->sendSecurityResponse($response);
                     return;
                 }
-                
+
                 // Process request
                 $sr = new SwooleRequest($request);
-                $bs = new SwooleBootstrap($sr->request);
+                $bs = new SwooleBootstrap($sr->request, $kernel);
                 $result = $bs->processRequest();
-                
-                // Get response code before sending (for APM tracing)
-                $responseCode = 200; // Default
-                if ($result instanceof \Gemvc\Http\JsonResponse) {
-                    $responseCode = $result->response_code ?? 200;
-                    $result->showSwoole($response);
-                } elseif ($result instanceof \Gemvc\Http\HtmlResponse) {
-                    $responseCode = $result->response_code ?? 200;
-                    $result->showSwoole($response);
-                }
-                
-                // Store response code on Request object for APM to access (Swoole doesn't support http_response_code() after headers sent)
-                $sr->request->_http_response_code = $responseCode;
-                
-                // Flush APM traces after response is sent (adds to batch, sends if interval elapsed)
-                // Note: Shutdown handler will also call flush() + forceSendBatch() as a safety net
-                // The batching system handles time-based sending automatically
-                if ($sr->request->apm !== null && $sr->request->apm->isEnabled()) {
-                    try {
-                        $sr->request->apm->flush();
-                    } catch (\Throwable $e) {
-                        // Silently fail - don't let APM break the application
-                        error_log("APM: Error during flush: " . $e->getMessage());
-                    }
+
+                if ($result instanceof \Gemvc\Http\ResponseInterface) {
+                    $emitter->emit($result, $sr->request, $response);
+                } else {
+                    ApiRequestDispatcher::flushApm($sr->request, 200);
                 }
             } catch (\Throwable $e) {
                 $this->handleRequestError($e, $response);
@@ -216,16 +200,8 @@ class OpenSwooleServer
     {
         // Log the error
         error_log("Error processing request: " . $e->getMessage());
-        
-        // Send error response
-        // @phpstan-ignore-next-line
-        $response->status(500);
-        // @phpstan-ignore-next-line
-        $response->header('Content-Type', 'application/json');
-        // @phpstan-ignore-next-line
-        $response->end(json_encode([
-            'error' => 'Internal Server Error',
-            'message' => $e->getMessage()
-        ]));
+
+        // Emit canonical GEMVC JsonResponse error envelope
+        \Gemvc\Http\Response::internalError($e->getMessage())->showSwoole($response);
     }
 }

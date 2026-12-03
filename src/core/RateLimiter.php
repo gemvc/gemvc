@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\Core;
 
 use Gemvc\Core\RateLimit\ApcuRateLimitStore;
@@ -11,7 +13,7 @@ use Gemvc\Http\Request;
  * Optional rate limiter with explicit storage drivers (no automatic fallback).
  *
  * Storage backends implement {@see RateLimitStoreInterface} ({@see ApcuRateLimitStore},
- * {@see RedisRateLimitStore}).
+ * {@see RedisRateLimitStore}, or a custom store registered via {@see setCustomStore()}).
  *
  * Drivers (`REQUEST_RATE_LIMIT_DRIVER`):
  *   apcu  — per PHP instance (default)
@@ -29,7 +31,7 @@ use Gemvc\Http\Request;
  *   REQUEST_RATE_LIMIT_FAIL_MODE=closed|open
  *
  * DX (ApiService / ProtectedApiService):
- *   $this->requireRateLimit();              // uses global driver
+ *   $this->requireRateLimit();              // uses custom store (if set) or global driver
  *   $this->requireRateLimitApcu(30, 'ip');  // force APCu
  *   $this->requireRateLimitRedis(5, 'ip');  // force Redis
  *   $this->requireRateLimitBoth(10);        // force dual check
@@ -53,9 +55,32 @@ class RateLimiter
 
     private static ?ApcuRateLimitStore $apcuStore = null;
     private static ?RedisRateLimitStore $redisStore = null;
+    private static ?RateLimitStoreInterface $customStore = null;
+
+    /**
+     * Register a custom default {@see RateLimitStoreInterface} backend (e.g. Memcached, DynamoDB, or test double).
+     *
+     * Used whenever `$driver` is `null` (global `enforceFromEnv()` and per-service `requireRateLimit()`),
+     * unless `REQUEST_RATE_LIMIT_DRIVER=none`. Pass `null` to restore env-driven APCu/Redis resolution.
+     * Explicit driver calls (`requireRateLimitApcu()`, `requireRateLimitRedis()`, `requireRateLimitBoth()`)
+     * continue to target their explicit driver.
+     */
+    public static function setCustomStore(?RateLimitStoreInterface $store): void
+    {
+        self::$customStore = $store;
+    }
+
+    /**
+     * Return the currently registered custom store, or `null` if using built-in drivers.
+     */
+    public static function getCustomStore(): ?RateLimitStoreInterface
+    {
+        return self::$customStore;
+    }
 
     /**
      * @internal Testing helper — APCu substitute that works without the extension.
+     * @deprecated Prefer {@see setCustomStore()} with a RateLimitStoreInterface test double for new tests.
      */
     public static function useInMemoryStoreForTests(bool $enable = true): void
     {
@@ -64,6 +89,7 @@ class RateLimiter
 
     /**
      * @internal Testing helper — Redis substitute without a live server / ext-redis.
+     * @deprecated Prefer {@see setCustomStore()} with a RateLimitStoreInterface test double for new tests.
      */
     public static function useRedisMemoryStoreForTests(bool $enable = true): void
     {
@@ -72,6 +98,7 @@ class RateLimiter
 
     /**
      * @internal Force APCu availability; null clears. Alias kept for older tests.
+     * @deprecated Prefer {@see setCustomStore()} for new tests.
      */
     public static function forceAvailabilityForTests(?bool $available): void
     {
@@ -80,6 +107,7 @@ class RateLimiter
 
     /**
      * @internal Force APCu isAvailable path; null clears the override.
+     * @deprecated Prefer {@see setCustomStore()} for new tests.
      */
     public static function forceApcuAvailabilityForTests(?bool $available): void
     {
@@ -88,6 +116,7 @@ class RateLimiter
 
     /**
      * @internal Force Redis availability; null clears.
+     * @deprecated Prefer {@see setCustomStore()} for new tests.
      */
     public static function forceRedisAvailabilityForTests(?bool $available): void
     {
@@ -96,6 +125,7 @@ class RateLimiter
 
     /**
      * @internal Next N APCu/memory counter/block writes fail (full-cache recovery tests).
+     * @deprecated Prefer {@see setCustomStore()} for new tests.
      */
     public static function forceWriteFailuresForTests(int $count): void
     {
@@ -182,14 +212,14 @@ class RateLimiter
         $rawScope = $_ENV['REQUEST_RATE_LIMIT_SCOPE'] ?? getenv('REQUEST_RATE_LIMIT_SCOPE') ?: self::SCOPE_BOTH;
         $scope = self::normalizeScope(is_string($rawScope) ? $rawScope : self::SCOPE_BOTH);
 
-        self::enforce($request, $limit, $scope, $block, 'bootstrap', self::resolveDriver());
+        self::enforce($request, $limit, $scope, $block, 'bootstrap', null);
     }
 
     /**
      * Enforce limit for this request. Throws RateLimitException on exceed/block.
      *
      * @param 'both'|'ip'|'token'|string $scope
-     * @param 'apcu'|'redis'|'both'|'none'|string|null $driver null = REQUEST_RATE_LIMIT_DRIVER
+     * @param 'apcu'|'redis'|'both'|'none'|string|null $driver null = custom store (if registered) or REQUEST_RATE_LIMIT_DRIVER
      * @throws RateLimitException
      */
     public static function enforce(
@@ -204,8 +234,8 @@ class RateLimiter
             return;
         }
 
-        $driver = self::normalizeDriver($driver ?? self::resolveDriver());
-        if ($driver === self::DRIVER_NONE) {
+        $effectiveDriver = self::normalizeDriver($driver ?? self::resolveDriver());
+        if ($effectiveDriver === self::DRIVER_NONE) {
             return;
         }
 
@@ -257,8 +287,8 @@ class RateLimiter
         int $blockSeconds = self::DEFAULT_BLOCK_SECONDS,
         ?string $driver = null
     ): bool {
-        $driver = self::normalizeDriver($driver ?? self::resolveDriver());
-        if ($driver === self::DRIVER_NONE || !self::isAvailable($driver)) {
+        $effectiveDriver = self::normalizeDriver($driver ?? self::resolveDriver());
+        if ($effectiveDriver === self::DRIVER_NONE || !self::isAvailable($driver)) {
             return true;
         }
         if (self::isBlocked($bucketKey, $driver)) {
@@ -287,8 +317,8 @@ class RateLimiter
      */
     public static function isBlocked(string $bucketKey, ?string $driver = null): bool
     {
-        $driver = self::normalizeDriver($driver ?? self::resolveDriver());
-        if ($driver === self::DRIVER_NONE || !self::isAvailable($driver)) {
+        $effectiveDriver = self::normalizeDriver($driver ?? self::resolveDriver());
+        if ($effectiveDriver === self::DRIVER_NONE || !self::isAvailable($driver)) {
             return false;
         }
 
@@ -309,8 +339,8 @@ class RateLimiter
         int $seconds = self::DEFAULT_BLOCK_SECONDS,
         ?string $driver = null
     ): void {
-        $driver = self::normalizeDriver($driver ?? self::resolveDriver());
-        if ($driver === self::DRIVER_NONE || !self::isAvailable($driver) || $seconds <= 0) {
+        $effectiveDriver = self::normalizeDriver($driver ?? self::resolveDriver());
+        if ($effectiveDriver === self::DRIVER_NONE || !self::isAvailable($driver) || $seconds <= 0) {
             return;
         }
 
@@ -324,8 +354,8 @@ class RateLimiter
      */
     public static function unblock(string $bucketKey, ?string $driver = null): void
     {
-        $driver = self::normalizeDriver($driver ?? self::resolveDriver());
-        if ($driver === self::DRIVER_NONE) {
+        $effectiveDriver = self::normalizeDriver($driver ?? self::resolveDriver());
+        if ($effectiveDriver === self::DRIVER_NONE) {
             return;
         }
 
@@ -364,9 +394,15 @@ class RateLimiter
     private static function storesForDriver(?string $driver): array
     {
         $resolved = self::normalizeDriver($driver ?? self::resolveDriver());
+        if ($resolved === self::DRIVER_NONE) {
+            return [];
+        }
+
+        if ($driver === null && self::$customStore !== null) {
+            return [self::$customStore];
+        }
 
         return match ($resolved) {
-            self::DRIVER_NONE => [],
             self::DRIVER_REDIS => [self::redisStore()],
             self::DRIVER_BOTH => [self::apcuStore(), self::redisStore()],
             default => [self::apcuStore()],
@@ -396,9 +432,16 @@ class RateLimiter
         return $buckets;
     }
 
-    private static function unavailableMessage(string $driver): string
+    private static function unavailableMessage(?string $driver): string
     {
-        return match ($driver) {
+        if ($driver === null && self::$customStore !== null) {
+            return 'Rate limiting is configured with a custom RateLimitStoreInterface backend that is currently unavailable. '
+                . 'Set REQUEST_RATE_LIMIT_FAIL_MODE=open for local development.';
+        }
+
+        $resolved = self::normalizeDriver($driver ?? self::resolveDriver());
+
+        return match ($resolved) {
             self::DRIVER_REDIS => 'Rate limiting is configured for Redis but Redis is not available. '
                 . 'Configure REDIS_* / ext-redis, or set REQUEST_RATE_LIMIT_FAIL_MODE=open for local development.',
             self::DRIVER_BOTH => 'Rate limiting driver=both requires APCu and Redis. '

@@ -46,7 +46,7 @@ class SwooleRequest
             $this->request->remoteAddress = $remoteAddr . ($remotePort ? ':' . $remotePort : '');
 
             if (isset($swooleRequest->header['user-agent'])) {
-                $this->request->userMachine = $this->sanitizeInput((string) $swooleRequest->header['user-agent']);
+                $this->request->userMachine = $this->sanitizeHeaderValue((string) $swooleRequest->header['user-agent']);
             }
             $this->setCookies();
             $this->setHeaders();
@@ -108,7 +108,8 @@ class SwooleRequest
         
         // Additionally parse JSON if content type indicates JSON
         if (empty($this->request->post) && 
-            strpos($contentType, 'application/json') !== false) {
+            is_string($contentType) &&
+            stripos($contentType, 'application/json') !== false) {
             // @phpstan-ignore-next-line
             $rawContent = $this->incomingRequestObject->rawContent() ?? '';
             $jsonData = json_decode($rawContent, true);
@@ -130,7 +131,7 @@ class SwooleRequest
             foreach ($this->incomingRequestObject->header as $name => $value) {
                 $normalized = strtolower(is_string($name) ? $name : (string)$name);
                 $headerValue = is_string($value) ? $value : (is_scalar($value) ? (string)$value : '');
-                $headers[$normalized] = $this->sanitizeInput($headerValue);
+                $headers[$normalized] = $this->sanitizeHeaderValue($headerValue);
             }
         }
         
@@ -143,7 +144,7 @@ class SwooleRequest
     private function setAuthorizationToken(): void
     {
         if (isset($this->incomingRequestObject->header['authorization'])) {
-            $authHeader = $this->sanitizeInput((string) $this->incomingRequestObject->header['authorization']);
+            $authHeader = $this->sanitizeHeaderValue((string) $this->incomingRequestObject->header['authorization']);
             $this->request->authorizationHeader = $authHeader;
             $this->request->jwtTokenStringInHeader = $this->parseAuthorizationToken($authHeader);
         }
@@ -433,7 +434,7 @@ class SwooleRequest
         $rawContent = $this->incomingRequestObject->rawContent() ?? '';
         $contentType = $this->incomingRequestObject->header['content-type'] ?? '';
         
-        if (strpos($contentType, 'application/json') !== false) {
+        if (is_string($contentType) && stripos($contentType, 'application/json') !== false) {
             $jsonData = json_decode($rawContent, true);
             if (is_array($jsonData)) {
                 $this->request->put = $this->sanitizeData($jsonData);
@@ -455,7 +456,7 @@ class SwooleRequest
         $rawContent = $this->incomingRequestObject->rawContent() ?? '';
         $contentType = $this->incomingRequestObject->header['content-type'] ?? '';
         
-        if (strpos($contentType, 'application/json') !== false) {
+        if (is_string($contentType) && stripos($contentType, 'application/json') !== false) {
             $jsonData = json_decode($rawContent, true);
             if (is_array($jsonData)) {
                 $this->request->patch = $this->sanitizeData($jsonData);
@@ -481,14 +482,23 @@ class SwooleRequest
     }
 
     /**
-     * Sanitize input string to prevent XSS attacks.
+     * Normalize a REST input string: strip null bytes and trim surrounding whitespace.
+     * Does NOT HTML-encode characters (XSS prevention belongs at HTML output encoding, not REST input).
      * 
-     * @param string $input The input to sanitize
-     * @return string Sanitized input
+     * @param string $input The input to normalize
+     * @return string Normalized input
      */
     private function sanitizeInput(string $input): string
     {
-        return filter_var(trim($input), FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: '';
+        return trim(str_replace("\0", '', $input));
+    }
+
+    /**
+     * Sanitize an HTTP header value: strip CR, LF, and null bytes to prevent header injection.
+     */
+    private function sanitizeHeaderValue(string $input): string
+    {
+        return trim(str_replace(["\r", "\n", "\0"], '', $input));
     }
 
     /**

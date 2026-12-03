@@ -4,6 +4,7 @@
     "type": "library",
     "homepage": "https://gemvc.de",
     "require": {
+        "php": "^8.2",
         "firebase/php-jwt": "^7.0.0",
         "symfony/dotenv": "^6.4 || ^7.2",
         "gemvc/connection-contracts": "^1.0",
@@ -60,7 +61,7 @@
     "prefer-stable": true,
     "extra": {
         "branch-alias": {
-            "dev-main": "5.17.x-dev"
+            "dev-main": "5.18.x-dev"
         }
     },
     "suggest": {

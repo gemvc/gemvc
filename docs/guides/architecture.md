@@ -111,20 +111,21 @@ HTTP Request
 - File system management with overwrite protection
 
 ### **core/** - Framework Core
-- `Bootstrap.php` / `SwooleBootstrap.php` - Request routing, **APM initialization (early tracing)**
-- `ApiService.php` — unified API base (all servers); deprecated `SwooleApiService.php` thin subclass
+- `HttpKernel.php` / `RouteResolver.php` / `ApiRequestDispatcher.php` - Unified `die()`-free routing, **APM initialization (early tracing)**, and API dispatch shared across all runtimes
+- `Bootstrap.php` / `FrankenPhpBootstrap.php` / `SwooleBootstrap.php` - Thin runtime wrappers over `HttpKernel` + `ResponseEmitterInterface` (`ClassicResponseEmitter` / `SwooleResponseEmitter`)
+- `ApiService.php` — unified API base (all servers); `ControllerTracingProxy.php` (PSR-4); deprecated `SwooleApiService.php` thin subclass
  - `ApiService::callController()` for controller tracing (all servers)
  - Uses `$request->apm` for trace context propagation
-- `Controller.php` - Base controller with pagination, filtering, sanitization
+- `Controller.php` - Base controller with pagination, filtering, and request mapping
  - `createModel()` helper for automatic Request propagation
  - Uses `$request->apm` for trace context
 - `ApmTracingTrait.php` - Unified APM tracing methods (reusable across layers)
 - `SecurityManager.php` - Path access protection
 - `WebserverDetector.php` - Environment detection (cached)
-- `OpenSwooleServer.php` - OpenSwoole server lifecycle
+- `OpenSwooleServer.php` / `FrankenPhpWorker.php` - Long-lived server/worker loops delegating to `HttpKernel` + `ResponseEmitterInterface`
 - `HotReloadManager.php` - Development hot reload (watches app dir only via ProjectHelper; dev-only; 5s interval)
 - `RedisManager.php` - Redis connection singleton (also used by RateLimiter when `REQUEST_RATE_LIMIT_DRIVER=redis` or `both`)
-- `RateLimiter.php` - APCu / Redis / both / none drivers; Bootstrap `enforceFromEnv`; no auto-fallback
+- `RateLimiter.php` - APCu / Redis / both / none drivers + pluggable `RateLimitStoreInterface` via `setCustomStore()`; `enforceFromEnv()`; no auto-fallback
 - `ApiDocGenerator.php` - Auto-generate API documentation
 
 **Key Features**:

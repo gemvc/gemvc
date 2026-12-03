@@ -1,6 +1,30 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.16.1...5.17.0
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.17.0...5.18.0
 # GEMVC Framework - Release Notes
+
+## Version 5.18.0 - REST-Safe HTTP Normalization, JSON PUT/PATCH, Unified Bootstrap & Custom RateLimit Store
+
+**Release Date**: Thursday, 3 December 2026  
+**Type**: Minor Release (interface backward compatible; see behavioral notes below)  
+**Tag**: `5.18.0`
+
+### Overview
+
+- **REST-Safe Input Normalization (`StandardHttpRequest` & `SwooleRequest`):** Removed `FILTER_SANITIZE_FULL_SPECIAL_CHARS` from REST payload normalization so passwords, JSON strings (`AT&T`, quotes, `<`/`>`), and query strings (`a=1&b=2`) are no longer corrupted. Both adapters now strip null bytes (`\0`) and trim whitespace on values, and strip CR/LF/NUL (`\r`, `\n`, `\0`) on HTTP headers to prevent CRLF header injection.
+- **JSON `PUT` / `PATCH` & Non-Mutating Superglobals (`StandardHttpRequest`):** Added case-insensitive `application/json` body parsing for `PUT` and `PATCH` (with `application/x-www-form-urlencoded` fallback), stopped mutating `$_SERVER`/`$_POST`/`$_GET`, and added an optional `?string $rawInput = null` constructor parameter for direct unit testing.
+- **Production-Ready `JsonResponse`:** `JSON_PRETTY_PRINT` is now enabled only when `ProjectHelper::isDevEnvironment()` is true (compact JSON in production), and `html_entity_decode()` was removed from `JsonResponse::show()` so strings containing literal HTML entities (e.g. `&quot;`) never produce invalid JSON.
+- **Unified `HttpKernel`, `RouteResolver` & `ResponseEmitterInterface`:** Introduced `Gemvc\Core\HttpKernel` (`boot()`, `dispatch()`, `handle()`), `Gemvc\Core\RouteResolver` (`MODE_API_PREFIX` / `MODE_DIRECT`), and `Gemvc\Http\Emitter\{ResponseEmitterInterface, ClassicResponseEmitter, SwooleResponseEmitter}`. `Bootstrap`, `FrankenPhpBootstrap`, and `SwooleBootstrap` are now thin wrappers over `HttpKernel`; `FrankenPhpWorker` deduplicates `run()` via `handleOnce()`; `OpenSwooleServer` emits through `SwooleResponseEmitter` and returns canonical `Response::internalError()` envelopes on unhandled exceptions.
+- **Pluggable Custom Rate-Limit Store:** Added `RateLimiter::setCustomStore(?RateLimitStoreInterface $store)` and `getCustomStore()` (mirroring `TokenVerifierFactory::setDefault()`), enabling custom cache backends and clean test doubles without breaking existing `apcu`/`redis`/`both`/`none` behavior.
+- **PSR-4 & Packaging Hygiene:** Extracted `ControllerTracingProxy` to `src/core/ControllerTracingProxy.php`, declared `"php": "^8.2"` in `composer.json`, and enabled `declare(strict_types=1);` across modified core/HTTP classes.
+
+### Behavioral Notes & Migration
+
+1. **No automatic HTML-encoding of REST inputs:** If any endpoint renders user input into HTML (`HtmlResponse` or custom views), escape at output time with `htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')`.
+2. **Legacy HTML-encoded database values:** If an older deployment stored values like `AT&amp;T` and relied on `JsonResponse::show()` decoding them on classic SAPIs, run a one-time DB cleanup migration or decode in your Model getter.
+3. **Superglobals untouched:** Read normalized values from `$this->request->post`, `$this->request->get`, and `$this->request->getHeader(...)` instead of raw `$_POST`/`$_GET`/`$_SERVER`.
+4. **Compact JSON in production:** Standard JSON parsers are unaffected; if snapshot tests expect pretty-printed output, set `APP_ENV=dev` in the test environment.
+
+---
 
 ## Version 5.17.0 - GraphQL Phase 1, RS256/TokenVerifier, RateLimitStore & `gemvc/dev-ui`
 

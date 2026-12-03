@@ -22,7 +22,9 @@ These narrative files are large (~1–2k lines). They are **not** part of the AI
 4. Drop finished rows from [`.cursor/improvements/`](../../.cursor/improvements/) (maintainer backlog); document shipped work in guides
 5. Optionally draft `github-X.Y.Z.md` → paste into GitHub Release → **delete the file** after publish
 
-Current framework version: **5.17.0** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+Current framework version: **5.18.0** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+
+**5.18.0:** REST-safe input normalization (no HTML-encoding of JSON/passwords, CRLF header stripping, no superglobal mutation), JSON `PUT`/`PATCH` in `StandardHttpRequest`, compact production JSON (`JSON_PRETTY_PRINT` in dev only), unified `HttpKernel` / `RouteResolver` / `ResponseEmitterInterface`, pluggable `RateLimiter::setCustomStore()`, and PSR-4 `ControllerTracingProxy`. See [security.md](../guides/security.md), [http-lifecycle.md](../guides/http-lifecycle.md), and [RELEASE_NOTES](RELEASE_NOTES.md).
 
 **5.17.0:** Opt-in GraphQL (`GraphQlRunner`), JWT hardening + RS256 mint/verify (`TokenVerifierInterface`), `RateLimitStoreInterface`, `gemvc/dev-ui` dev extraction, `Table::payloadFields()`, and JSON response examples (`app/response_example/`). See [graphql.md](../guides/graphql.md), [security.md](../guides/security.md), [api-documentation.md](../guides/api-documentation.md).
 

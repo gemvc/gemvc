@@ -1,12 +1,15 @@
 <?php
+
+declare(strict_types=1);
+
 // Worker mode: never die()/exit() inside the request handler or after response emit
 namespace Gemvc\Core;
 
-use Gemvc\Http\StandardHttpRequest;
-use Gemvc\Http\HtmlResponse;
-use Gemvc\Http\JsonResponse;
+use Gemvc\Http\Emitter\ClassicResponseEmitter;
+use Gemvc\Http\Emitter\ResponseEmitterInterface;
 use Gemvc\Http\NoCors;
 use Gemvc\Http\ResponseInterface;
+use Gemvc\Http\StandardHttpRequest;
 
 /**
  * FrankenPHP worker loop — boots once, handles many requests via frankenphp_handle_request().
@@ -23,10 +26,17 @@ use Gemvc\Http\ResponseInterface;
 class FrankenPhpWorker
 {
     private SecurityManager $security;
+    private HttpKernel $kernel;
+    private ResponseEmitterInterface $emitter;
 
-    public function __construct(?SecurityManager $security = null)
-    {
+    public function __construct(
+        ?SecurityManager $security = null,
+        ?HttpKernel $kernel = null,
+        ?ResponseEmitterInterface $emitter = null
+    ) {
         $this->security = $security ?? new SecurityManager();
+        $this->kernel = $kernel ?? new HttpKernel();
+        $this->emitter = $emitter ?? new ClassicResponseEmitter();
     }
 
     /**
@@ -42,28 +52,9 @@ class FrankenPhpWorker
             );
         }
 
-        $security = $this->security;
-
-        $handler = static function () use ($security): void {
+        $handler = function (): void {
             try {
-                $uri = isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI'])
-                    ? $_SERVER['REQUEST_URI']
-                    : '/';
-
-                // Defense-in-depth (Caddyfile remains primary edge deny)
-                if (!$security->isRequestAllowed($uri)) {
-                    $security->emitForbidden();
-                    return;
-                }
-
-                NoCors::apache();
-                $adapter = new StandardHttpRequest();
-                $bootstrap = new FrankenPhpBootstrap($adapter->request);
-                $result = $bootstrap->processRequest();
-
-                if ($result instanceof ResponseInterface) {
-                    self::emitAndFlush($adapter, $result);
-                }
+                $this->handleOnce();
             } catch (\Throwable $e) {
                 self::emitInternalError($e);
             }
@@ -106,6 +97,7 @@ class FrankenPhpWorker
             ? $_SERVER['REQUEST_URI']
             : '/';
 
+        // Defense-in-depth (Caddyfile remains primary edge deny)
         if (!$this->security->isRequestAllowed($uri)) {
             $this->security->emitForbidden();
             return;
@@ -113,10 +105,10 @@ class FrankenPhpWorker
 
         NoCors::apache();
         $adapter = new StandardHttpRequest();
-        $bootstrap = new FrankenPhpBootstrap($adapter->request);
+        $bootstrap = new FrankenPhpBootstrap($adapter->request, $this->kernel);
         $result = $bootstrap->processRequest();
         if ($result instanceof ResponseInterface) {
-            self::emitAndFlush($adapter, $result);
+            $this->emitter->emit($result, $adapter->request);
         }
     }
 
@@ -129,36 +121,6 @@ class FrankenPhpWorker
             return (int) $_ENV['FRANKENPHP_MAX_REQUESTS'];
         }
         return 0;
-    }
-
-    private static function emitAndFlush(StandardHttpRequest $adapter, ResponseInterface $result): void
-    {
-        if ($result instanceof JsonResponse) {
-            $adapter->request->_http_response_code = $result->response_code;
-        } elseif ($result instanceof HtmlResponse) {
-            // HtmlResponse has no public status accessor; default for APM
-            $adapter->request->_http_response_code = 200;
-        }
-
-        if ($adapter->request->apm !== null && $adapter->request->apm->isEnabled()) {
-            try {
-                $adapter->request->apm->flush();
-            } catch (\Throwable $e) {
-                error_log('APM: Error during flush: ' . $e->getMessage());
-            }
-        }
-
-        if ($result instanceof JsonResponse || $result instanceof HtmlResponse) {
-            $result->show();
-            return;
-        }
-
-        // Fallback for other ResponseInterface implementations
-        if (method_exists($result, 'show')) {
-            /** @var callable(): void $show */
-            $show = [$result, 'show'];
-            $show();
-        }
     }
 
     private static function emitInternalError(\Throwable $e): void

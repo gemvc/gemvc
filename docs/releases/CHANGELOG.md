@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > Full narratives: [RELEASE_NOTES.md](RELEASE_NOTES.md). Docs live under [`docs/`](../README.md).
 
+## [5.18.0] - 2026-12-03
+
+### Fixed
+
+- **REST-safe input normalization (`StandardHttpRequest` & `SwooleRequest`)** — removed `FILTER_SANITIZE_FULL_SPECIAL_CHARS` so REST JSON payloads, passwords containing `<>&"'`, company names (`AT&T`), and query strings (`a=1&b=2`) are preserved intact; strips null bytes (`\0`) on values and CR/LF/NUL (`\r`, `\n`, `\0`) on HTTP headers to prevent CRLF header injection
+- **`StandardHttpRequest` JSON `PUT` / `PATCH` parsing & superglobal immutability** — added case-insensitive `application/json` body parsing for `PUT` and `PATCH` (falling back to `parse_str`), stopped mutating `$_SERVER`/`$_POST`/`$_GET`, and added optional `?string $rawInput = null` constructor override for tests
+- **`JsonResponse::show()` valid JSON preservation** — removed `html_entity_decode()` from `show()` so literal HTML entities (e.g. `&quot;`) never corrupt JSON output; enabled `JSON_PRETTY_PRINT` only in `dev` (`ProjectHelper::isDevEnvironment()`), emitting compact JSON in production
+
+### Added
+
+- **Unified `HttpKernel`, `RouteResolver` & `ResponseEmitterInterface`** — introduced `Gemvc\Core\HttpKernel` (`boot()`, `dispatch()`, `handle()`), `Gemvc\Core\RouteResolver` (`MODE_API_PREFIX` / `MODE_DIRECT`), and `Gemvc\Http\Emitter\{ResponseEmitterInterface, ClassicResponseEmitter, SwooleResponseEmitter}` (100% BC; prepares clean multi-runtime separation)
+- **Pluggable custom rate-limit store** — `RateLimiter::setCustomStore(?RateLimitStoreInterface $store)` and `RateLimiter::getCustomStore()` (honored by `enforceFromEnv()` and `requireRateLimit()` unless `REQUEST_RATE_LIMIT_DRIVER=none`)
+- **Explicit PHP requirement** — declared `"php": "^8.2"` in `composer.json`
+
+### Changed
+
+- **Unified multi-runtime bootstraps & workers** — `Bootstrap`, `FrankenPhpBootstrap`, and `SwooleBootstrap` are now thin wrappers over `HttpKernel` + `RouteResolver`; `FrankenPhpWorker` deduplicates `run()` via `handleOnce()` and emits through `ClassicResponseEmitter`; `OpenSwooleServer` emits through `SwooleResponseEmitter` and returns canonical `Response::internalError()` envelopes on unhandled exceptions
+- **PSR-4 & strict typing** — extracted `ControllerTracingProxy` to `src/core/ControllerTracingProxy.php` and enabled `declare(strict_types=1);` in modified core/HTTP classes
+
+### Documentation
+
+- Updated [README.md](../../README.md) with 5.18.0 highlights and concise behavioral upgrade notes + workarounds
+- Updated [security.md](../guides/security.md), [http-lifecycle.md](../guides/http-lifecycle.md), and [CORE_REFERENCE.md](../ai/CORE_REFERENCE.md)
+
 ## [5.17.0] - 2026-11-30
 
 ### Fixed

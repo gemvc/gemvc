@@ -1,62 +1,56 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\Core;
 
 use Gemvc\Http\Request;
-use Gemvc\Http\JsonResponse;
 use Gemvc\Core\GemvcError;
 use Gemvc\Core\GEMVCErrorHandler;
-use Gemvc\Http\HtmlResponse;
+use Gemvc\Http\Emitter\ClassicResponseEmitter;
+use Gemvc\Http\Emitter\ResponseEmitterInterface;
 use Gemvc\Helper\ProjectHelper;
 use Gemvc\Core\Apm\ApmFactory;
 
-if(ProjectHelper::isDevEnvironment()) {
-    ini_set('display_errors', 1);
-    ini_set('display_startup_errors', 1);
+if (ProjectHelper::isDevEnvironment()) {
+    ini_set('display_errors', '1');
+    ini_set('display_startup_errors', '1');
     error_reporting(E_ALL);
 }
 
 /**
  * Classic SAPI HTTP bootstrap (Apache, Nginx PHP-FPM, FrankenPHP classic).
  *
- * Lifecycle: routes `/api/{Service}/{method}` (no routes file) → initializes APM root span
- * ({@see ApmFactory::create()}) → enforces global `.env` rate limit ({@see RateLimiter::enforceFromEnv()})
- * → instantiates `App\Api\{Service}` with {@see Request} → emits {@see JsonResponse} / {@see HtmlResponse}.
+ * Lifecycle: boots {@see HttpKernel} (route `/api/{Service}/{method}` + APM root span)
+ * → dispatches via {@see ApiRequestDispatcher::dispatch()} → emits via {@see ClassicResponseEmitter}.
  *
  * Long-lived workers use {@see SwooleBootstrap} or {@see FrankenPhpBootstrap} (no `die()`/`exit()`).
  */
 class Bootstrap
 {
     private Request $request;
+    private HttpKernel $kernel;
+    private ResponseEmitterInterface $emitter;
     private bool $is_web = false;
     /**
      * @var array<GemvcError>
      */
     private array $errors = [];
 
-    public function __construct(Request $request)
-    {
+    public function __construct(
+        Request $request,
+        ?HttpKernel $kernel = null,
+        ?ResponseEmitterInterface $emitter = null
+    ) {
         $this->request = $request;
+        $this->kernel = $kernel ?? new HttpKernel();
+        $this->emitter = $emitter ?? new ClassicResponseEmitter();
 
         ProjectHelper::disableOpcacheIfDev();
 
-        $this->setRequestedService();
-        // Initialize APM early to capture full request lifecycle
-        $this->initializeApm();
+        $isApi = $this->kernel->boot($this->request, RouteResolver::MODE_API_PREFIX);
+        $this->is_web = !$isApi;
         $this->runApp();
-    }
-    
-    /**
-     * Initialize APM provider for request tracing
-     * 
-     * APM is initialized early (before routing) to capture the full request lifecycle.
-     * The APM instance is stored in $request->apm for use by ApiService, Controller, etc.
-     * 
-     * @return void
-     */
-    private function initializeApm(): void
-    {
-        ApiRequestDispatcher::initializeApm($this->request);
     }
 
     private function runApp(): void
@@ -64,30 +58,14 @@ class Bootstrap
         if ($this->is_web) {
             $this->handleWebRequest();
         } else {
-            if(count($this->errors) === 0) {
+            if (count($this->errors) === 0) {
                 $this->handleApiRequest();
             }
-            
+
             // Handle any errors that occurred during API request processing
-            if(count($this->errors) > 0) {
-                // Get response code from errors (use first error's HTTP code)
-                $responseCode = !empty($this->errors) ? $this->errors[0]->http_code : 500;
-                
-                // Store response code on Request object for APM to access
-                $this->request->_http_response_code = $responseCode;
-                
-                // Flush APM traces before error response is sent (adds to batch, sends if interval elapsed)
-                // Note: Shutdown handler will also call flush() + forceSendBatch() as a safety net
-                // The batching system handles time-based sending automatically
-                if ($this->request->apm !== null && $this->request->apm->isEnabled()) {
-                    try {
-                        $this->request->apm->flush();
-                    } catch (\Throwable $e) {
-                        // Silently fail - don't let APM break the application
-                        error_log("APM: Error during flush: " . $e->getMessage());
-                    }
-                }
-                
+            if (count($this->errors) > 0) {
+                $responseCode = $this->errors[0]->http_code;
+                ApiRequestDispatcher::flushApm($this->request, $responseCode);
                 GEMVCErrorHandler::handleErrors($this->errors);
             }
             die;
@@ -96,160 +74,26 @@ class Bootstrap
 
     private function handleApiRequest(): void
     {
-        $serviceName = $this->request->getServiceName();
-        $apiServicePath = ProjectHelper::appDir() . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . $serviceName . '.php';
-        if (!file_exists($apiServicePath)) {
-            $this->errors[] = new GemvcError("The API service '$serviceName' does not exist", 404, __FILE__, __LINE__);
-            return;
-        }
         try {
-            // Optional global rate limit from REQUEST_RATE_LIMIT_PER_SEC + DRIVER
-            RateLimiter::enforceFromEnv($this->request);
+            $response = $this->kernel->dispatch($this->request);
+            if ($response === null) {
+                return;
+            }
 
-            $service = 'App\\Api\\' . $serviceName;
-            
-            // Validate service class exists and extends ApiService
-            if (!class_exists($service)) {
-                $this->errors[] = new GemvcError("The API service class '$service' does not exist", 404, __FILE__, __LINE__);
-                return;
-            }
-            
-            $serviceInstance = new $service($this->request);
-            
-            // Validate service extends ApiService
-            if (!($serviceInstance instanceof \Gemvc\Core\ApiService)) {
-                $this->errors[] = new GemvcError("The API service '$serviceName' must extend ApiService", 500, __FILE__, __LINE__);
-                return;
-            }
-            
-            // Use default index method if method is empty (ApiService provides index())
-            $method = $this->request->getMethodName();
-            
-            // Validate method exists
-            if (!method_exists($serviceInstance, $method)) {
-                $this->errors[] = new GemvcError("API method '$method' does not exist in service '$serviceName'", 404, __FILE__, __LINE__);
-                return;
-            }
-            
-            // Call method and get response
-            $response = $serviceInstance->$method();
-            
-            // Check if service has any errors (from service-level error handling)
-            if ($serviceInstance->hasErrors()) {
-                $serviceErrors = $serviceInstance->getErrors();
-                $this->errors = array_merge($this->errors, $serviceErrors);
-                return;
-            }
-            
-            // Validate response is JsonResponse (all ApiService methods return JsonResponse)
-            if ($response instanceof JsonResponse) {
-                /*
-                $this->errors[] = new GemvcError("API method '$method' must return a JsonResponse instance", 500, __FILE__, __LINE__);
-                GemvcErrorHandler::handleErrors($this->errors);
-                */
-                // Get response code before sending (for APM tracing)
-                $responseCode = $response->response_code ?? 200;
-                
-                // Store response code on Request object for APM to access
-                $this->request->_http_response_code = $responseCode;
-                
-                // Flush APM traces before response is sent (adds to batch, sends if interval elapsed)
-                // Note: Shutdown handler will also call flush() + forceSendBatch() as a safety net
-                // The batching system handles time-based sending automatically
-                if ($this->request->apm !== null && $this->request->apm->isEnabled()) {
-                    try {
-                        $this->request->apm->flush();
-                    } catch (\Throwable $e) {
-                        // Silently fail - don't let APM break the application
-                        error_log("APM: Error during flush: " . $e->getMessage());
-                    }
-                }
-                
-                $response->show();
-                die;
-            }
-            if ($response instanceof HtmlResponse) {
-                // Get response code before sending (for APM tracing)
-                $responseCode = $response->response_code ?? 200;
-                
-                // Store response code on Request object for APM to access
-                $this->request->_http_response_code = $responseCode;
-                
-                // Flush APM traces before response is sent (adds to batch, sends if interval elapsed)
-                // Note: Shutdown handler will also call flush() + forceSendBatch() as a safety net
-                // The batching system handles time-based sending automatically
-                if ($this->request->apm !== null && $this->request->apm->isEnabled()) {
-                    try {
-                        $this->request->apm->flush();
-                    } catch (\Throwable $e) {
-                        // Silently fail - don't let APM break the application
-                        error_log("APM: Error during flush: " . $e->getMessage());
-                    }
-                }
-                
-                $response->show();
-                die;
-            }
-            
-            // Get response code before sending (for APM tracing)
-            $responseCode = 200; // Default for unknown response types
-            
-            // Store response code on Request object for APM to access
-            $this->request->_http_response_code = $responseCode;
-            
-            // Flush APM traces before response is sent (adds to batch, sends if interval elapsed)
-            // Note: Shutdown handler will also call flush() + forceSendBatch() as a safety net
-            // The batching system handles time-based sending automatically
-            if ($this->request->apm !== null && $this->request->apm->isEnabled()) {
-                try {
-                    $this->request->apm->flush();
-                } catch (\Throwable $e) {
-                    // Silently fail - don't let APM break the application
-                    error_log("APM: Error during flush: " . $e->getMessage());
-                }
-            }
-            
-            $response->show();
-            return;
-        } catch (\Gemvc\Core\AuthException $e) {
-            // Handle authentication/authorization failures from ApiService::requireAuth()
-            // (401 Unauthorized or 403 Forbidden, depending on why it failed).
-            // This is what lets requireAuth() be called from a service constructor:
-            // throwing here happens before the target method is ever invoked (both
-            // `new $service(...)` and `$serviceInstance->$method()` are in this same try block).
-            $httpCode = $e->getCode() > 0 ? $e->getCode() : 401;
-            $this->errors[] = new GemvcError($e->getMessage(), $httpCode, $e->getFile(), $e->getLine());
-            // Record exception in APM if available (via Request object)
-            $this->recordExceptionInApm($e);
-        } catch (\Gemvc\Core\InternalServiceException $e) {
-            // requireInternalService() — family HMAC trust (401) or misconfigured secret (500)
-            $httpCode = $e->getCode() > 0 ? $e->getCode() : 401;
-            $this->errors[] = new GemvcError($e->getMessage(), $httpCode, $e->getFile(), $e->getLine());
-            $this->recordExceptionInApm($e);
-        } catch (\Gemvc\Core\RateLimitException $e) {
-            // requireRateLimit() / REQUEST_RATE_LIMIT_PER_SEC → HTTP 429
-            $this->errors[] = new GemvcError($e->getMessage(), 429, $e->getFile(), $e->getLine());
-            $this->recordExceptionInApm($e);
-        } catch (\Gemvc\Core\ValidationException $e) {
-            // Handle validation exceptions (400 Bad Request) from ApiService or Controller
-            $this->errors[] = new GemvcError($e->getMessage(), 400, $e->getFile(), $e->getLine());
-            // Record exception in APM if available (via Request object)
-            $this->recordExceptionInApm($e);
+            $this->emitter->emit($response, $this->request);
+            die;
         } catch (\RuntimeException $e) {
             // Handle runtime exceptions (500 Internal Server Error) - typically from Controller database operations
             $this->errors[] = new GemvcError($e->getMessage(), 500, $e->getFile(), $e->getLine());
-            // Record exception in APM if available (via Request object)
             $this->recordExceptionInApm($e);
         } catch (\Error $e) {
             // Handle PHP 7+ Error exceptions (method not found, etc.)
             $httpCode = self::determineHttpCodeFromError($e);
             $this->errors[] = new GemvcError($e->getMessage(), $httpCode, $e->getFile(), $e->getLine());
-            // Record exception in APM if available (via Request object)
             $this->recordExceptionInApm($e);
         } catch (\Throwable $e) {
             // Handle other exceptions (runtime errors, etc.)
             $this->errors[] = new GemvcError($e->getMessage(), 500, $e->getFile(), $e->getLine());
-            // Record exception in APM if available (via Request object)
             $this->recordExceptionInApm($e);
         }
     }
@@ -301,74 +145,6 @@ class Bootstrap
         }
         
         die;
-    }
-
-    private function setRequestedService(): void
-    {
-        $method = "index";
-        // Strip query string from URL before parsing segments
-        $urlPath = $this->request->requestedUrl;
-        if (($queryPos = strpos($urlPath, '?')) !== false) {
-            $urlPath = substr($urlPath, 0, $queryPos);
-        }
-        $segments = explode('/', $urlPath);
-        
-        // Check if this is a root URL (/) - route to Index/index API
-        $isRootUrl = empty($urlPath) ||
-            $urlPath === '/' ||
-            (count($segments) <= 1 && empty(array_filter($segments)));
-        
-        if ($isRootUrl) {
-            // Route root URL to Index/index API endpoint
-            $this->is_web = false;
-            $this->request->setServiceName("Index");
-            $this->request->setMethodName("index");
-            return;
-        }
-        
-        // Get the first segment (service indicator)
-        $serviceIndex = is_numeric($_ENV["SERVICE_IN_URL_SECTION"] ?? 1) ? (int) ($_ENV["SERVICE_IN_URL_SECTION"] ?? 1) : 1;
-        $service = isset($segments[$serviceIndex]) ? 
-            strtolower($segments[$serviceIndex]) : "";
-            
-        // Check if this is an API request
-        if ($service === "api") {
-            $this->is_web = false;
-            
-            // For API requests, get the actual service name from the next segment
-            if (isset($segments[$serviceIndex + 1]) && $segments[$serviceIndex + 1]) {
-                $service = ucfirst($segments[$serviceIndex + 1]);
-            } else {
-                $service = "Index";
-            }
-            
-            // Get the method for API
-            if (isset($segments[$serviceIndex + 2]) && $segments[$serviceIndex + 2]) {
-                $method = $segments[$serviceIndex + 2];
-            }
-        } else {
-            // Default to web
-            $this->is_web = true;
-            
-            // For web requests, map the URL path to service/method
-            if (empty($service)) {
-                // Root URL - use home controller
-                $service = "Home";
-            } else {
-                // Capitalize the service name
-                $service = ucfirst($service);
-            }
-            
-            // Get the method for web pages
-            if (isset($segments[$serviceIndex + 1]) && $segments[$serviceIndex + 1]) {
-                $method = $segments[$serviceIndex + 1];
-            }
-        }
-        
-        // Set service and method name on Request object for framework-wide access
-        // This allows ApiService, APM providers, and other components to access routing metadata
-        $this->request->setServiceName($service);
-        $this->request->setMethodName($method);
     }
 
     private function showWebNotFound(): void

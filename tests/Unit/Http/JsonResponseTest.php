@@ -519,5 +519,61 @@ class JsonResponseTest extends TestCase
         $this->assertInstanceOf(JsonResponse::class, $result);
         $this->assertTrue($response->data);
     }
+
+    public function testCompactJsonInProductionEnvironment(): void
+    {
+        $prevEnv = $_ENV['APP_ENV'] ?? null;
+        try {
+            $_ENV['APP_ENV'] = 'prod';
+            $response = new JsonResponse();
+            $response->success(['id' => 1, 'name' => 'AT&T']);
+
+            $this->assertIsString($response->json_response);
+            $this->assertStringNotContainsString("\n", $response->json_response);
+            $decoded = json_decode($response->json_response, true);
+            $this->assertSame('AT&T', $decoded['data']['name']);
+        } finally {
+            if ($prevEnv === null) {
+                unset($_ENV['APP_ENV']);
+            } else {
+                $_ENV['APP_ENV'] = $prevEnv;
+            }
+        }
+    }
+
+    public function testPrettyJsonInDevEnvironment(): void
+    {
+        $prevEnv = $_ENV['APP_ENV'] ?? null;
+        try {
+            $_ENV['APP_ENV'] = 'dev';
+            $response = new JsonResponse();
+            $response->success(['id' => 1, 'name' => 'AT&T']);
+
+            $this->assertIsString($response->json_response);
+            $this->assertStringContainsString("\n", $response->json_response);
+            $decoded = json_decode($response->json_response, true);
+            $this->assertSame('AT&T', $decoded['data']['name']);
+        } finally {
+            if ($prevEnv === null) {
+                unset($_ENV['APP_ENV']);
+            } else {
+                $_ENV['APP_ENV'] = $prevEnv;
+            }
+        }
+    }
+
+    public function testShowDoesNotCorruptHtmlEntitiesInJson(): void
+    {
+        $response = new JsonResponse();
+        $response->success(['text' => 'Literal &quot;entity&quot; and &lt;tag&gt;']);
+
+        ob_start();
+        @$response->show();
+        $output = (string) ob_get_clean();
+
+        $decoded = json_decode($output, true);
+        $this->assertIsArray($decoded, 'Output must remain valid JSON');
+        $this->assertSame('Literal &quot;entity&quot; and &lt;tag&gt;', $decoded['data']['text']);
+    }
 }
 

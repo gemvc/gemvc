@@ -3,6 +3,7 @@
 namespace Gemvc\Http;
 
 use Gemvc\Core\Apm\ApmFactory;
+use Gemvc\Helper\ProjectHelper;
 
 /**
  * this class is responsible for creating consistently formatted structured JSON responses to use in API
@@ -52,7 +53,8 @@ class JsonResponse implements ResponseInterface , \JsonSerializable
         $this->count = $count;
         $this->service_message = $service_message;
         $this->data = $data;
-        $this->json_response = json_encode($this->jsonSerialize(), JSON_PRETTY_PRINT);
+        $jsonFlags = ProjectHelper::isDevEnvironment() ? JSON_PRETTY_PRINT : 0;
+        $this->json_response = json_encode($this->jsonSerialize(), $jsonFlags);
         if(!$this->json_response) {
             $this->response_code = 500;
             $this->message = 'internal error';
@@ -153,13 +155,11 @@ class JsonResponse implements ResponseInterface , \JsonSerializable
         // Never die()/exit() — Apache/Nginx Bootstrap may terminate after show(); FrankenPHP worker must stay alive
         header('Content-Type: application/json', true, $this->response_code);
         $payload = is_string($this->json_response) ? $this->json_response : '';
-        $decoded = html_entity_decode($payload, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        if ($decoded === '') {
+        if ($payload === '') {
             echo json_encode("error in creating json response in Gemvc/JsonResponse .please check data payload");
             return;
         }
-        $this->json_response = $decoded;
-        echo $this->json_response;
+        echo $payload;
     }
 
     /**

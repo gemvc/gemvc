@@ -116,8 +116,8 @@ class SwooleRequestTest extends TestCase
         ]);
         
         $swooleRequestObj = new SwooleRequest($swooleRequest);
-        // sanitizeInput HTML-encodes & to &amp;
-        $this->assertEquals('id=1&amp;name=test', $swooleRequestObj->request->queryString);
+        // Query string must not be HTML-encoded (& stays &)
+        $this->assertEquals('id=1&name=test', $swooleRequestObj->request->queryString);
     }
     
     public function testQueryStringWithNullValue(): void
@@ -186,18 +186,17 @@ class SwooleRequestTest extends TestCase
         $this->assertEquals('john@example.com', $swooleRequestObj->request->post['email']);
     }
     
-    public function testPostDataWithXssSanitization(): void
+    public function testPostDataPreservesSpecialCharsAndStripsNullBytes(): void
     {
         $swooleRequest = $this->createMockSwooleRequest([
             'request_uri' => '/api/test',
             'request_method' => 'POST'
         ], [], [
-            'name' => '<script>alert("XSS")</script>'
+            'name' => "  AT&T <Corp>\0  "
         ]);
         
         $swooleRequestObj = new SwooleRequest($swooleRequest);
-        $this->assertStringNotContainsString('<script>', $swooleRequestObj->request->post['name']);
-        $this->assertStringContainsString('&lt;script&gt;', $swooleRequestObj->request->post['name']);
+        $this->assertSame('AT&T <Corp>', $swooleRequestObj->request->post['name']);
     }
     
     public function testPostDataWithJsonContentType(): void
