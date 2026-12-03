@@ -63,6 +63,12 @@ class UniversalQueryExecuter
         $this->_request = $request;
     }
 
+    /** @var ApmInterface|null Cached standalone APM when no Request is attached */
+    private ?ApmInterface $_executerStandaloneApm = null;
+
+    /** @var bool Whether standalone APM lookup has already run on this executor */
+    private bool $_executerStandaloneApmResolved = false;
+
     /**
      * Get APM instance (overrides Trait method to use $_request)
      * 
@@ -74,8 +80,14 @@ class UniversalQueryExecuter
             return $this->_request->apm;
         }
 
-        // Fallback: create standalone APM (for CLI/background jobs)
-        return ApmFactory::create(null);
+        if ($this->_executerStandaloneApmResolved) {
+            return $this->_executerStandaloneApm;
+        }
+
+        $this->_executerStandaloneApmResolved = true;
+        // Fallback: create standalone APM once per executor (for CLI/background jobs)
+        $this->_executerStandaloneApm = ApmFactory::create(null);
+        return $this->_executerStandaloneApm;
     }
 
     /**

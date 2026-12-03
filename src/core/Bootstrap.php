@@ -10,7 +10,6 @@ use Gemvc\Core\GEMVCErrorHandler;
 use Gemvc\Http\Emitter\ClassicResponseEmitter;
 use Gemvc\Http\Emitter\ResponseEmitterInterface;
 use Gemvc\Helper\ProjectHelper;
-use Gemvc\Core\Apm\ApmFactory;
 
 if (ProjectHelper::isDevEnvironment()) {
     ini_set('display_errors', '1');

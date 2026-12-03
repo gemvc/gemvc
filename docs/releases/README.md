@@ -22,7 +22,9 @@ These narrative files are large (~1–2k lines). They are **not** part of the AI
 4. Drop finished rows from [`.cursor/improvements/`](../../.cursor/improvements/) (maintainer backlog); document shipped work in guides
 5. Optionally draft `github-X.Y.Z.md` → paste into GitHub Release → **delete the file** after publish
 
-Current framework version: **5.18.0** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+Current framework version: **5.18.1** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+
+**5.18.1:** APM hot-path & latency fixes (post-response flush with `fastcgi_finish_request()`, cached standalone APM in `ApmTracingTrait` & `UniversalQueryExecuter`, dead-code cleanup). See [RELEASE_NOTES](RELEASE_NOTES.md).
 
 **5.18.0:** REST-safe input normalization (no HTML-encoding of JSON/passwords, CRLF header stripping, no superglobal mutation), JSON `PUT`/`PATCH` in `StandardHttpRequest`, compact production JSON (`JSON_PRETTY_PRINT` in dev only), unified `HttpKernel` / `RouteResolver` / `ResponseEmitterInterface`, pluggable `RateLimiter::setCustomStore()`, and PSR-4 `ControllerTracingProxy`. See [security.md](../guides/security.md), [http-lifecycle.md](../guides/http-lifecycle.md), and [RELEASE_NOTES](RELEASE_NOTES.md).
 

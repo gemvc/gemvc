@@ -57,35 +57,7 @@ class Controller
      */
     protected function startTraceSpan(string $operationName, array $attributes = [], int $kind = ApmInterface::SPAN_KIND_INTERNAL): array
     {
-        $apm = $this->getApm();
-        if ($apm === null) {
-            return [];
-        }
-
-
-
-        try {
-            // Validate kind is a valid OpenTelemetry span kind integer
-            $validKinds = [
-                ApmInterface::SPAN_KIND_UNSPECIFIED,
-                ApmInterface::SPAN_KIND_INTERNAL,
-                ApmInterface::SPAN_KIND_SERVER,
-                ApmInterface::SPAN_KIND_CLIENT,
-                ApmInterface::SPAN_KIND_PRODUCER,
-                ApmInterface::SPAN_KIND_CONSUMER,
-            ];
-
-            if (!in_array($kind, $validKinds)) {
-                $kind = ApmInterface::SPAN_KIND_INTERNAL;
-            }
-
-            return $apm->startSpan($operationName, $attributes, $kind);
-        } catch (\Throwable $e) {
-            if (ProjectHelper::isDevEnvironment()) {
-                error_log("APM: Failed to start span in Controller: " . $e->getMessage());
-            }
-            return [];
-        }
+        return $this->startApmSpan($operationName, $attributes, $kind);
     }
 
     /**

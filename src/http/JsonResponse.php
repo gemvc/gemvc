@@ -2,7 +2,6 @@
 
 namespace Gemvc\Http;
 
-use Gemvc\Core\Apm\ApmFactory;
 use Gemvc\Helper\ProjectHelper;
 
 /**
@@ -143,9 +142,6 @@ class JsonResponse implements ResponseInterface , \JsonSerializable
     }
     public function show():void
     {
-        // Automatically end Model span if it was started (from Response static methods)
-        $this->endModelSpanIfStarted();
-
         if (!isset($this->json_response) || $this->json_response === false) {
             $this->message = "error in creating json response in Gemvc/JsonResponse .please check data payload because it is false or not set";
             $this->response_code = 500;
@@ -216,9 +212,6 @@ class JsonResponse implements ResponseInterface , \JsonSerializable
 
     public function showSwoole(object $swooleResponse): void
     {
-        // Automatically end Model span if it was started (from Response static methods)
-        $this->endModelSpanIfStarted();
-        
         // @phpstan-ignore-next-line
         $swooleResponse->header('Content-Type', 'application/json');
         
@@ -234,28 +227,6 @@ class JsonResponse implements ResponseInterface , \JsonSerializable
         
         // @phpstan-ignore-next-line
         $swooleResponse->end($this->json_response);
-    }
-    
-    /**
-     * Automatically end Model span if it was started (called from Response static methods)
-     * 
-     * This provides 100% automatic Model tracing with response body capture
-     * 
-     * @return void
-     */
-    private function endModelSpanIfStarted(): void
-    {
-        if (empty($this->_apm_span)) {
-            return;
-        }
-        $apmName = ApmFactory::isEnabled();
-        if (!$apmName) {
-            return;
-        }
-        $apm = ApmFactory::create();
-        if ($apm) {
-            $apm->endSpan($this->_apm_span);
-        }
     }
 
     /**

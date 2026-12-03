@@ -1,6 +1,20 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.17.0...5.18.0
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.18.0...5.18.1
 # GEMVC Framework - Release Notes
+
+## Version 5.18.1 - APM Performance & Hot-Path Cleanup
+
+**Release Date**: Thursday, 3 December 2026  
+**Type**: Patch Release (100% backward compatible)  
+**Tag**: `5.18.1`
+
+### Overview
+
+- **Post-Response APM Flush (`ClassicResponseEmitter`):** Emits `$response->show()` and calls `fastcgi_finish_request()` (when available under PHP-FPM) before flushing APM traces so trace serialization/I/O never adds client latency.
+- **Cached Standalone APM (`ApmTracingTrait` & `UniversalQueryExecuter`):** Caches the standalone `ApmFactory::create(null)` provider per object instance so `startApmSpan()` and `endApmSpan()` share the same provider instead of instantiating a new provider on every DB query or span call.
+- **Dead-Code & Duplication Removal:** Removed dead `JsonResponse::endModelSpanIfStarted()` from `show()`/`showSwoole()`, deduplicated `Controller::startTraceSpan()` via `ApmTracingTrait::startApmSpan()`, and cleaned unused imports in `Bootstrap` and `JsonResponse`.
+
+---
 
 ## Version 5.18.0 - REST-Safe HTTP Normalization, JSON PUT/PATCH, Unified Bootstrap & Custom RateLimit Store
 

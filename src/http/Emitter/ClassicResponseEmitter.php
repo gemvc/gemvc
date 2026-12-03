@@ -18,12 +18,19 @@ final class ClassicResponseEmitter implements ResponseEmitterInterface
     public function emit(ResponseInterface $response, Request $request, ?object $nativeResponse = null): void
     {
         $responseCode = ApiRequestDispatcher::resolveResponseCode($response);
-        ApiRequestDispatcher::flushApm($request, $responseCode);
+        $request->_http_response_code = $responseCode;
 
         if (method_exists($response, 'show')) {
             /** @var callable(): void $show */
             $show = [$response, 'show'];
             $show();
         }
+
+        // In PHP-FPM, finish the client response before APM flush so trace I/O never blocks client latency
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+
+        ApiRequestDispatcher::flushApm($request, $responseCode);
     }
 }

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > Full narratives: [RELEASE_NOTES.md](RELEASE_NOTES.md). Docs live under [`docs/`](../README.md).
 
+## [5.18.1] - 2026-12-03
+
+### Fixed
+
+- **Non-blocking APM flush (`ClassicResponseEmitter`)** — emits `$response->show()` and calls `fastcgi_finish_request()` (when available under PHP-FPM) before `ApiRequestDispatcher::flushApm()`, preventing APM trace I/O from adding to client response latency
+- **Cached standalone APM (`ApmTracingTrait` & `UniversalQueryExecuter`)** — caches the standalone `ApmFactory::create(null)` instance per object so `startApmSpan()` and `endApmSpan()` operate on the same provider instance without repeated factory instantiation on every query/operation
+- **Hot-path APM cleanup** — removed dead `JsonResponse::endModelSpanIfStarted()` hook from `show()`/`showSwoole()`, delegated `Controller::startTraceSpan()` to `ApmTracingTrait::startApmSpan()`, and removed unused `ApmFactory` import from `Bootstrap`
+
 ## [5.18.0] - 2026-12-03
 
 ### Fixed

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\Core\Apm;
 
 use Gemvc\Core\Apm\ApmFactory;
@@ -14,7 +16,7 @@ use Gemvc\Helper\ProjectHelper;
  * Use this trait in Bootstrap, ApiService, Controller, UniversalQueryExecuter, and Models.
  * 
  * Automatically uses Request APM when available (shares traceId),
- * falls back to standalone APM for CLI/background jobs.
+ * falls back to a cached standalone APM instance for CLI/background jobs.
  * 
  * Usage:
  * ```php
@@ -33,12 +35,18 @@ use Gemvc\Helper\ProjectHelper;
  */
 trait ApmTracingTrait
 {
+    /** @var ApmInterface|null Cached standalone APM instance (for CLI/background jobs without Request) */
+    private ?ApmInterface $_standaloneApm = null;
+
+    /** @var bool Whether standalone APM lookup has already been performed on this instance */
+    private bool $_standaloneApmResolved = false;
+
     /**
-     * Get APM instance (Request APM if available, otherwise standalone)
+     * Get APM instance (Request APM if available, otherwise cached standalone instance).
      * 
      * Tries to get APM from:
      * 1. $this->request->apm (if class has Request property)
-     * 2. ApmFactory::create(null) (standalone, for CLI/background jobs)
+     * 2. Cached ApmFactory::create(null) (standalone, for CLI/background jobs)
      * 
      * @return ApmInterface|null
      */
@@ -51,14 +59,19 @@ trait ApmTracingTrait
                 return $this->request->apm;
             }
         }
-        
-        // Fallback: create standalone APM (for CLI, background jobs, etc.)
+
+        if ($this->_standaloneApmResolved) {
+            return $this->_standaloneApm;
+        }
+
+        $this->_standaloneApmResolved = true;
         $apmName = ApmFactory::isEnabled();
         if ($apmName === null) {
             return null;
         }
-        
-        return ApmFactory::create(null);
+
+        $this->_standaloneApm = ApmFactory::create(null);
+        return $this->_standaloneApm;
     }
     
     /**
