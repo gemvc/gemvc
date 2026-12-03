@@ -617,7 +617,7 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->expects($this->once())
+        $this->mockConnection->expects($this->once())
             ->method('beginTransaction')
             ->willReturn(true);
         
@@ -631,7 +631,7 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
         
         $executer->beginTransaction();
@@ -646,9 +646,13 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->expects($this->once())
+        $this->mockConnection->expects($this->once())
             ->method('beginTransaction')
             ->willThrowException(new PDOException('Transaction error'));
+
+        $this->mockDbManager->expects($this->once())
+            ->method('releaseConnection')
+            ->with($this->mockConnection, true);
         
         $result = $executer->beginTransaction();
         
@@ -671,14 +675,15 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
-        $this->mockPdo->expects($this->once())
+        $this->mockConnection->expects($this->once())
             ->method('commit')
             ->willReturn(true);
         
         $this->mockDbManager->expects($this->once())
-            ->method('releaseConnection');
+            ->method('releaseConnection')
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         $result = $executer->commit();
@@ -691,14 +696,15 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
-        $this->mockPdo->expects($this->once())
+        $this->mockConnection->expects($this->once())
             ->method('commit')
             ->willThrowException(new PDOException('Commit error'));
         
         $this->mockDbManager->expects($this->once())
-            ->method('releaseConnection');
+            ->method('releaseConnection')
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         $result = $executer->commit();
@@ -722,14 +728,15 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
-        $this->mockPdo->expects($this->once())
-            ->method('rollBack')
+        $this->mockConnection->expects($this->once())
+            ->method('rollback')
             ->willReturn(true);
         
         $this->mockDbManager->expects($this->once())
-            ->method('releaseConnection');
+            ->method('releaseConnection')
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         $result = $executer->rollback();
@@ -742,14 +749,15 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
-        $this->mockPdo->expects($this->once())
-            ->method('rollBack')
+        $this->mockConnection->expects($this->once())
+            ->method('rollback')
             ->willThrowException(new PDOException('Rollback error'));
         
         $this->mockDbManager->expects($this->once())
-            ->method('releaseConnection');
+            ->method('releaseConnection')
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         $result = $executer->rollback();
@@ -902,14 +910,15 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
-        $this->mockPdo->expects($this->once())
-            ->method('rollBack')
+        $this->mockConnection->expects($this->once())
+            ->method('rollback')
             ->willReturn(true);
         
         $this->mockDbManager->expects($this->once())
-            ->method('releaseConnection');
+            ->method('releaseConnection')
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         $executer->secure(true);
@@ -922,13 +931,13 @@ class UniversalQueryExecuterTest extends TestCase
         // secure() calls releaseConnection() which checks if $this->activeConnection exists
         // If no connection exists, releaseConnection() does nothing (checks if ($this->activeConnection))
         // So we need to have a connection first
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
         
         // Set up expectation BEFORE calling beginTransaction
         $this->mockDbManager->expects($this->atLeastOnce())
             ->method('releaseConnection')
-            ->with($this->mockConnection);
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         
@@ -944,14 +953,15 @@ class UniversalQueryExecuterTest extends TestCase
     {
         $executer = $this->createExecuterWithMockManager();
         
-        $this->mockPdo->method('beginTransaction')
+        $this->mockConnection->method('beginTransaction')
             ->willReturn(true);
-        $this->mockPdo->expects($this->once())
-            ->method('rollBack')
+        $this->mockConnection->expects($this->once())
+            ->method('rollback')
             ->willReturn(true);
         
         $this->mockDbManager->expects($this->once())
-            ->method('releaseConnection');
+            ->method('releaseConnection')
+            ->with($this->mockConnection, false);
         
         $executer->beginTransaction();
         // Destructor will be called when object goes out of scope
