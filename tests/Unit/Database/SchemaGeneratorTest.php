@@ -1049,7 +1049,7 @@ class SchemaGeneratorTest extends TestCase
         
         $this->mockPdo->expects($this->atLeastOnce())
             ->method('exec')
-            ->with($this->stringContains('DROP CONSTRAINT'))
+            ->with($this->stringContains('DROP INDEX'))
             ->willReturn(1);
         
         $reflection = new ReflectionClass($generator);

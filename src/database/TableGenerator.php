@@ -89,12 +89,11 @@ class TableGenerator {
             if (isset($this->columnProperties[$propertyName]) && is_string($this->columnProperties[$propertyName])) {
                 $properties = $this->columnProperties[$propertyName];
                 
-                // Extract DEFAULT clause if present - handle CURRENT_TIMESTAMP and other defaults
-                // Match: DEFAULT CURRENT_TIMESTAMP, DEFAULT 'value', DEFAULT 123, etc.
-                if (preg_match('/DEFAULT\s+(CURRENT_TIMESTAMP|[\'"]?[^\'"\s,]+[\'"]?)/i', $properties, $matches)) {
+                // Extract DEFAULT clause if present - handle CURRENT_TIMESTAMP, quoted strings (including spaces), and numeric literals
+                if (preg_match('/DEFAULT\s+(CURRENT_TIMESTAMP|\'(?:[^\']|\'\')*\'|"(?:[^"]|"")*"|[^\s,]+)/i', $properties, $matches)) {
                     $defaultClause = ' DEFAULT ' . $matches[1];
                     // Remove DEFAULT from other properties
-                    $otherProperties = preg_replace('/DEFAULT\s+(?:CURRENT_TIMESTAMP|[\'"]?[^\'"\s,]+[\'"]?)/i', '', $properties);
+                    $otherProperties = preg_replace('/DEFAULT\s+(?:CURRENT_TIMESTAMP|\'(?:[^\']|\'\')*\'|"(?:[^"]|"")*"|[^\s,]+)/i', '', $properties);
                     $otherProperties = trim($otherProperties ?? '');
                 } else {
                     $otherProperties = $properties;
@@ -182,7 +181,11 @@ class TableGenerator {
             
             return true;
         } catch (PDOException $e) {
-            $this->pdo->rollBack();
+            try {
+                $this->pdo->rollBack();
+            } catch (\Throwable) {
+                // Ignore if DDL already caused an implicit commit (e.g. MySQL)
+            }
             $this->error = $e->getMessage();
             return false;
         }
@@ -373,7 +376,11 @@ class TableGenerator {
             
             return true;
         } catch (PDOException $e) {
-            $this->pdo->rollBack();
+            try {
+                $this->pdo->rollBack();
+            } catch (\Throwable) {
+                // Ignore if DDL already caused an implicit commit (e.g. MySQL)
+            }
             $this->error = $e->getMessage();
             return false;
         }
@@ -484,12 +491,11 @@ class TableGenerator {
                 if (isset($this->columnProperties[$propertyName]) && is_string($this->columnProperties[$propertyName])) {
                     $properties = $this->columnProperties[$propertyName];
                     
-                    // Extract DEFAULT clause if present - handle CURRENT_TIMESTAMP and other defaults
-                    // Match: DEFAULT CURRENT_TIMESTAMP, DEFAULT 'value', DEFAULT 123, etc.
-                    if (preg_match('/DEFAULT\s+(CURRENT_TIMESTAMP|[\'"]?[^\'"\s,]+[\'"]?)/i', $properties, $matches)) {
+                    // Extract DEFAULT clause if present - handle CURRENT_TIMESTAMP, quoted strings (including spaces), and numeric literals
+                    if (preg_match('/DEFAULT\s+(CURRENT_TIMESTAMP|\'(?:[^\']|\'\')*\'|"(?:[^"]|"")*"|[^\s,]+)/i', $properties, $matches)) {
                         $defaultClause = ' DEFAULT ' . $matches[1];
                         // Remove DEFAULT from other properties
-                        $otherProperties = preg_replace('/DEFAULT\s+(?:CURRENT_TIMESTAMP|[\'"]?[^\'"\s,]+[\'"]?)/i', '', $properties);
+                        $otherProperties = preg_replace('/DEFAULT\s+(?:CURRENT_TIMESTAMP|\'(?:[^\']|\'\')*\'|"(?:[^"]|"")*"|[^\s,]+)/i', '', $properties);
                         $otherProperties = trim($otherProperties ?? '');
                     } else {
                         $otherProperties = $properties;
@@ -568,6 +574,9 @@ class TableGenerator {
                                     }
                                 } else {
                                     $this->error = "Cannot set `$propertyName` to NOT NULL: $nullCount NULL values exist. Use --default to set a value.";
+                                    if ($this->pdo->inTransaction()) {
+                                        $this->pdo->rollBack();
+                                    }
                                     return false;
                                 }
                             }
@@ -953,7 +962,11 @@ class TableGenerator {
             
             return true;
         } catch (PDOException $e) {
-            $this->pdo->rollBack();
+            try {
+                $this->pdo->rollBack();
+            } catch (\Throwable) {
+                // Ignore if DDL already caused an implicit commit (e.g. MySQL)
+            }
             $this->error = $e->getMessage();
             return false;
         }

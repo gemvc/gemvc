@@ -42,6 +42,9 @@ abstract class Table
     
     /** @var bool Whether a SELECT query has been initiated */
     private bool $_isSelectSet = false;
+
+    /** @var bool Whether the current SELECT query has already been executed */
+    private bool $_queryExecuted = false;
     
     /** @var bool Whether to apply limits to the query */
     private bool $_no_limit = false;
@@ -355,8 +358,46 @@ abstract class Table
      * @param string|null $columns Columns to select (defaults to *)
      * @return self For method chaining
      */
+    /**
+     * Reset fluent SELECT query state for a fresh query on the same Table instance.
+     */
+    private function resetSelectQueryState(): void
+    {
+        $this->_query = null;
+        $this->_isSelectSet = false;
+        $this->_queryExecuted = false;
+        $this->_no_limit = false;
+        $this->_binds = [];
+        $this->_orderBy = '';
+        $this->_arr_where = [];
+        $this->_joins = [];
+        $this->_forUpdate = false;
+    }
+
+    /**
+     * Generate a unique bind parameter name (sanitizing dots for table.column syntax).
+     */
+    private function nextBindParamName(string $base): string
+    {
+        $sanitized = str_replace('.', '_', $base);
+        if (!array_key_exists($sanitized, $this->_binds)) {
+            return $sanitized;
+        }
+
+        $counter = 1;
+        while (array_key_exists($sanitized . '_' . $counter, $this->_binds)) {
+            $counter++;
+        }
+
+        return $sanitized . '_' . $counter;
+    }
+
     public function select(?string $columns = null): self
     {
+        if ($this->_queryExecuted) {
+            $this->resetSelectQueryState();
+        }
+
         if (!$this->_isSelectSet) {
             $this->_query = $columns ? "SELECT $columns " : "SELECT * ";
             $this->_isSelectSet = true;
@@ -440,8 +481,12 @@ abstract class Table
     {
         // Default to primary key column if not specified
         $columnName = $columnName ?: $this->getPrimaryKeyColumn();
-        $ascending = $ascending ? ' ASC ' : ' DESC ';
-        $this->_orderBy .= " ORDER BY {$columnName}{$ascending}";
+        $direction = $ascending ? ' ASC ' : ' DESC ';
+        if ($this->_orderBy === '') {
+            $this->_orderBy = " ORDER BY {$columnName}{$direction}";
+        } else {
+            $this->_orderBy = rtrim($this->_orderBy) . ", {$columnName}{$direction}";
+        }
         return $this;
     }
     
@@ -468,11 +513,12 @@ abstract class Table
             return $this;
         }
         
+        $param = $this->nextBindParamName(':' . $column);
         $this->_arr_where[] = count($this->_arr_where) 
-            ? " AND {$column} = :{$column} " 
-            : " WHERE {$column} = :{$column} ";
+            ? " AND {$column} = {$param} " 
+            : " WHERE {$column} = {$param} ";
             
-        $this->_binds[':' . $column] = $value;
+        $this->_binds[$param] = $value;
         return $this;
     }
 
@@ -501,11 +547,12 @@ abstract class Table
             return $this;
         }
         
+        $param = $this->nextBindParamName(':' . $column);
         $this->_arr_where[] = count($this->_arr_where) 
-            ? " AND {$column} LIKE :{$column} " 
-            : " WHERE {$column} LIKE :{$column} ";
+            ? " AND {$column} LIKE {$param} " 
+            : " WHERE {$column} LIKE {$param} ";
             
-        $this->_binds[':' . $column] = $value . '%';
+        $this->_binds[$param] = $value . '%';
         return $this;
     }
 
@@ -523,11 +570,12 @@ abstract class Table
             return $this;
         }
         
+        $param = $this->nextBindParamName(':' . $column);
         $this->_arr_where[] = count($this->_arr_where) 
-            ? " AND {$column} LIKE :{$column} " 
-            : " WHERE {$column} LIKE :{$column} ";
+            ? " AND {$column} LIKE {$param} " 
+            : " WHERE {$column} LIKE {$param} ";
             
-        $this->_binds[':' . $column] = '%' . $value;
+        $this->_binds[$param] = '%' . $value;
         return $this;
     }
 
@@ -549,8 +597,8 @@ abstract class Table
             return $this;
         }
         
-        $colLower = ':' . $columnName . 'lowerBand';
-        $colHigher = ':' . $columnName . 'higherBand';
+        $colLower = $this->nextBindParamName(':' . $columnName . 'lowerBand');
+        $colHigher = $this->nextBindParamName(':' . $columnName . 'higherBand');
 
         $this->_arr_where[] = count($this->_arr_where) 
             ? " AND {$columnName} BETWEEN {$colLower} AND {$colHigher} " 
@@ -608,7 +656,7 @@ abstract class Table
      * and QueryBuilder share the same capability.
      *
      * @param string $column Column name
-     * @param array<int|string|float|bool> $values Values for the IN list (empty array = no clause added)
+     * @param array<int|string|float|bool> $values Values for the IN list (empty array matches zero rows via 1 = 0)
      * @return self For method chaining
      */
     public function whereIn(string $column, array $values): self
@@ -619,6 +667,9 @@ abstract class Table
         }
 
         if (count($values) === 0) {
+            $this->_arr_where[] = count($this->_arr_where)
+                ? " AND 1 = 0 "
+                : " WHERE 1 = 0 ";
             return $this;
         }
 
@@ -627,9 +678,9 @@ abstract class Table
         $suffix = count($this->_arr_where);
 
         foreach (array_values($values) as $index => $value) {
-            $paramName = $columnBase . '_in_' . $suffix . '_' . $index;
-            $placeholders[] = ':' . $paramName;
-            $this->_binds[':' . $paramName] = $value;
+            $paramName = $this->nextBindParamName(':' . $columnBase . '_in_' . $suffix . '_' . $index);
+            $placeholders[] = $paramName;
+            $this->_binds[$paramName] = $value;
         }
 
         $inClause = "{$column} IN (" . implode(', ', $placeholders) . ")";
@@ -665,9 +716,9 @@ abstract class Table
         $suffix = count($this->_arr_where);
 
         foreach (array_values($values) as $index => $value) {
-            $paramName = $columnBase . '_not_in_' . $suffix . '_' . $index;
-            $placeholders[] = ':' . $paramName;
-            $this->_binds[':' . $paramName] = $value;
+            $paramName = $this->nextBindParamName(':' . $columnBase . '_not_in_' . $suffix . '_' . $index);
+            $placeholders[] = $paramName;
+            $this->_binds[$paramName] = $value;
         }
 
         $notInClause = "{$column} NOT IN (" . implode(', ', $placeholders) . ")";
@@ -700,9 +751,9 @@ abstract class Table
             return $this->whereEqual($column, $value);
         }
         
-        $paramName = $column . '_or_' . count($this->_arr_where);
-        $this->_arr_where[] = " OR {$column} = :{$paramName} ";
-        $this->_binds[':' . $paramName] = $value;
+        $param = $this->nextBindParamName(':' . $column . '_or_' . count($this->_arr_where));
+        $this->_arr_where[] = " OR {$column} = {$param} ";
+        $this->_binds[$param] = $value;
         return $this;
     }
 
@@ -720,12 +771,12 @@ abstract class Table
             return $this;
         }
         
-        $paramName = $column . '_gt_' . count($this->_arr_where);
+        $param = $this->nextBindParamName(':' . $column . '_gt_' . count($this->_arr_where));
         $this->_arr_where[] = count($this->_arr_where) 
-            ? " AND {$column} > :{$paramName} " 
-            : " WHERE {$column} > :{$paramName} ";
+            ? " AND {$column} > {$param} " 
+            : " WHERE {$column} > {$param} ";
             
-        $this->_binds[':' . $paramName] = $value;
+        $this->_binds[$param] = $value;
         return $this;
     }
 
@@ -743,12 +794,12 @@ abstract class Table
             return $this;
         }
         
-        $paramName = $column . '_lt_' . count($this->_arr_where);
+        $param = $this->nextBindParamName(':' . $column . '_lt_' . count($this->_arr_where));
         $this->_arr_where[] = count($this->_arr_where) 
-            ? " AND {$column} < :{$paramName} " 
-            : " WHERE {$column} < :{$paramName} ";
+            ? " AND {$column} < {$param} " 
+            : " WHERE {$column} < {$param} ";
             
-        $this->_binds[':' . $paramName] = $value;
+        $this->_binds[$param] = $value;
         return $this;
     }
     
@@ -839,7 +890,7 @@ abstract class Table
         
         $this->validateProperties([]);
 
-        $query = "UPDATE {$this->getTable()} SET {$columnNameSetToNowTomeStamp} = NOW() WHERE {$whereColumn} = :whereValue";
+        $query = "UPDATE {$this->getTable()} SET {$columnNameSetToNowTomeStamp} = CURRENT_TIMESTAMP WHERE {$whereColumn} = :whereValue";
         $result = $this->getPdoQuery()->updateQuery($query, [':whereValue' => $whereValue]);
         
         if ($result === null) {
@@ -905,6 +956,7 @@ abstract class Table
 
         // Don't check for existing errors here - let the query execute and handle its own errors
         $this->buildCompleteSelectQuery();
+        $this->_queryExecuted = true;
         $queryResult = $this->executeSelectQuery();
         
         if ($queryResult === null) {
@@ -1133,7 +1185,7 @@ abstract class Table
     private function whereMaker(): string
     {
         if (!count($this->_arr_where)) {
-            return ' WHERE 1 ';
+            return ' WHERE 1 = 1 ';
         }
         
         $query = ' ';
@@ -1240,10 +1292,11 @@ abstract class Table
                 // Calculate total count with separate query to avoid parameter binding issues
                 $totalCount = count($queryResult);
                 
-                // If we have a limit and got exactly that many results, there might be more
-                if ($limit > 0 && count($queryResult) >= $limit) {
-                    // Run a separate count query
-                    $countQuery = "SELECT COUNT(*) as total FROM {$this->getTable()}" . $this->whereMaker();
+                // If we have a limit and either filled a full page or are past page 1,
+                // run a separate COUNT(*) query (preserving JOINs) to get the accurate total
+                if ($limit > 0 && (count($queryResult) >= $limit || $pagination->getOffset() > 0)) {
+                    $joinClause = implode(' ', $this->_joins);
+                    $countQuery = trim("SELECT COUNT(*) as total FROM {$this->getTable()} {$joinClause} " . $this->whereMaker());
                     $countResult = $this->getPdoQuery()->selectQuery($countQuery, $this->_binds);
                     if ($countResult && isset($countResult[0]['total'])) {
                         $totalCount = is_numeric($countResult[0]['total']) ? (int)$countResult[0]['total'] : 0;
@@ -1439,8 +1492,10 @@ abstract class Table
         if (!property_exists($this, $column)) {
             return null;
         }
-        
-        $value = $this->$column;
+
+        // Safely read typed properties that may not be initialized yet (e.g. public string $uuid; or public int $id;)
+        $reflection = new \ReflectionProperty($this, $column);
+        $value = $reflection->isInitialized($this) ? $this->$column : null;
         
         // Auto-generate UUID if needed
         if ($this->getPrimaryKeyType() === 'uuid' && ($value === null || $value === '')) {
@@ -1448,7 +1503,7 @@ abstract class Table
             $this->setPrimaryKeyValue($value);
         }
         
-        return $value;
+        return is_int($value) || is_string($value) ? $value : null;
     }
 
     /**
@@ -1467,23 +1522,17 @@ abstract class Table
     }
 
     /**
-     * Generate a UUID v4 string
-     * 
-     * Uses ramsey/uuid if available, otherwise native PHP implementation
+     * Generate a cryptographically secure UUID v4 string (RFC 4122)
      * 
      * @return string UUID v4 string
      */
     protected function generateUuid(): string
-    {      
-        // Native PHP UUID v4 generation (RFC 4122 compliant)
-        return sprintf(
-            '%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
-            mt_rand(0, 0xffff), mt_rand(0, 0xffff),
-            mt_rand(0, 0xffff),
-            mt_rand(0, 0x0fff) | 0x4000,
-            mt_rand(0, 0x3fff) | 0x8000,
-            mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff)
-        );
+    {
+        $data = random_bytes(16);
+        $data[6] = chr((ord($data[6]) & 0x0f) | 0x40); // version 4
+        $data[8] = chr((ord($data[8]) & 0x3f) | 0x80); // variant RFC 4122
+
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
     }
 
     /**

@@ -24,6 +24,9 @@ class PdoQuery
     /** @var Request|null Request object for APM trace context propagation */
     private ?Request $_request = null;
 
+    /** @var string|null Stored error message when executer is not yet initialized */
+    private ?string $storedError = null;
+
     /**
      * Clean constructor - no parameters needed!
      * Everything is handled automatically through the universal database interface.
@@ -55,6 +58,10 @@ class PdoQuery
         if ($this->executer === null) {
             $this->executer = new UniversalQueryExecuter($this->_request);
             $this->isConnected = true;
+            if ($this->storedError !== null) {
+                $this->executer->setError($this->storedError);
+                $this->storedError = null;
+            }
         }
         
         // Propagate errors from UniversalQueryExecuter to PdoQuery
@@ -349,16 +356,12 @@ class PdoQuery
                 return false;
             }
             
-            // PERFORMANCE: Bind all parameters in one pass, check errors only at the end
-            // This reduces error checking overhead in the loop
             foreach ($params as $key => $value) {
                 $executer->bind($key, $value);
-            }
-            
-            // Check for binding errors after all binds (more efficient)
-            if ($executer->getError() !== null) {
-                $this->setError($executer->getError());
-                return false;
+                if ($executer->getError() !== null) {
+                    $this->setError($executer->getError());
+                    return false;
+                }
             }
             
             $result = $executer->execute();
@@ -467,7 +470,15 @@ class PdoQuery
     {
         if ($this->executer !== null) {
             $this->executer->setError($error, $context);
+            return;
         }
+        if ($error === null) {
+            $this->storedError = null;
+            return;
+        }
+        $this->storedError = !empty($context)
+            ? $error . ' [Context: ' . json_encode($context) . ']'
+            : $error;
     }
 
     /**
@@ -480,7 +491,7 @@ class PdoQuery
         if ($this->executer !== null) {
             return $this->executer->getError();
         }
-        return null;
+        return $this->storedError;
     }
 
     /**
@@ -564,6 +575,7 @@ class PdoQuery
      */
     public function clearError(): void
     {
+        $this->storedError = null;
         if ($this->executer !== null) {
             $this->executer->setError(null);
         }

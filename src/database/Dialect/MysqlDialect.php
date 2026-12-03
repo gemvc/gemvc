@@ -19,7 +19,7 @@ class MysqlDialect implements SqlDialectInterface
 
     public function quoteIdentifier(string $name): string
     {
-        return "`{$name}`";
+        return '`' . str_replace('`', '``', $name) . '`';
     }
 
     public function toEngineType(string $canonicalType): string
@@ -125,7 +125,9 @@ class MysqlDialect implements SqlDialectInterface
         // intentionally redundant (has no functional purpose) - it mirrors pre-existing
         // TableGenerator behavior byte-for-byte so the pre-existing PHPUnit test suite
         // (which asserts on exact exec()/query() call counts) keeps passing unmodified.
-        $sql = "SHOW COLUMNS FROM `{$table}` LIKE '{$column}'";
+        $qTable = $this->quoteIdentifier($table);
+        $safeCol = str_replace("'", "''", $column);
+        $sql = "SHOW COLUMNS FROM {$qTable} LIKE '{$safeCol}'";
         $pdo->exec($sql);
         $result = $pdo->query($sql);
         if ($result === false) {
@@ -139,7 +141,9 @@ class MysqlDialect implements SqlDialectInterface
     {
         // NOTE: see columnExists() - the redundant exec() is intentional, preserved for
         // historical test/behavior compatibility.
-        $sql = "SHOW INDEXES FROM `{$table}` WHERE Column_name = '{$column}'";
+        $qTable = $this->quoteIdentifier($table);
+        $safeCol = str_replace("'", "''", $column);
+        $sql = "SHOW INDEXES FROM {$qTable} WHERE Column_name = '{$safeCol}'";
         $pdo->exec($sql);
         $result = $pdo->query($sql);
         if ($result === false) {

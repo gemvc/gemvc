@@ -18,6 +18,54 @@ namespace Gemvc\Database\Query;
 trait WhereTrait
 {
     /**
+     * Generate a unique PDO bind parameter name (preserves base name on first use, appends suffix on collisions).
+     */
+    private function nextBindParamName(string $base): string
+    {
+        if (!array_key_exists($base, $this->arrayBindValues)) {
+            return $base;
+        }
+
+        $counter = 1;
+        while (array_key_exists($base . '_' . $counter, $this->arrayBindValues)) {
+            $counter++;
+        }
+
+        return $base . '_' . $counter;
+    }
+
+    /**
+     * Build the SQL WHERE clause from accumulated conditions, properly handling OR conditions.
+     */
+    protected function buildWhereClause(): string
+    {
+        if (empty($this->whereConditions)) {
+            return '';
+        }
+
+        $parts = [];
+        foreach ($this->whereConditions as $index => $condition) {
+            $trimmed = ltrim($condition);
+            if ($index === 0) {
+                // Strip any accidental leading OR/AND on the first condition
+                if (stripos($trimmed, 'OR ') === 0) {
+                    $parts[] = ltrim(substr($trimmed, 3));
+                } elseif (stripos($trimmed, 'AND ') === 0) {
+                    $parts[] = ltrim(substr($trimmed, 4));
+                } else {
+                    $parts[] = $condition;
+                }
+            } elseif (stripos($trimmed, 'OR ') === 0) {
+                $parts[] = ' ' . $trimmed;
+            } else {
+                $parts[] = ' AND ' . $condition;
+            }
+        }
+
+        return ' WHERE ' . implode('', $parts);
+    }
+
+    /**
      * Add WHERE column = value condition
      * 
      * @param string $columnName Column name
@@ -30,7 +78,7 @@ trait WhereTrait
             return $this; // Skip invalid column names silently to maintain chain
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName); // Handle table.column syntax
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName)); // Handle table.column syntax
         $this->whereConditions[] = $columnName . ' = ' . $paramName;
         $this->arrayBindValues[$paramName] = $value;
 
@@ -84,7 +132,7 @@ trait WhereTrait
             return $this;
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName));
         $this->whereConditions[] = $columnName . ' LIKE ' . $paramName;
         $this->arrayBindValues[$paramName] = '%' . $value . '%';
 
@@ -107,7 +155,7 @@ trait WhereTrait
             return $this;
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName));
         $this->whereConditions[] = $columnName . ' LIKE ' . $paramName;
         $this->arrayBindValues[$paramName] = '%' . $value; // Prefix wildcard only
 
@@ -127,7 +175,7 @@ trait WhereTrait
             return $this;
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName));
         $this->whereConditions[] = $columnName . ' < ' . $paramName;
         $this->arrayBindValues[$paramName] = $value;
 
@@ -147,7 +195,7 @@ trait WhereTrait
             return $this;
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName));
         $this->whereConditions[] = $columnName . ' <= ' . $paramName;
         $this->arrayBindValues[$paramName] = $value;
 
@@ -167,7 +215,7 @@ trait WhereTrait
             return $this;
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName));
         $this->whereConditions[] = $columnName . ' > ' . $paramName;
         $this->arrayBindValues[$paramName] = $value;
 
@@ -187,7 +235,7 @@ trait WhereTrait
             return $this;
         }
         
-        $paramName = ':' . str_replace('.', '_', $columnName);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName));
         $this->whereConditions[] = $columnName . ' >= ' . $paramName;
         $this->arrayBindValues[$paramName] = $value;
 
@@ -208,8 +256,8 @@ trait WhereTrait
             return $this;
         }
         
-        $colLower = ':' . str_replace('.', '_', $columnName) . '_lowerBand';
-        $colHigher = ':' . str_replace('.', '_', $columnName) . '_higherBand'; // FIXED: was "higerBand"
+        $colLower = $this->nextBindParamName(':' . str_replace('.', '_', $columnName) . '_lowerBand');
+        $colHigher = $this->nextBindParamName(':' . str_replace('.', '_', $columnName) . '_higherBand');
 
         $this->whereConditions[] = " {$columnName} BETWEEN {$colLower} AND {$colHigher} ";
         $this->arrayBindValues[$colLower] = $lowerBand;
@@ -227,13 +275,19 @@ trait WhereTrait
      */
     public function whereIn(string $columnName, array $values): self
     {
-        if (empty(trim($columnName)) || empty($values)) {
+        if (empty(trim($columnName))) {
+            return $this;
+        }
+
+        if (empty($values)) {
+            // Empty IN list must match zero rows rather than silently dropping the filter
+            $this->whereConditions[] = '1 = 0';
             return $this;
         }
         
         $placeholders = [];
-        foreach ($values as $index => $value) {
-            $paramName = ':' . str_replace('.', '_', $columnName) . '_in_' . $index;
+        foreach (array_values($values) as $index => $value) {
+            $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName) . '_in_' . $index);
             $placeholders[] = $paramName;
             $this->arrayBindValues[$paramName] = $value;
         }
@@ -252,13 +306,17 @@ trait WhereTrait
      */
     public function whereNotIn(string $columnName, array $values): self
     {
-        if (empty(trim($columnName)) || empty($values)) {
+        if (empty(trim($columnName))) {
+            return $this;
+        }
+
+        if (empty($values)) {
             return $this;
         }
         
         $placeholders = [];
-        foreach ($values as $index => $value) {
-            $paramName = ':' . str_replace('.', '_', $columnName) . '_not_in_' . $index;
+        foreach (array_values($values) as $index => $value) {
+            $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName) . '_not_in_' . $index);
             $placeholders[] = $paramName;
             $this->arrayBindValues[$paramName] = $value;
         }
@@ -296,7 +354,7 @@ trait WhereTrait
         }
         
         // Generate unique parameter name to avoid conflicts
-        $paramName = ':' . str_replace('.', '_', $columnName) . '_or_' . count($this->whereConditions);
+        $paramName = $this->nextBindParamName(':' . str_replace('.', '_', $columnName) . '_or_' . count($this->whereConditions));
         $this->whereConditions[] = " OR {$columnName} = {$paramName}";
         $this->arrayBindValues[$paramName] = $value;
         

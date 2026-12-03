@@ -16,7 +16,7 @@ enum SqlEnumCondition: string
 
     case IsNull = ' IS NULL ';
 
-    case NotNull = 'IS NOT NULL';
+    case NotNull = ' IS NOT NULL ';
 
     case Not = ' != ';
 

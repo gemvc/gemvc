@@ -46,20 +46,14 @@ abstract class ViewTable extends Table
      */
     public function replaceViewQuery(?PDO $pdo = null): bool
     {
-        try {
-            $pdo ??= $this->resolvePdo();
-        } catch (\Throwable $e) {
-            $this->setError($e->getMessage());
-            return false;
-        }
-
-        $generator = new ViewGenerator($pdo);
-        if (!$generator->replaceView($this)) {
-            $this->setError($generator->getError());
-            return false;
-        }
-
-        return true;
+        return $this->withPdo($pdo, function (PDO $activePdo): bool {
+            $generator = new ViewGenerator($activePdo);
+            if (!$generator->replaceView($this)) {
+                $this->setError($generator->getError());
+                return false;
+            }
+            return true;
+        });
     }
 
     /**
@@ -67,20 +61,14 @@ abstract class ViewTable extends Table
      */
     public function dropViewQuery(?PDO $pdo = null): bool
     {
-        try {
-            $pdo ??= $this->resolvePdo();
-        } catch (\Throwable $e) {
-            $this->setError($e->getMessage());
-            return false;
-        }
-
-        $generator = new ViewGenerator($pdo);
-        if (!$generator->dropView($this)) {
-            $this->setError($generator->getError());
-            return false;
-        }
-
-        return true;
+        return $this->withPdo($pdo, function (PDO $activePdo): bool {
+            $generator = new ViewGenerator($activePdo);
+            if (!$generator->dropView($this)) {
+                $this->setError($generator->getError());
+                return false;
+            }
+            return true;
+        });
     }
 
     public function insertSingleQuery(): ?static
@@ -131,6 +119,28 @@ abstract class ViewTable extends Table
         return null;
     }
 
+    public function removeConditionalQuery(
+        string $whereColumn,
+        mixed $whereValue,
+        ?string $secondWhereColumn = null,
+        mixed $secondWhereValue = null
+    ): ?int {
+        $this->rejectRowWrite('removeConditionalQuery');
+        return null;
+    }
+
+    public function setNullQuery(string $columnNameSetToNull, string $whereColumn, mixed $whereValue): ?int
+    {
+        $this->rejectRowWrite('setNullQuery');
+        return null;
+    }
+
+    public function setTimeNowQuery(string $columnNameSetToNowTomeStamp, string $whereColumn, mixed $whereValue): ?int
+    {
+        $this->rejectRowWrite('setTimeNowQuery');
+        return null;
+    }
+
     private function rejectRowWrite(string $method): void
     {
         $this->setError(
@@ -138,18 +148,36 @@ abstract class ViewTable extends Table
         );
     }
 
-    private function resolvePdo(): PDO
+    /**
+     * Execute a callback with a PDO instance, releasing any pooled connection acquired internally.
+     *
+     * @param callable(PDO): bool $callback
+     */
+    private function withPdo(?PDO $pdo, callable $callback): bool
     {
+        if ($pdo !== null) {
+            return $callback($pdo);
+        }
+
         $manager = DatabaseManagerFactory::getManager();
         $connection = $manager->getConnection();
         if ($connection === null) {
-            throw new \RuntimeException($manager->getError() ?? 'Database connection failed');
-        }
-        $pdo = $connection->getConnection();
-        if (!($pdo instanceof PDO)) {
-            throw new \RuntimeException('Connection did not return a valid PDO instance');
+            $this->setError($manager->getError() ?? 'Database connection failed');
+            return false;
         }
 
-        return $pdo;
+        try {
+            $activePdo = $connection->getConnection();
+            if (!($activePdo instanceof PDO)) {
+                $this->setError('Connection did not return a valid PDO instance');
+                return false;
+            }
+            return $callback($activePdo);
+        } catch (\Throwable $e) {
+            $this->setError($e->getMessage());
+            return false;
+        } finally {
+            $manager->releaseConnection($connection);
+        }
     }
 }

@@ -100,7 +100,7 @@ class Select implements QueryBuilderInterface
         $this->query = $this->selectMaker() . implode(', ', $this->from)
             . ([] === $this->leftJoin ? '' : ' LEFT JOIN ' . implode(' LEFT JOIN ', $this->leftJoin))
             . ([] === $this->innerJoin ? '' : ' INNER JOIN ' . implode(' INNER JOIN ', $this->innerJoin))
-            . ([] === $this->whereConditions ? '' : ' WHERE ' . implode(' AND ', $this->whereConditions))
+            . $this->buildWhereClause()
             . ([] === $this->order ? '' : ' ORDER BY ' . implode(', ', $this->order))
             . $this->limitMaker()
             . ($this->forUpdate ? ' FOR UPDATE' : '');
@@ -322,6 +322,13 @@ class Select implements QueryBuilderInterface
      */
     public function object(PdoQuery $classTable): array
     {
+        $this->object = [];
+
+        if (empty($this->from)) {
+            $this->_lastError = 'SELECT query must have a FROM clause. Call from() method first.';
+            return [];
+        }
+
         $query = $this->__toString();
         $result = $classTable->selectQuery($query, $this->arrayBindValues);
         if ($result === null) {

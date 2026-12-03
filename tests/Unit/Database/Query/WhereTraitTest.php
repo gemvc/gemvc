@@ -462,8 +462,9 @@ class WhereTraitTest extends TestCase
     {
         $result = $this->testObject->whereIn('id', []);
         
-        // Should skip empty arrays
-        $this->assertCount(0, $this->testObject->whereConditions);
+        // Empty IN list must match zero rows (1 = 0) instead of silently dropping the filter
+        $this->assertCount(1, $this->testObject->whereConditions);
+        $this->assertSame('1 = 0', $this->testObject->whereConditions[0]);
     }
     
     public function testWhereInWithEmptyColumn(): void

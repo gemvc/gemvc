@@ -49,19 +49,16 @@ class PdoQueryTest extends TestCase
     
     public function testSetErrorRequiresExecuter(): void
     {
-        // setError() only works when executer is initialized
-        // Without a database connection, executer is null, so setError() does nothing
+        // setError() stores errors even before executer is lazily initialized
         $this->pdoQuery->setError('Test error message');
-        // Since executer is null, error won't be set
-        $this->assertNull($this->pdoQuery->getError());
+        $this->assertSame('Test error message', $this->pdoQuery->getError());
     }
     
     public function testSetErrorWithContextRequiresExecuter(): void
     {
-        // setError() only works when executer is initialized
+        // setError() with context stores formatted error even before executer is initialized
         $this->pdoQuery->setError('Test error', ['key' => 'value']);
-        // Since executer is null, error won't be set
-        $this->assertNull($this->pdoQuery->getError());
+        $this->assertSame('Test error [Context: {"key":"value"}]', $this->pdoQuery->getError());
     }
     
     public function testSetErrorWithNull(): void

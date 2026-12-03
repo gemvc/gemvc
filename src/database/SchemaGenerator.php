@@ -196,7 +196,13 @@ class SchemaGenerator {
         $onUpdate = str_replace('_', ' ', $onUpdate);
         
         // Parse references (e.g., 'users.id' -> table: users, column: id)
-        [$refTable, $refColumn] = explode('.', $references);
+        if (!str_contains($references, '.')) {
+            throw new Exception("Invalid foreign key reference '{$references}': expected 'table.column' format");
+        }
+        [$refTable, $refColumn] = explode('.', $references, 2);
+        if ($refTable === '' || $refColumn === '') {
+            throw new Exception("Invalid foreign key reference '{$references}': table and column cannot be empty");
+        }
         
         // Check if constraint already exists
         if ($this->constraintExists($constraintName)) {
@@ -353,21 +359,33 @@ class SchemaGenerator {
                 $key = 'unique_' . implode('_', $columns);
                 
                 if (!isset($currentConstraintMap[$key])) {
-                    $this->dropConstraint($existing['name']);
+                    // MySQL requires DROP INDEX for UNIQUE constraints (ALTER TABLE ... DROP CONSTRAINT only supports CHECK)
+                    if ($this->dialect->getName() === 'mysql') {
+                        $this->dropIndex($existing['name']);
+                    } else {
+                        $this->dropConstraint($existing['name']);
+                    }
                 }
             }
         }
         
-        // Remove obsolete indexes (excluding PRIMARY and unique constraints)
+        // Group existing index rows by index name so composite indexes are evaluated as a unit
+        /** @var array<string, array<int, string>> $groupedIndexes */
+        $groupedIndexes = [];
         foreach ($existingIndexes as $existing) {
-            if ($existing['name'] !== 'PRIMARY' && !$this->isUniqueConstraintIndex($existing['name'])) {
-                $columns = [$existing['column']]; // Simplified for single column indexes
-                sort($columns);
-                $key = 'index_' . implode('_', $columns);
-                
-                if (!isset($currentConstraintMap[$key])) {
-                    $this->dropIndex($existing['name']);
-                }
+            if ($existing['name'] === 'PRIMARY' || $this->isUniqueConstraintIndex($existing['name'])) {
+                continue;
+            }
+            $groupedIndexes[$existing['name']][] = $existing['column'];
+        }
+
+        // Remove obsolete indexes (excluding PRIMARY and unique constraints)
+        foreach ($groupedIndexes as $indexName => $columns) {
+            sort($columns);
+            $key = 'index_' . implode('_', $columns);
+            
+            if (!isset($currentConstraintMap[$key])) {
+                $this->dropIndex($indexName);
             }
         }
     }

@@ -100,7 +100,7 @@ class PostgresDialect implements SqlDialectInterface
 
     public function getColumns(PDO $pdo, string $table): array
     {
-        $sql = "SELECT column_name, data_type, is_nullable, column_default
+        $sql = "SELECT column_name, data_type, is_nullable, column_default, numeric_precision, numeric_scale
                 FROM information_schema.columns
                 WHERE table_name = ? AND table_schema = current_schema()";
         $stmt = $pdo->prepare($sql);
@@ -111,8 +111,17 @@ class PostgresDialect implements SqlDialectInterface
             if (!is_array($row) || !isset($row['column_name']) || !is_string($row['column_name'])) {
                 continue;
             }
+            $dataType = isset($row['data_type']) && is_string($row['data_type']) ? $row['data_type'] : '';
+            if (
+                strtolower($dataType) === 'numeric' &&
+                isset($row['numeric_precision'], $row['numeric_scale']) &&
+                is_numeric($row['numeric_precision']) &&
+                is_numeric($row['numeric_scale'])
+            ) {
+                $dataType = 'numeric(' . (int) $row['numeric_precision'] . ',' . (int) $row['numeric_scale'] . ')';
+            }
             $columns[$row['column_name']] = [
-                'type' => isset($row['data_type']) && is_string($row['data_type']) ? $row['data_type'] : '',
+                'type' => $dataType,
                 'nullable' => isset($row['is_nullable']) && is_string($row['is_nullable']) && strtolower($row['is_nullable']) === 'yes',
                 'default' => isset($row['column_default']) && is_scalar($row['column_default']) ? (string) $row['column_default'] : null,
             ];

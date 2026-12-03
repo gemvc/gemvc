@@ -63,7 +63,7 @@ class Delete  implements QueryBuilderInterface
             // Prevent DELETE without WHERE clause for safety
             $this->_query = 'DELETE FROM ' . $this->table . ' WHERE 1=0'; // Safe no-op
         } else {
-            $this->_query = 'DELETE FROM ' . $this->table . ' WHERE ' . implode(' AND ', $this->whereConditions);
+            $this->_query = 'DELETE FROM ' . $this->table . $this->buildWhereClause();
         }
 
         return $this->_query;

@@ -177,20 +177,31 @@ class UniversalQueryExecuter
      */
     private function detectAndSetDuplicateEntryError(\PDOException $e): ?string
     {
-        $sqlState = $e->getCode();
+        $sqlState = (string) $e->getCode();
         $errorInfo = $e->errorInfo ?? [];
+        $driverCode = isset($errorInfo[1]) ? (int) $errorInfo[1] : null;
         $errorMessage = $e->getMessage();
 
         // Check for duplicate key/unique constraint violations
         // MySQL: SQLSTATE 23000, Error code 1062
         // PostgreSQL: SQLSTATE 23505 (unique_violation)
-        // SQLite: SQLSTATE 23000, Error code 19 or 1555
-        $isDuplicate = (
-            $sqlState === '23000' ||
-            $sqlState === '23505' ||
-            (isset($errorInfo[1]) && ($errorInfo[1] === 1062 || $errorInfo[1] === 19 || $errorInfo[1] === 1555)) ||
-            stripos($errorMessage, 'duplicate') !== false ||
+        // SQLite: SQLSTATE 23000, Error code 1555 (PRIMARY KEY), 2067 (UNIQUE),
+        //         or 19 (SQLITE_CONSTRAINT) when message mentions UNIQUE / PRIMARY KEY.
+        // Note: Generic SQLSTATE 23000 also covers FOREIGN KEY, NOT NULL, and CHECK violations,
+        // so we must NOT classify all 23000 errors as duplicate entries.
+        $isSqliteUnique = ($driverCode === 19 && (
             stripos($errorMessage, 'unique') !== false ||
+            stripos($errorMessage, 'primary key') !== false
+        ));
+
+        $isDuplicate = (
+            $sqlState === '23505' ||
+            $driverCode === 1062 ||
+            $driverCode === 1555 ||
+            $driverCode === 2067 ||
+            $isSqliteUnique ||
+            stripos($errorMessage, 'duplicate') !== false ||
+            stripos($errorMessage, 'unique constraint') !== false ||
             stripos($errorMessage, 'already exists') !== false
         );
 
@@ -199,9 +210,9 @@ class UniversalQueryExecuter
         }
 
         // Determine operation type from query
-        $queryUpper = strtoupper(ltrim($this->query));
-        $isInsert = ($queryUpper[0] ?? '') === 'I' && str_starts_with($queryUpper, 'INSERT');
-        $isUpdate = ($queryUpper[0] ?? '') === 'U' && str_starts_with($queryUpper, 'UPDATE');
+        $leadingKeyword = $this->extractQueryLeadingKeyword($this->query);
+        $isInsert = $leadingKeyword === 'INSERT';
+        $isUpdate = $leadingKeyword === 'UPDATE';
 
         // Set appropriate error message based on operation type
         if ($isInsert) {
@@ -218,6 +229,90 @@ class UniversalQueryExecuter
     }
 
     /**
+     * Detect foreign key constraint violations and set a user-friendly error message
+     *
+     * @param \PDOException $e The PDO exception
+     * @return string|null The error message if it's a foreign key error, null otherwise
+     */
+    private function detectAndSetForeignKeyError(\PDOException $e): ?string
+    {
+        $sqlState = (string) $e->getCode();
+        $errorInfo = $e->errorInfo ?? [];
+        $driverCode = isset($errorInfo[1]) ? (int) $errorInfo[1] : null;
+        $errorMessage = $e->getMessage();
+
+        // MySQL: 1451 (cannot delete/update parent), 1452 (cannot add/update child)
+        // PostgreSQL: SQLSTATE 23503 (foreign_key_violation)
+        // SQLite: 787 (SQLITE_CONSTRAINT_FOREIGNKEY) or message 'FOREIGN KEY constraint failed'
+        $isForeignKey = (
+            $sqlState === '23503' ||
+            $driverCode === 1451 ||
+            $driverCode === 1452 ||
+            $driverCode === 787 ||
+            stripos($errorMessage, 'foreign key constraint') !== false
+        );
+
+        if (!$isForeignKey) {
+            return null;
+        }
+
+        $leadingKeyword = $this->extractQueryLeadingKeyword($this->query);
+        if ($leadingKeyword === 'DELETE') {
+            $fkError = 'This record cannot be deleted because it has related data in other tables. Please remove the related records first.';
+        } else {
+            $fkError = 'This operation violates a foreign key constraint. Please ensure referenced records exist.';
+        }
+
+        $this->setError($fkError);
+        return $fkError;
+    }
+
+    /**
+     * Extract the leading SQL keyword after stripping leading whitespace and SQL comments.
+     */
+    private function extractQueryLeadingKeyword(string $query): string
+    {
+        $trimmed = ltrim($query);
+        while ($trimmed !== '') {
+            if (str_starts_with($trimmed, '--')) {
+                $newlinePos = strpos($trimmed, "\n");
+                $trimmed = $newlinePos === false ? '' : ltrim(substr($trimmed, $newlinePos + 1));
+            } elseif (str_starts_with($trimmed, '/*')) {
+                $endPos = strpos($trimmed, '*/');
+                $trimmed = $endPos === false ? '' : ltrim(substr($trimmed, $endPos + 2));
+            } else {
+                break;
+            }
+        }
+
+        if ($trimmed === '') {
+            return '';
+        }
+
+        if (preg_match('/^([A-Za-z]+)/', $trimmed, $matches) === 1) {
+            return strtoupper($matches[1]);
+        }
+
+        return '';
+    }
+
+    /**
+     * Determine whether a SQL statement returns a result set that must remain open for fetching.
+     */
+    private function queryReturnsResultSet(string $query, string $leadingKeyword): bool
+    {
+        if ($leadingKeyword === 'PRAGMA') {
+            return !str_contains($query, '=');
+        }
+
+        if (in_array($leadingKeyword, ['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'VALUES', 'TABLE'], true)) {
+            return true;
+        }
+
+        return preg_match('/\bRETURNING\b/i', $query) === 1;
+    }
+
+    /**
      * Prepares a new SQL query for execution
      *
      * @param string $query The SQL query string
@@ -225,6 +320,8 @@ class UniversalQueryExecuter
     public function query(string $query): void
     {
         $this->setError(null);
+        $this->startExecutionTime = microtime(true);
+        $this->endExecutionTime = null;
 
         if (empty($query)) {
             $this->setError('Query cannot be empty');
@@ -266,12 +363,15 @@ class UniversalQueryExecuter
      */
     public function bind(string $param, mixed $value): void
     {
-        $this->setError(null);
-
-        if (!$this->statement) {
-            $this->setError('Cannot bind parameters: No statement prepared');
+        $statement = $this->statement;
+        if ($statement === null) {
+            if ($this->error === null) {
+                $this->setError('Cannot bind parameters: No statement prepared');
+            }
             return;
         }
+
+        $this->setError(null);
 
         $type = match (true) {
             is_int($value) => PDO::PARAM_INT,
@@ -281,7 +381,7 @@ class UniversalQueryExecuter
         };
 
         try {
-            $this->statement->bindValue($param, $value, $type);
+            $statement->bindValue($param, $value, $type);
             $this->bindings[$param] = $value;
         } catch (\PDOException $e) {
             $this->setError('Error binding parameter: ' . $e->getMessage());
@@ -302,6 +402,8 @@ class UniversalQueryExecuter
         $this->setError(null);
         $this->affectedRows = 0;
         $this->lastInsertedId = false;
+        $this->startExecutionTime = microtime(true);
+        $this->endExecutionTime = null;
 
         if (!$this->statement) {
             $this->setError('No statement prepared to execute');
@@ -313,6 +415,8 @@ class UniversalQueryExecuter
             return false;
         }
 
+        $leadingKeyword = $this->extractQueryLeadingKeyword($this->query);
+
         // APM tracing for database queries
         $dbSpan = [];
         $shouldTrace = false;
@@ -322,17 +426,14 @@ class UniversalQueryExecuter
         if ($apm !== null && $apm->isEnabled() && $apm->shouldTraceDbQuery()) {
             $shouldTrace = true;
 
-            // Optimize query type detection (only check first 10 chars)
-            $queryStart = substr($this->query, 0, 10);
-            $queryUpper = strtoupper(ltrim($queryStart));
-            $queryType = match (true) {
-                str_starts_with($queryUpper, 'SELECT') => 'SELECT',
-                str_starts_with($queryUpper, 'INSERT') => 'INSERT',
-                str_starts_with($queryUpper, 'UPDATE') => 'UPDATE',
-                str_starts_with($queryUpper, 'DELETE') => 'DELETE',
-                str_starts_with($queryUpper, 'CREATE') => 'CREATE',
-                str_starts_with($queryUpper, 'ALTER') => 'ALTER',
-                str_starts_with($queryUpper, 'DROP') => 'DROP',
+            $queryType = match ($leadingKeyword) {
+                'SELECT', 'WITH' => 'SELECT',
+                'INSERT' => 'INSERT',
+                'UPDATE' => 'UPDATE',
+                'DELETE' => 'DELETE',
+                'CREATE' => 'CREATE',
+                'ALTER' => 'ALTER',
+                'DROP' => 'DROP',
                 default => 'UNKNOWN'
             };
 
@@ -362,10 +463,8 @@ class UniversalQueryExecuter
             $this->statement->execute();
             $this->affectedRows = $this->statement->rowCount();
 
-            // PERFORMANCE: Cache trimmed query and check first char instead of stripos
-            $queryUpper = strtoupper(ltrim($this->query));
-            $isInsert = ($queryUpper[0] ?? '') === 'I' && str_starts_with($queryUpper, 'INSERT');
-            $isSelect = ($queryUpper[0] ?? '') === 'S' && str_starts_with($queryUpper, 'SELECT');
+            $isInsert = $leadingKeyword === 'INSERT';
+            $returnsResultSet = $this->queryReturnsResultSet($this->query, $leadingKeyword);
 
             if ($isInsert && $this->db !== null) {
                 $this->lastInsertedId = $this->db->lastInsertId();
@@ -381,21 +480,24 @@ class UniversalQueryExecuter
                     'db.last_insert_id' => $this->lastInsertedId !== false ? (string) $this->lastInsertedId : 'none',
                 ], 'OK');
             }
-            if(!$this->statement) {
+            if (!$this->statement) {
                 $this->setError('No statement prepared to execute');
                 return false;
             }
 
-            // PERFORMANCE: Release connection immediately after INSERT/UPDATE/DELETE
+            // PERFORMANCE: Release connection immediately after write statements
             // Don't wait for destructor - release as soon as we're done
-            // SELECT queries need to keep connection open for fetching
-            if (!$this->inTransaction && !$isSelect) {
+            // Queries that return a result set (SELECT, WITH, SHOW, EXPLAIN, PRAGMA, RETURNING, etc.)
+            // need to keep the connection open for fetching.
+            if (!$this->inTransaction && !$returnsResultSet) {
                 $this->statement->closeCursor();
                 $this->releaseConnection();
             }
 
             return true;
         } catch (\PDOException $e) {
+            $this->endExecutionTime = microtime(true);
+
             // APM: Record exception and end span with error
             if ($shouldTrace) {
                 $this->recordApmException($dbSpan, $e);
@@ -418,16 +520,16 @@ class UniversalQueryExecuter
                 error_log("UniversalQueryExecuter::execute() - PDO Exception: " . $errorDetails);
             }
 
-            // Detect duplicate entry/unique constraint violations at the root level
+            // Detect duplicate entry and foreign key constraint violations at the root level
             // This ensures all classes that use UniversalQueryExecuter get proper error messages
-            $errorMessage = $this->detectAndSetDuplicateEntryError($e);
+            $errorMessage = $this->detectAndSetDuplicateEntryError($e)
+                ?? $this->detectAndSetForeignKeyError($e);
             if ($errorMessage === null) {
-                // Not a duplicate entry error, use the original exception message
+                // Not a duplicate entry or FK error, use the original exception message
                 $this->setError($e->getMessage(), $context);
             }
 
-            $this->endExecutionTime = microtime(true);
-            // Release potentially broken connection
+            // Release potentially broken connection (rolling back any open transaction first)
             $this->releaseConnection(true);
             return false;
         }
@@ -653,6 +755,17 @@ class UniversalQueryExecuter
         if ($this->statement) {
             $this->statement->closeCursor();
             $this->statement = null;
+        }
+        if ($this->inTransaction && $this->db !== null) {
+            try {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                    $this->debug("Rolled back active transaction before releasing connection.");
+                }
+            } catch (Throwable $e) {
+                error_log('Error rolling back transaction during connection release: ' . $e->getMessage());
+            }
+            $this->inTransaction = false;
         }
         if ($this->activeConnection !== null) {
             try {

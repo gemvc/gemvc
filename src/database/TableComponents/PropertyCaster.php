@@ -54,7 +54,7 @@ class PropertyCaster
                 'float' => 0.0,
                 'bool' => false,
                 'string' => '',
-                'array' => [],
+                'array', 'json', 'jsonb' => [],
                 'datetime', 'date' => date('Y-m-d H:i:s'),
                 default => null,
             };
@@ -97,7 +97,7 @@ class PropertyCaster
                 return (float)$value;
                 
             case 'bool':
-                // Handle various boolean representations
+                // Handle various boolean representations (including PostgreSQL 't'/'f')
                 if (is_bool($value)) {
                     return $value;
                 }
@@ -107,10 +107,10 @@ class PropertyCaster
                 if (is_string($value)) {
                     $lower = strtolower(trim($value));
                     // Handle common boolean string representations
-                    if (in_array($lower, ['1', 'true', 'yes', 'on', 'y'], true)) {
+                    if (in_array($lower, ['1', 'true', 't', 'yes', 'on', 'y'], true)) {
                         return true;
                     }
-                    if (in_array($lower, ['0', 'false', 'no', 'off', 'n', ''], true)) {
+                    if (in_array($lower, ['0', 'false', 'f', 'no', 'off', 'n', ''], true)) {
                         return false;
                     }
                 }

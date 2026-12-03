@@ -95,9 +95,11 @@ class Insert implements QueryBuilderInterface
     public function columns(string ...$columns): self
     {
         $this->columns = $columns;
+        $this->binds = [];
         foreach ($columns as $column) {
             $this->binds[] = ":{$column}";
         }
+        $this->syncKeyValue();
 
         return $this;
     }
@@ -107,13 +109,22 @@ class Insert implements QueryBuilderInterface
         foreach ($values as $arg) {
             $this->values[] = $arg;
         }
-        if (\count($this->binds) === \count($this->values)) {
+        $this->syncKeyValue();
+
+        return $this;
+    }
+
+    /**
+     * Synchronize bind placeholders with values whenever counts match.
+     */
+    private function syncKeyValue(): void
+    {
+        $this->keyValue = [];
+        if (\count($this->binds) > 0 && \count($this->binds) === \count($this->values)) {
             foreach ($this->binds as $key => $item) {
                 $this->keyValue[$item] = $this->values[$key];
             }
         }
-
-        return $this;
     }
 
     /**
@@ -131,8 +142,14 @@ class Insert implements QueryBuilderInterface
             return null;
         }
         
-        if (empty($this->keyValue)) {
+        if (empty($this->values)) {
             $this->_lastError = "No values specified for INSERT query";
+            $this->registerWithBuilder();
+            return null;
+        }
+
+        if (\count($this->columns) !== \count($this->values)) {
+            $this->_lastError = "Column count does not match value count for INSERT query";
             $this->registerWithBuilder();
             return null;
         }

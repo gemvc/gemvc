@@ -36,13 +36,17 @@ trait SoftDeleteOperationsTrait
             return null;
         }
         
-        $query = "UPDATE {$this->getTable()} SET deleted_at = NOW() WHERE {$pkColumn} = :{$pkColumn}";
+        $binds = [":{$pkColumn}" => $pkValue];
+        $query = "UPDATE {$this->getTable()} SET deleted_at = CURRENT_TIMESTAMP WHERE {$pkColumn} = :{$pkColumn}";
         
-        if (property_exists($this, 'is_active')) {
-            $query = "UPDATE {$this->getTable()} SET deleted_at = NOW(), is_active = 0 WHERE {$pkColumn} = :{$pkColumn}";
+        $hasIsActive = property_exists($this, 'is_active');
+        $isActiveBool = $hasIsActive && $this->isBooleanProperty('is_active');
+        if ($hasIsActive) {
+            $query = "UPDATE {$this->getTable()} SET deleted_at = CURRENT_TIMESTAMP, is_active = :is_active WHERE {$pkColumn} = :{$pkColumn}";
+            $binds[':is_active'] = $isActiveBool ? false : 0;
         }
         
-        $result = $this->getPdoQuery()->updateQuery($query, [":{$pkColumn}" => $pkValue]);
+        $result = $this->getPdoQuery()->updateQuery($query, $binds);
         
         if ($result === null) {
             $currentError = $this->getError();
@@ -55,8 +59,8 @@ trait SoftDeleteOperationsTrait
         }
         
         // Only set is_active if the property exists
-        if (property_exists($this, 'is_active')) {
-            $this->is_active = 0;
+        if ($hasIsActive) {
+            $this->is_active = $isActiveBool ? false : 0;
         }
         
         return $this;
@@ -103,7 +107,7 @@ trait SoftDeleteOperationsTrait
     }
 
     /**
-     * Sets is_active to 1 (activate record)
+     * Sets is_active to 1/true (activate record)
      * 
      * @param int|string $id Record ID to activate
      * @return int|null Number of affected rows on success, null on error
@@ -120,10 +124,11 @@ trait SoftDeleteOperationsTrait
         if (!$this->validatePrimaryKey($id, 'activate')) {
             return null;
         }
-        
+
+        $activeVal = $this->isBooleanProperty('is_active') ? true : 1;
         $result = $this->getPdoQuery()->updateQuery(
-            "UPDATE {$this->getTable()} SET is_active = 1 WHERE {$pkColumn} = :{$pkColumn}", 
-            [":{$pkColumn}" => $id]
+            "UPDATE {$this->getTable()} SET is_active = :is_active WHERE {$pkColumn} = :{$pkColumn}", 
+            [':is_active' => $activeVal, ":{$pkColumn}" => $id]
         );
         
         if ($result === null) {
@@ -136,7 +141,7 @@ trait SoftDeleteOperationsTrait
     }
 
     /**
-     * Sets is_active to 0 (deactivate record)
+     * Sets is_active to 0/false (deactivate record)
      * 
      * @param int|string $id Record ID to deactivate
      * @return int|null Number of affected rows on success, null on error
@@ -153,10 +158,11 @@ trait SoftDeleteOperationsTrait
         if (!$this->validatePrimaryKey($id, 'deactivate')) {
             return null;
         }
-        
+
+        $inactiveVal = $this->isBooleanProperty('is_active') ? false : 0;
         $result = $this->getPdoQuery()->updateQuery(
-            "UPDATE {$this->getTable()} SET is_active = 0 WHERE {$pkColumn} = :{$pkColumn}", 
-            [":{$pkColumn}" => $id]
+            "UPDATE {$this->getTable()} SET is_active = :is_active WHERE {$pkColumn} = :{$pkColumn}", 
+            [':is_active' => $inactiveVal, ":{$pkColumn}" => $id]
         );
         
         if ($result === null) {
@@ -166,6 +172,19 @@ trait SoftDeleteOperationsTrait
         }
         
         return $result;
+    }
+
+    /**
+     * Check whether a declared property on this table is typed as bool.
+     */
+    private function isBooleanProperty(string $propertyName): bool
+    {
+        if (!property_exists($this, $propertyName)) {
+            return false;
+        }
+        $ref = new \ReflectionProperty($this, $propertyName);
+        $type = $ref->getType();
+        return $type instanceof \ReflectionNamedType && $type->getName() === 'bool';
     }
 }
 

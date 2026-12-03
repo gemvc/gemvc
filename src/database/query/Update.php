@@ -69,7 +69,7 @@ class Update  implements QueryBuilderInterface
         }
         
         $this->_query = 'UPDATE ' . $this->_table . ' SET ' . implode(', ', $this->columns)
-            . ([] === $this->whereConditions ? '' : ' WHERE ' . implode(' AND ', $this->whereConditions));
+            . $this->buildWhereClause();
 
         return $this->_query;
     }
@@ -88,7 +88,10 @@ class Update  implements QueryBuilderInterface
         }
         
         $colToUpdate = ':' . str_replace('.', '_', $column) . '_ToUpdate';
-        $this->columns[] = "{$column} = {$colToUpdate}";
+        $assignment = "{$column} = {$colToUpdate}";
+        if (!in_array($assignment, $this->columns, true)) {
+            $this->columns[] = $assignment;
+        }
         $this->arrayBindValues[$colToUpdate] = $value;
 
         return $this;
