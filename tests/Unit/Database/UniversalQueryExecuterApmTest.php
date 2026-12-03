@@ -351,5 +351,36 @@ class UniversalQueryExecuterApmTest extends TestCase
         
         $this->assertTrue($result);
     }
+
+    public function testExecuteTruncatesLongSqlStatementInApmSpan(): void
+    {
+        $capturedAttributes = [];
+        $mockApm = $this->createMock(ApmInterface::class);
+        $mockApm->method('isEnabled')->willReturn(true);
+        $mockApm->method('shouldTraceDbQuery')->willReturn(true);
+        $mockApm->expects($this->once())
+            ->method('startSpan')
+            ->willReturnCallback(function (string $op, array $attrs) use (&$capturedAttributes): array {
+                $capturedAttributes = $attrs;
+                return ['span_id' => 'span-1', 'trace_id' => 'trace-1', 'start_time' => 1];
+            });
+
+        $this->request->apm = $mockApm;
+        $executer = $this->createExecuterWithRequest($this->request);
+
+        $longSql = 'SELECT * FROM users WHERE note = \'' . str_repeat('x', 3000) . '\'';
+        $mockStatement = $this->createMock(PDOStatement::class);
+        $mockStatement->method('execute')->willReturn(true);
+        $mockStatement->method('rowCount')->willReturn(1);
+        $this->mockPdo->method('prepare')->with($longSql)->willReturn($mockStatement);
+
+        $executer->query($longSql);
+        $this->assertTrue($executer->execute());
+
+        $this->assertArrayHasKey('db.statement', $capturedAttributes);
+        $this->assertIsString($capturedAttributes['db.statement']);
+        $this->assertLessThanOrEqual(2000, strlen($capturedAttributes['db.statement']));
+        $this->assertStringEndsWith('...', $capturedAttributes['db.statement']);
+    }
 }
 

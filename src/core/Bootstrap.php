@@ -76,6 +76,7 @@ class Bootstrap
         try {
             $response = $this->kernel->dispatch($this->request);
             if ($response === null) {
+                ApiRequestDispatcher::flushApm($this->request, 200);
                 return;
             }
 
@@ -100,6 +101,7 @@ class Bootstrap
     private function handleWebRequest(): void
     {
         header('Content-Type: text/html; charset=UTF-8');
+        $statusCode = 200;
         try {
             $serviceName = $this->request->getServiceName();
             // Load the appropriate web service class
@@ -111,12 +113,13 @@ class Bootstrap
                 $staticPath = './app/web/pages/' . strtolower($serviceName) . '.php';
                 if (file_exists($staticPath)) {
                     include $staticPath;
-                    die;
+                    return;
                 }
                 
                 // If no static page, show 404
+                $statusCode = 404;
                 $this->showWebNotFound();
-                die;
+                return;
             }
             
             // Create controller instance
@@ -131,8 +134,9 @@ class Bootstrap
                     $this->request->params['action'] = $method;
                     $method = 'index';
                 } else {
+                    $statusCode = 404;
                     $this->showWebNotFound();
-                    die;
+                    return;
                 }
             }
 
@@ -140,7 +144,16 @@ class Bootstrap
             
         } catch (\Throwable $e) {
             // Handle errors
+            $statusCode = 500;
             http_response_code(500);
+            $this->recordExceptionInApm($e);
+        } finally {
+            $codeRaw = http_response_code();
+            $finalCode = is_int($codeRaw) ? $codeRaw : $statusCode;
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            ApiRequestDispatcher::flushApm($this->request, $finalCode);
         }
         
         die;

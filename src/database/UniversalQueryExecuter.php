@@ -8,6 +8,7 @@ use Throwable;
 use Gemvc\Database\Connection\Contracts\ConnectionManagerInterface;
 use Gemvc\Database\Connection\Contracts\ConnectionInterface;
 use Gemvc\Http\Request;
+use Gemvc\Core\Apm\AbstractApm;
 use Gemvc\Core\Apm\ApmFactory;
 use Gemvc\Core\Apm\ApmInterface;
 use Gemvc\Helper\ProjectHelper;
@@ -343,7 +344,7 @@ class UniversalQueryExecuter
                 $dbSpan = $apm->startSpan('database-query', [
                     'db.system' => $dbSystem,
                     'db.operation' => $queryType,
-                    'db.statement' => $this->query,
+                    'db.statement' => AbstractApm::limitStringForTracing($this->query),
                     'db.parameter_count' => (string) count($this->bindings),  // Performance: count only, not json_encode
                     'db.in_transaction' => $this->inTransaction ? 'true' : 'false',
                 ], ApmInterface::SPAN_KIND_CLIENT);

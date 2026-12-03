@@ -98,4 +98,57 @@ final class FrankenPhpWorkerTest extends TestCase
         $out = (string) ob_get_clean();
         $this->assertStringContainsString('ok', $out);
     }
+
+    public function testHandleOnceFlushesApmOnUnhandledPath(): void
+    {
+        $flushed = false;
+        $mockApm = $this->createMock(\Gemvc\Core\Apm\ApmInterface::class);
+        $mockApm->method('isEnabled')->willReturn(true);
+        $mockApm->expects($this->once())
+            ->method('flush')
+            ->willReturnCallback(function () use (&$flushed): void {
+                $flushed = true;
+            });
+
+        \Gemvc\Core\Apm\ApmFactory::resetCache();
+        $prevApmName = $_ENV['APM_NAME'] ?? null;
+        $prevApmEnabled = $_ENV['APM_ENABLED'] ?? null;
+        $_ENV['APM_NAME'] = 'TraceKit';
+        $_ENV['APM_ENABLED'] = 'true';
+        \Gemvc\Core\Apm\ApmFactory::setCustomFactory(static fn() => $mockApm);
+
+        $prevUri = $_SERVER['REQUEST_URI'] ?? null;
+        $prevMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+        $_SERVER['REQUEST_URI'] = '/non-api-path';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+
+        try {
+            ob_start();
+            (new FrankenPhpWorker())->handleOnce();
+            ob_end_clean();
+            $this->assertTrue($flushed);
+        } finally {
+            \Gemvc\Core\Apm\ApmFactory::resetCache();
+            if ($prevApmName === null) {
+                unset($_ENV['APM_NAME']);
+            } else {
+                $_ENV['APM_NAME'] = $prevApmName;
+            }
+            if ($prevApmEnabled === null) {
+                unset($_ENV['APM_ENABLED']);
+            } else {
+                $_ENV['APM_ENABLED'] = $prevApmEnabled;
+            }
+            if ($prevUri === null) {
+                unset($_SERVER['REQUEST_URI']);
+            } else {
+                $_SERVER['REQUEST_URI'] = $prevUri;
+            }
+            if ($prevMethod === null) {
+                unset($_SERVER['REQUEST_METHOD']);
+            } else {
+                $_SERVER['REQUEST_METHOD'] = $prevMethod;
+            }
+        }
+    }
 }

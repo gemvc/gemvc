@@ -160,6 +160,7 @@ class OpenSwooleServer
         $kernel = new HttpKernel();
 
         $this->server->on("request", function ($request, $response) use ($emitter, $kernel) {
+            $sr = null;
             try {
                 // Security check
                 if (!$this->security->isRequestAllowed($request->server['request_uri'] ?? '')) {
@@ -179,6 +180,9 @@ class OpenSwooleServer
                 }
             } catch (\Throwable $e) {
                 $this->handleRequestError($e, $response);
+                if ($sr !== null) {
+                    ApiRequestDispatcher::flushApm($sr->request, 500);
+                }
             }
         });
     }

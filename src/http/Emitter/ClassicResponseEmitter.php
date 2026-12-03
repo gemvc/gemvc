@@ -11,7 +11,8 @@ use Gemvc\Http\ResponseInterface;
 /**
  * Emits responses for classic PHP SAPIs (Apache, Nginx PHP-FPM) and FrankenPHP (classic & worker).
  *
- * Flushes APM traces before writing headers/body and never calls `die()`/`exit()`.
+ * Flushes APM traces after writing headers/body (and after fastcgi_finish_request() under PHP-FPM)
+ * and never calls `die()`/`exit()`.
  */
 final class ClassicResponseEmitter implements ResponseEmitterInterface
 {

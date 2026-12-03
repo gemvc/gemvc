@@ -5,6 +5,7 @@ declare(strict_types=1);
 // Worker mode: never die()/exit() inside the request handler or after response emit
 namespace Gemvc\Core;
 
+use Gemvc\Core\Apm\AbstractApm;
 use Gemvc\Http\Emitter\ClassicResponseEmitter;
 use Gemvc\Http\Emitter\ResponseEmitterInterface;
 use Gemvc\Http\NoCors;
@@ -61,14 +62,19 @@ class FrankenPhpWorker
         };
 
         $maxRequests = self::resolveMaxRequests();
-        for ($nbRequests = 0; !$maxRequests || $nbRequests < $maxRequests; ++$nbRequests) {
-            $keepRunning = self::handleFrankenPhpRequest($handler);
+        try {
+            for ($nbRequests = 0; !$maxRequests || $nbRequests < $maxRequests; ++$nbRequests) {
+                $keepRunning = self::handleFrankenPhpRequest($handler);
 
-            gc_collect_cycles();
+                gc_collect_cycles();
 
-            if (!$keepRunning) {
-                break;
+                if (!$keepRunning) {
+                    break;
+                }
             }
+        } finally {
+            // Flush any remaining batched traces before the worker process exits/restarts
+            AbstractApm::forceSendAllBatches();
         }
     }
 
@@ -106,9 +112,16 @@ class FrankenPhpWorker
         NoCors::apache();
         $adapter = new StandardHttpRequest();
         $bootstrap = new FrankenPhpBootstrap($adapter->request, $this->kernel);
-        $result = $bootstrap->processRequest();
-        if ($result instanceof ResponseInterface) {
-            $this->emitter->emit($result, $adapter->request);
+        try {
+            $result = $bootstrap->processRequest();
+            if ($result instanceof ResponseInterface) {
+                $this->emitter->emit($result, $adapter->request);
+            } else {
+                ApiRequestDispatcher::flushApm($adapter->request, 200);
+            }
+        } catch (\Throwable $e) {
+            self::emitInternalError($e);
+            ApiRequestDispatcher::flushApm($adapter->request, 500);
         }
     }
 
