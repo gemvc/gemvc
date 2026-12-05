@@ -11,6 +11,7 @@ class ParameterValidator
     /**
      * Validate that a parameter array has the required structure
      * 
+     * @phpstan-assert-if-true array{type: string, required: bool} $param
      * @param mixed $param
      * @return bool
      */
@@ -124,7 +125,7 @@ class ParameterValidator
 
         $validParams = [];
         foreach ($params as $name => $param) {
-            if ($this->isValidParameter($param)) {
+            if (is_string($name) && $this->isValidParameter($param)) {
                 $validParams[$name] = $param;
             }
         }

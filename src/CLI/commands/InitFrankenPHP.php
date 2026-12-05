@@ -27,7 +27,7 @@ class InitFrankenPHP extends AbstractInit
     private const FRANKENPHP_FILE_MAPPINGS = [];
 
     /**
-     * @param array<int|string, mixed> $args
+     * @param array<int, mixed> $args
      * @param array<string, mixed> $options
      */
     public function __construct(array $args = [], array $options = [])

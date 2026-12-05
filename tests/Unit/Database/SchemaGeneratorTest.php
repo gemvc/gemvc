@@ -53,6 +53,14 @@ class SchemaGeneratorTest extends TestCase
         return new SchemaGenerator($pdo, $this->tableName, $schema);
     }
 
+    public function testInvalidConstraintColumnsFailBeforeExecutingDdl(): void
+    {
+        $this->mockPdo->expects($this->never())->method('exec');
+        $generator = $this->createGenerator([Schema::unique(['email', ['invalid']])]);
+        $this->assertFalse($generator->applyConstraints());
+        $this->assertStringContainsString('Constraint column names must be strings', $generator->getError());
+    }
+
     // ============================================
     // Constructor Tests
     // ============================================

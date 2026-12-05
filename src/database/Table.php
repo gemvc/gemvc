@@ -1307,7 +1307,7 @@ abstract class Table
         }
         
         foreach ($queryResult as $item) {
-            if (!$this->_skip_count && isset($item['_total_count'])) {
+            if (!$this->_skip_count && is_array($item) && isset($item['_total_count'])) {
                 unset($item['_total_count']);
             }
             /** @var static $instance */

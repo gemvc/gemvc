@@ -146,7 +146,9 @@ final class ApcuRateLimitStore implements RateLimitStoreInterface
                     return;
                 }
             }
-            $this->memoryStore['blocks'][$bucketKey] = time() + $seconds;
+            if ($this->memoryStore !== null) {
+                $this->memoryStore['blocks'][$bucketKey] = time() + $seconds;
+            }
             return;
         }
 

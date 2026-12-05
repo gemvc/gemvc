@@ -44,7 +44,7 @@ class Select implements QueryBuilderInterface
     private ?QueryBuilder $queryBuilder = null;
 
     /**
-     * @var array<mixed>
+     * @var array<string>
      */
     private array $fields = [];
 
@@ -74,7 +74,7 @@ class Select implements QueryBuilderInterface
     private array $leftJoin = [];
 
     /**
-     * @param array<mixed> $select
+     * @param array<string> $select
      */
     public function __construct(array $select)
     {

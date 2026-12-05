@@ -90,9 +90,7 @@ class DatabaseManagerFactory
             } elseif (class_exists('Gemvc\Database\Connection\OpenSwoole\SwooleConnection')) {
                 /** @var class-string<\Gemvc\Database\Connection\OpenSwoole\SwooleConnection> $swooleClass */
                 $swooleClass = 'Gemvc\Database\Connection\OpenSwoole\SwooleConnection';
-                if (method_exists($swooleClass, 'resetInstance')) {
-                    $swooleClass::resetInstance();
-                }
+                $swooleClass::resetInstance();
             }
             self::$instance = null;
         }

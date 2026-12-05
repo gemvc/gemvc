@@ -6,13 +6,11 @@ parameters:
         - src/http/SwooleWebSocketHandler.php
         - vendor/*
         - src/startup/*
+        - src/stubs/Redis.php
         - tests
         - tests/*
     stubFiles:
         - src/stubs/OpenSwoole.php
-        - src/stubs/Redis.php
         - src/stubs/Hyperf.php
         - src/stubs/Psr.php
         - src/stubs/Apcu.php
-    ignoreErrors:
-        - '#Possibly invalid array key type float\|int\.#'
