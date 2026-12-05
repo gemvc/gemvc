@@ -1,16 +1,26 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.18.2...5.18.3
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.18.3...5.19.0
 # GEMVC Framework - Release Notes
 
-## Unreleased (`main` / `5.19.x-dev`) - `connection-contracts` v2.0 Migration
+## Version 5.19.0 - `connection-contracts` v2.0 Migration
 
-**Type**: Breaking Dependency Upgrade (next minor/major release)
+**Release Date**: 5 December 2026
+
+**Type**: Minor release with breaking dependency upgrade
+
+**Tag**: `5.19.0`
 
 ### Overview
 
 - **Contract-Based Transactions & Broken-Connection Discard:** Migrated `UniversalQueryExecuter` and `composer.json` to `gemvc/connection-contracts ^2.0`, `gemvc/connection-pdo ^2.0`, and `gemvc/connection-openswoole ^2.0` (with `2.0.1` pooling fixes: `O(1)` tracking via `spl_object_id`, coroutine-isolated errors, `getActiveConnection()` reconnect check, pool slot leak prevention, and idle pool flush).
 - **Safe Connection Eviction:** Failed transaction starts and broken connections now call `releaseConnection($connection, true)` (`$discard = true`), closing/evicting broken sockets instead of returning them to the pool or request cache.
 - **Strict Typing Hygiene:** Enabled `declare(strict_types=1);` in `UniversalQueryExecuter` and `JsonResponse`.
+
+### Release validation fixes
+
+- Validate malformed Composer autoload structures, documentation parameter entries, schema column names, and pagination row types.
+- Correct CLI/SELECT type metadata, remove redundant manager detection, and resolve PHPStan Redis stub duplication with explicit Redis response handling.
+- Assert normal CLI output in startup-path tests; add regression coverage for malformed inputs.
 
 ### Migration
 

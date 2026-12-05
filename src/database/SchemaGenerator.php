@@ -138,12 +138,26 @@ class SchemaGenerator {
         return true;
     }
 
+    /** @return list<string> */
+    private function getColumnNames(mixed $columns): array
+    {
+        $columns = is_array($columns) ? $columns : [$columns];
+        $names = [];
+        foreach ($columns as $column) {
+            if (!is_string($column)) {
+                throw new \InvalidArgumentException('Constraint column names must be strings');
+            }
+            $names[] = $column;
+        }
+        return $names;
+    }
+
     /**
      * Apply unique constraint
      * @param array<string, mixed> $constraint
      */
     private function applyUniqueConstraint(array $constraint): void {
-        $columns = is_array($constraint['columns']) ? $constraint['columns'] : [$constraint['columns']];
+        $columns = $this->getColumnNames($constraint['columns']);
         $constraintName = isset($constraint['name']) && is_string($constraint['name']) ? $constraint['name'] : 'unique_' . implode('_', $columns);
         
         // Check if constraint already exists
@@ -160,7 +174,7 @@ class SchemaGenerator {
      * @param array<string, mixed> $constraint
      */
     private function applyIndexConstraint(array $constraint): void {
-        $columns = is_array($constraint['columns']) ? $constraint['columns'] : [$constraint['columns']];
+        $columns = $this->getColumnNames($constraint['columns']);
         $indexName = isset($constraint['name']) && is_string($constraint['name']) ? $constraint['name'] : 'idx_' . implode('_', $columns);
         $unique = !empty($constraint['unique']);
         
@@ -253,7 +267,7 @@ class SchemaGenerator {
             return;
         }
         
-        $columns = is_array($constraint['columns']) ? $constraint['columns'] : [$constraint['columns']];
+        $columns = $this->getColumnNames($constraint['columns']);
         $indexName = isset($constraint['name']) && is_string($constraint['name']) ? $constraint['name'] : 'ft_' . implode('_', $columns);
         
         // Check if index already exists
@@ -321,7 +335,7 @@ class SchemaGenerator {
         return [
             'table_name' => $this->tableName,
             'total_constraints' => count($processedConstraints),
-            'constraint_types' => array_count_values(array_column($processedConstraints, 'type')),
+            'constraint_types' => array_count_values(array_filter(array_column($processedConstraints, 'type'), 'is_string')),
             'has_errors' => !empty($this->error),
             'error' => $this->error
         ];
@@ -345,7 +359,7 @@ class SchemaGenerator {
             }
             
             $type = $constraint['type'];
-            $columns = is_array($constraint['columns']) ? $constraint['columns'] : [$constraint['columns']];
+            $columns = $this->getColumnNames($constraint['columns']);
             sort($columns); // Normalize column order
             $key = $type . '_' . implode('_', $columns);
             $currentConstraintMap[$key] = $constraint;

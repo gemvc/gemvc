@@ -9,10 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.19.0] - 2026-12-05
+
 ### Changed (Breaking — `connection-contracts ^2.0`)
 
 - **Migrated to `gemvc/connection-contracts` `^2.0`, `gemvc/connection-pdo` `^2.0`, and `gemvc/connection-openswoole` `^2.0`** — `UniversalQueryExecuter` now runs transactions directly through `ConnectionInterface` (`beginTransaction()`, `commit()`, `rollback()`, `inTransaction()`) and passes `$isBroken` (`$discard`) to `ConnectionManagerInterface::releaseConnection()` so broken connections are evicted instead of recycled into pools/caches
-- **Strict typing & Composer metadata** — enabled `declare(strict_types=1);` in `UniversalQueryExecuter` and `JsonResponse`, bumped `branch-alias` to `5.19.x-dev`, and updated `ApmModel` fallback version to `5.18.3`
+- **Strict typing & Composer metadata** — enabled `declare(strict_types=1);` in `UniversalQueryExecuter` and `JsonResponse`, bumped `branch-alias` to `5.19.x-dev`, and updated `ApmModel` fallback version to `5.19.0`
+
+### Fixed
+
+- Validate nested Composer autoload sections, documentation parameter names/shapes, schema column names, and pagination row types before use.
+- Align CLI and SELECT type declarations with their existing contracts; remove redundant connection-manager method detection.
+- Use PHPStan's Redis definitions without duplicate class analysis and normalize RedisManager boolean, integer, and array responses to its declared return types.
+- Remove an obsolete PHPStan ignore pattern and assert expected CLI output in startup-path tests.
 
 ## [5.18.3] - 2026-12-03
 

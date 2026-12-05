@@ -554,22 +554,14 @@ abstract class AbstractInit extends Command
             }
         }
         
-        // Ensure autoload section exists
-        if (!isset($composerJson['autoload'])) {
+        // Validate nested sections before accessing their offsets.
+        if (!isset($composerJson['autoload']) || !is_array($composerJson['autoload'])) {
             $composerJson['autoload'] = [];
         }
-        
-        // Ensure PSR-4 section exists
-        // @phpstan-ignore-next-line
-        if (!isset($composerJson['autoload']['psr-4'])) {
-            // @phpstan-ignore-next-line
+        if (!isset($composerJson['autoload']['psr-4']) || !is_array($composerJson['autoload']['psr-4'])) {
             $composerJson['autoload']['psr-4'] = [];
         }
-        
-        if (!is_array($composerJson['autoload'])) {
-            $composerJson['autoload'] = [];
-        }
-        
+
         // Add PSR-4 mappings if they don't exist
         foreach (self::BASE_PSR4_AUTOLOAD as $namespace => $path) {
             if (!isset($composerJson['autoload']['psr-4'][$namespace])) {

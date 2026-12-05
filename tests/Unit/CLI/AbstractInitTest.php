@@ -22,6 +22,31 @@ use ReflectionMethod;
  */
 class AbstractInitTest extends TestCase
 {
+    public function testPsr4SetupRepairsMalformedNestedSections(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $this->expectOutputRegex('/PSR-4 autoload configured/s');
+        try {
+            $init = new InitFrankenPHP(['--non-interactive']);
+            $reflection = new ReflectionClass($init);
+            $reflection->getProperty('basePath')->setValue($init, $directory);
+            foreach (['invalid', ['psr-4' => 'invalid'], ['psr-4' => ['Existing\\' => 'existing/']]] as $autoload) {
+                file_put_contents($directory . '/composer.json', json_encode(['name' => 'test/app', 'autoload' => $autoload]));
+                $reflection->getMethod('setupPsr4Autoload')->invoke($init);
+                $composer = json_decode(file_get_contents($directory . '/composer.json'), true);
+                $this->assertSame('test/app', $composer['name']);
+                $this->assertSame('app/api/', $composer['autoload']['psr-4']['App\\Api\\']);
+                if (is_array($autoload) && is_array($autoload['psr-4'])) {
+                    $this->assertSame('existing/', $composer['autoload']['psr-4']['Existing\\']);
+                }
+            }
+        } finally {
+            unlink($directory . '/composer.json');
+            rmdir($directory);
+        }
+    }
+
     /**
      * Test that getStartupTemplatePath() is no longer abstract
      */
@@ -58,6 +83,8 @@ class AbstractInitTest extends TestCase
         // Get the findStartupPath method
         $findStartupPathMethod = $reflection->getMethod('findStartupPath');
         
+        $this->expectOutputRegex('/Found swoole startup directory: .+\R.*Found swoole startup directory: /s');
+
         // Call both methods
         $templatePath = $getStartupTemplatePathMethod->invoke($initSwoole);
         $startupPath = $findStartupPathMethod->invoke($initSwoole);
@@ -140,6 +167,7 @@ class AbstractInitTest extends TestCase
             $packagePathProperty->setValue($init, dirname(__DIR__, 3));
         }
         $findStartupPathMethod = $reflection->getMethod('findStartupPath');
+        $this->expectOutputRegex('/Found frankenphp startup directory: /');
         $path = $findStartupPathMethod->invoke($init);
         $this->assertStringEndsWith('startup' . DIRECTORY_SEPARATOR . 'frankenphp', $path);
         $this->assertDirectoryExists($path);

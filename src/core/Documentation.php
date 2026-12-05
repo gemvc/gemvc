@@ -107,7 +107,7 @@ class Documentation
                     continue;
                 }
 
-                $methodType = $this->parameterValidator->getMethodName($method);
+                $methodType = $this->parameterValidator->getMethodName($this->parameterValidator->getSafeArray($method));
                 $methodsHtml .= $this->htmlHelper->generateMethodNavigation($serviceName, $methodName, $methodType);
             }
 

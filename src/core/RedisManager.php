@@ -211,9 +211,9 @@ class RedisManager
     public function set(string $key, mixed $value, ?int $ttl = null): bool
     {
         if ($ttl !== null) {
-            return $this->getRedis()?->setex($key, $ttl, $value) ?? false;
+            return $this->getRedis()?->setex($key, $ttl, $value) === true;
         }
-        return $this->getRedis()?->set($key, $value) ?? false;
+        return $this->getRedis()?->set($key, $value) === true;
     }
 
     public function setJsonResponse(string $key, JsonResponse $response, ?int $ttl = null): bool
@@ -249,7 +249,8 @@ class RedisManager
 
     public function delete(string $key): int
     {
-        return $this->getRedis()?->del($key) ?? 0;
+        $result = $this->getRedis()?->del($key);
+        return is_int($result) ? $result : 0;
     }
 
     public function exists(string $key): bool
@@ -259,12 +260,13 @@ class RedisManager
 
     public function ttl(string $key): int
     {
-        return $this->getRedis()?->ttl($key) ?? -1;
+        $result = $this->getRedis()?->ttl($key);
+        return is_int($result) ? $result : -1;
     }
 
     public function flush(): bool
     {
-        return $this->getRedis()?->flushDB() ?? false;
+        return $this->getRedis()?->flushDB() === true;
     }
 
     /**
@@ -280,7 +282,8 @@ class RedisManager
      */
     public function hSet(string $key, string $field, mixed $value): int
     {
-        return $this->getRedis()?->hSet($key, $field, $value) ?? 0;
+        $result = $this->getRedis()?->hSet($key, $field, $value);
+        return is_int($result) ? $result : 0;
     }
 
     public function hGet(string $key, string $field): mixed
@@ -299,18 +302,21 @@ class RedisManager
      */
     public function hGetAll(string $key): array
     {
-        return $this->getRedis()?->hGetAll($key) ?? [];
+        $result = $this->getRedis()?->hGetAll($key);
+        return is_array($result) ? $result : [];
     }
 
     // List Operations
     public function lPush(string $key, mixed $value): int
     {
-        return $this->getRedis()?->lPush($key, $value) ?? 0;
+        $result = $this->getRedis()?->lPush($key, $value);
+        return is_int($result) ? $result : 0;
     }
 
     public function rPush(string $key, mixed $value): int
     {
-        return $this->getRedis()?->rPush($key, $value) ?? 0;
+        $result = $this->getRedis()?->rPush($key, $value);
+        return is_int($result) ? $result : 0;
     }
 
     public function lPop(string $key): mixed
@@ -335,7 +341,8 @@ class RedisManager
      */
     public function sAdd(string $key, mixed $value): int
     {
-        return $this->getRedis()?->sAdd($key, $value) ?? 0;
+        $result = $this->getRedis()?->sAdd($key, $value);
+        return is_int($result) ? $result : 0;
     }
 
     /**
@@ -349,24 +356,27 @@ class RedisManager
      */
     public function sMembers(string $key): array
     {
-        return $this->getRedis()?->sMembers($key) ?? [];
+        $result = $this->getRedis()?->sMembers($key);
+        return is_array($result) ? $result : [];
     }
 
     public function sIsMember(string $key, mixed $value): bool
     {
-        return $this->getRedis()?->sIsMember($key, $value) ?? false;
+        return $this->getRedis()?->sIsMember($key, $value) === true;
     }
 
     // Sorted Set Operations
     public function zAdd(string $key, float $score, mixed $value): int
     {
-        return $this->getRedis()?->zAdd($key, $score, $value) ?? 0;
+        $result = $this->getRedis()?->zAdd($key, $score, $value);
+        return is_int($result) ? $result : 0;
     }
 
-    /** @return array<string> */
+    /** @return array<string|float> Members, or member-to-score pairs when $withScores is true. */
     public function zRange(string $key, int $start, int $end, bool $withScores = false): array
     {
-        return $this->getRedis()?->zRange($key, $start, $end, $withScores) ?? [];
+        $result = $this->getRedis()?->zRange($key, $start, $end, $withScores);
+        return is_array($result) ? $result : [];
     }
 
     /**
@@ -380,7 +390,8 @@ class RedisManager
      */
     public function publish(string $channel, string $message): int
     {
-        return $this->getRedis()?->publish($channel, $message) ?? 0;
+        $result = $this->getRedis()?->publish($channel, $message);
+        return is_int($result) ? $result : 0;
     }
 
     /** @param array<string> $channels */
