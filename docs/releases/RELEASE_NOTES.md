@@ -1,6 +1,22 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.0...5.20.1
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.1...5.20.2
 # GEMVC Framework - Release Notes
+
+## Version 5.20.2 - Core Hygiene, PHPStan Cleanup & Documentation Migration Notices
+
+**Release Date**: 8 December 2026
+
+**Type**: Patch release (100% backward-compatible)
+
+**Tag**: `5.20.2`
+
+### Highlights
+
+- **PHPStan Level 9 Hygiene:** Eliminated 28 `@phpstan-ignore-next-line` annotations across `Controller`, `NoCors`, `HtmlResponse`, and `SecurityManager` (57% reduction in `src/`) using proper runtime/type narrowing.
+- **Composer Archive Cleanup:** Removed stale non-existent file entries from `composer.json` `archive.exclude`.
+- **Documentation Package Migration Path:** Marked legacy internal documentation UI/generator classes (`ApiDocGenerator`, `Documentation`, `HtmlHelper`, `ParameterTableGenerator`, `ParameterValidator`) as `@deprecated since 5.20.0` in favor of standalone `gemvc/documentation` (kept fully functional in `5.x`; `ResponseExampleResolver`/`ResponseExampleLoader` remain active in core for `ApiService::mockResponse()`).
+
+---
 
 ## Version 5.20.1 - Ecosystem Response & Documentation Package Discovery
 

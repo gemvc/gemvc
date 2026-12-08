@@ -10,7 +10,7 @@
 [![FrankenPHP](https://img.shields.io/badge/FrankenPHP-Supported-000000.svg?style=flat-square)](https://frankenphp.dev/)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 
-**Latest:** 5.20.1 — pluggable Response Contract architecture (`gemvc/response-contracts ^1.0` + `gemvc/response-json ^1.0`) with full ecosystem `suggest` discovery (`gemvc/documentation`, `response-{toon,file,csv,xml,ai,grpc}`), sanitization-driven `ApiDocGenerator`, and hardened `ApiRequestDispatcher`. 100% backward-compatible; see [release notes](docs/releases/RELEASE_NOTES.md).
+**Latest:** 5.20.2 — pluggable Response Contract architecture (`gemvc/response-contracts ^1.0` + `gemvc/response-json ^1.0`), full ecosystem `suggest` discovery (`gemvc/documentation`, `response-{toon,file,csv,xml,ai,grpc}`), 57% reduction in `@phpstan-ignore` annotations, and deprecation notices guiding `gemvc/documentation` migration. 100% backward-compatible; see [release notes](docs/releases/RELEASE_NOTES.md).
 
 > **Upgrading to 5.18 (Behavioral Note):** Incoming REST strings are no longer HTML-entity encoded (`FILTER_SANITIZE_FULL_SPECIAL_CHARS` removed), PHP superglobals (`$_SERVER`/`$_POST`/`$_GET`) are no longer mutated by `StandardHttpRequest`, and `JsonResponse::show()` no longer runs `html_entity_decode()` (plus JSON is compact in production). **If you render user input in HTML views**, escape at output with `htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')`. **If an existing DB holds legacy HTML-encoded rows** (e.g. `AT&amp;T`), decode them once in a migration or in your Model getter. See [security.md](docs/guides/security.md) and [RELEASE_NOTES.md](docs/releases/RELEASE_NOTES.md).
 
