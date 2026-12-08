@@ -7,6 +7,8 @@ namespace Gemvc\Core\Documentation;
 /**
  * Centralized parameter table generation for API documentation
  * Eliminates code duplication between PHP and JavaScript implementations
+ *
+ * @deprecated since 5.20.0 Use `gemvc/documentation` instead. Kept in 5.x for backward compatibility.
  */
 class ParameterTableGenerator
 {

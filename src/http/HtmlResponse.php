@@ -79,14 +79,17 @@ class HtmlResponse implements ResponseInterface, DocumentableResponseInterface
      */
     public function showSwoole(object $response): void
     {
-        foreach ($this->headers as $key => $value) {
-            // @phpstan-ignore-next-line
-            $response->header($key, $value);
+        if (method_exists($response, 'header')) {
+            foreach ($this->headers as $key => $value) {
+                $response->header($key, $value);
+            }
         }
-        // @phpstan-ignore-next-line
-        $response->status($this->status);
-        // @phpstan-ignore-next-line
-        $response->end($this->content);
+        if (method_exists($response, 'status')) {
+            $response->status($this->status);
+        }
+        if (method_exists($response, 'end')) {
+            $response->end($this->content);
+        }
     }
 
     /**

@@ -194,8 +194,11 @@ class Controller
         if (!$columns) {
             $columns = implode(',', array_map(fn($k) => "\"$k\"", array_keys(get_object_vars($model))));
         }
-        /**@phpstan-ignore-next-line */
-        return Response::success($this->_listObjects($model, $columns), $model->getTotalCounts(), 'list of ' . $model->getTable() . ' fetched successfully');
+        $totalCounts = method_exists($model, 'getTotalCounts') ? $model->getTotalCounts() : null;
+        $tableName = method_exists($model, 'getTable') ? $model->getTable() : '';
+        $countInt = is_int($totalCounts) ? $totalCounts : null;
+        $tableStr = is_string($tableName) ? $tableName : '';
+        return Response::success($this->_listObjects($model, $columns), $countInt, 'list of ' . $tableStr . ' fetched successfully');
     }
 
     /**
@@ -206,8 +209,11 @@ class Controller
      */
     public function listJsonResponse(object $model, ?string $columns = null): JsonResponse
     {
-        /**@phpstan-ignore-next-line */
-        return Response::success($this->_listObjects($model, $columns), $model->getTotalCounts(), 'list of ' . $model->getTable() . ' fetched successfully');
+        $totalCounts = method_exists($model, 'getTotalCounts') ? $model->getTotalCounts() : null;
+        $tableName = method_exists($model, 'getTable') ? $model->getTable() : '';
+        $countInt = is_int($totalCounts) ? $totalCounts : null;
+        $tableStr = is_string($tableName) ? $tableName : '';
+        return Response::success($this->_listObjects($model, $columns), $countInt, 'list of ' . $tableStr . ' fetched successfully');
     }
 
     /**
@@ -223,30 +229,29 @@ class Controller
 
     /**
      * Handles pagination parameters
-     */
-    /**
-     * Handles pagination parameters
      * 
      * @throws ValidationException If pagination parameters are invalid
      */
     private function _handlePagination(object $model): object
     {
         if (isset($this->request->get["page_number"])) {
-            /**@phpstan-ignore-next-line */
-            if (!is_numeric(trim($this->request->get["page_number"]))) {
+            $rawPage = $this->request->get["page_number"];
+            $pageStr = is_scalar($rawPage) ? trim((string) $rawPage) : '';
+            if (!is_numeric($pageStr)) {
                 throw new ValidationException("page_number shall be type if integer or number", 400);
             }
-            /**@phpstan-ignore-next-line */
-            $page_number = (int) $this->request->get["page_number"];
+            $page_number = (int) $pageStr;
             if ($page_number < 1) {
                 throw new ValidationException("page_number shall be positive int", 400);
             }
-            /**@phpstan-ignore-next-line */
-            $model->setPage($page_number);
+            if (method_exists($model, 'setPage')) {
+                $model->setPage($page_number);
+            }
             return $model;
         }
-        /**@phpstan-ignore-next-line */
-        $model->setPage(1);
+        if (method_exists($model, 'setPage')) {
+            $model->setPage(1);
+        }
         return $model;
     }
 
@@ -258,13 +263,13 @@ class Controller
     {
         $sort_des = $this->request->getSortable();
         $sort_asc = $this->request->getSortableAsc();
-        if ($sort_des) {
-            /**@phpstan-ignore-next-line */
-            $model->orderBy($sort_des);
-        }
-        if ($sort_asc) {
-            /**@phpstan-ignore-next-line */
-            $model->orderBy($sort_asc, true);
+        if (method_exists($model, 'orderBy')) {
+            if ($sort_des) {
+                $model->orderBy($sort_des);
+            }
+            if ($sort_asc) {
+                $model->orderBy($sort_asc, true);
+            }
         }
         return $model;
     }
@@ -290,9 +295,10 @@ class Controller
                 throw new ValidationException("filterable key $key not found in object properties", 400);
             }
         }
-        foreach ($array_orderby as $key => $value) {
-            /**@phpstan-ignore-next-line */
-            $model->whereLike($key, $value);
+        if (method_exists($model, 'whereLike')) {
+            foreach ($array_orderby as $key => $value) {
+                $model->whereLike($key, $value);
+            }
         }
         return $model;
     }
@@ -331,9 +337,10 @@ class Controller
         if ($arr_errors) {
             throw new ValidationException(rtrim($arr_errors, ','), 400);
         }
-        foreach ($array_searchable as $key => $value) {
-            /**@phpstan-ignore-next-line */
-            $model->where($key, $value);
+        if (method_exists($model, 'where')) {
+            foreach ($array_searchable as $key => $value) {
+                $model->where($key, $value);
+            }
         }
         return $model;
     }
@@ -354,14 +361,6 @@ class Controller
     }
 
     /**
-     * @template T of object
-     * @param T $model
-     * @param string|null $columns
-     * @return array<object>
-     * array of objects from given model with pagination, sorting and filtering
-     * columns "id,name,email" only return id name and email
-     */
-    /**
      * List objects with pagination, sorting, and filtering
      * 
      * @template T of object
@@ -380,16 +379,14 @@ class Controller
         $model = $this->_handleFindable($model);
         $model = $this->_handleSortable($model);
         $model = $this->_handlePagination($model);
-        //$publicPropertiesString = implode(',', array_map(fn($k) => "\"$k\"", array_keys(get_object_vars($model))));
-        //$fastString = trim(json_encode(array_keys(get_object_vars($model))), '[]');
         if (!$columns) {
             $columns = '*';
         }
-        /** @phpstan-ignore-next-line */
-        $result = $model->select($columns)->run();
+        $query = method_exists($model, 'select') ? $model->select($columns) : null;
+        $result = (is_object($query) && method_exists($query, 'run')) ? $query->run() : false;
         if ($result === false) {
-            // @phpstan-ignore-next-line
-            $errorMessage = $model->getError() ?? 'Database query execution failed';
+            $rawError = method_exists($model, 'getError') ? $model->getError() : null;
+            $errorMessage = is_string($rawError) && $rawError !== '' ? $rawError : 'Database query execution failed';
             throw new \RuntimeException($errorMessage);
         }
         /** @var array<T> $result */

@@ -7,6 +7,8 @@ namespace Gemvc\Core\Documentation;
 /**
  * Parameter validation utilities for API documentation
  * Centralizes parameter validation logic and type checking
+ *
+ * @deprecated since 5.20.0 Use `gemvc/documentation` instead. Kept in 5.x for backward compatibility.
  */
 class ParameterValidator
 {

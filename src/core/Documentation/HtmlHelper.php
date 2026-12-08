@@ -7,6 +7,8 @@ namespace Gemvc\Core\Documentation;
 /**
  * HTML generation utilities for API documentation
  * Centralizes common HTML patterns and reduces duplication
+ *
+ * @deprecated since 5.20.0 Use `gemvc/documentation` instead. Kept in 5.x for backward compatibility.
  */
 class HtmlHelper
 {

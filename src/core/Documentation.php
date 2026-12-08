@@ -18,6 +18,8 @@ use Gemvc\Http\HtmlResponse;
  * Consumes endpoint metadata extracted by {@see ApiDocGenerator} from `app/api/` PHPDoc
  * (`@http`, `@description`, `@example`, `@hidden`), `define*Schema()` calls, and response examples
  * resolved via {@see \Gemvc\Core\Documentation\ResponseExampleResolver}.
+ *
+ * @deprecated since 5.20.0 Install `gemvc/documentation` (`Gemvc\Documentation\DocumentationRenderer`) for standalone multi-format HTML, OpenAPI 3.1, and Postman 2.1 documentation. Kept in 5.x for backward compatibility.
  */
 class Documentation
 {

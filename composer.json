@@ -31,8 +31,6 @@
             "/.github",
             "/.gitignore",
             "/.gitattributes",
-            "/SESSION_CHANGES_SUMMARY.md",
-            "/PerformanceOptimizazion.md",
             "/docker-compose-production-comments.yml"
         ]
     },

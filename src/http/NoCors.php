@@ -62,37 +62,38 @@ class NoCors
      */
     public static function swoole(object $response): void
     {
-        // @phpstan-ignore-next-line
+        if (!method_exists($response, 'header')) {
+            return;
+        }
+
         $response->header('Access-Control-Allow-Origin', '*');
-        // @phpstan-ignore-next-line
         $response->header('Access-Control-Allow-Headers', '*');
-        // @phpstan-ignore-next-line
         $response->header('Access-Control-Allow-Headers', 'HTTP_AUTHORIZATION');
-        // @phpstan-ignore-next-line
         $response->header('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-        // @phpstan-ignore-next-line
         $response->header('Content-Type', 'application/json');
 
+        $incomingHeaders = (property_exists($response, 'header') && is_array($response->header))
+            ? $response->header
+            : [];
+
         // Allow from any origin
-        if (isset($response->header['origin']) && is_string($response->header['origin'])) {
-            // @phpstan-ignore-next-line
-            $response->header('Access-Control-Allow-Origin', $response->header['origin']);
-            // @phpstan-ignore-next-line
+        if (isset($incomingHeaders['origin']) && is_string($incomingHeaders['origin'])) {
+            $response->header('Access-Control-Allow-Origin', $incomingHeaders['origin']);
             $response->header('Access-Control-Allow-Credentials', 'true');
-            // @phpstan-ignore-next-line
             $response->header('Access-Control-Max-Age', '86400');
         }
 
         // Access-Control headers for OPTIONS requests
-        $requestMethod = $response->request->server['request_method'] ?? null;
+        $requestMethod = null;
+        if (property_exists($response, 'request') && is_object($response->request) && property_exists($response->request, 'server') && is_array($response->request->server)) {
+            $requestMethod = $response->request->server['request_method'] ?? null;
+        }
         if ('OPTIONS' === $requestMethod) {
-            if (isset($response->header['access-control-request-method'])) {
-                // @phpstan-ignore-next-line
+            if (isset($incomingHeaders['access-control-request-method'])) {
                 $response->header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
             }
-            if (isset($response->header['access-control-request-headers']) && is_string($response->header['access-control-request-headers'])) {
-                // @phpstan-ignore-next-line
-                $response->header('Access-Control-Allow-Headers', $response->header['access-control-request-headers']);
+            if (isset($incomingHeaders['access-control-request-headers']) && is_string($incomingHeaders['access-control-request-headers'])) {
+                $response->header('Access-Control-Allow-Headers', $incomingHeaders['access-control-request-headers']);
             }
         }
     }

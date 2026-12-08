@@ -87,15 +87,18 @@ class SecurityManager
      */
     public function sendSecurityResponse(object $response): void
     {
-        // @phpstan-ignore-next-line
-        $response->status(403);
-        // @phpstan-ignore-next-line
-        $response->header('Content-Type', 'application/json');
-        // @phpstan-ignore-next-line
-        $response->end(json_encode([
-            'error' => 'Access Denied',
-            'message' => 'Direct file access is not permitted'
-        ]));
+        if (method_exists($response, 'status')) {
+            $response->status(403);
+        }
+        if (method_exists($response, 'header')) {
+            $response->header('Content-Type', 'application/json');
+        }
+        if (method_exists($response, 'end')) {
+            $response->end(json_encode([
+                'error' => 'Access Denied',
+                'message' => 'Direct file access is not permitted'
+            ]));
+        }
     }
 
     /**

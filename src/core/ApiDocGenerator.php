@@ -16,6 +16,7 @@ use ReflectionNamedType;
  * (`define*Schema`, `validateOrFail`, `validatePosts`, `validateString*`, `filterable`, `findable`, `sortable`),
  * and response examples ({@see \Gemvc\Core\Documentation\ResponseExampleResolver} + {@see DocumentableResponseInterface}).
  *
+ * @deprecated since 5.20.0 Install `gemvc/documentation` (`Gemvc\Documentation\ApiDocGenerator`) for standalone auto-documentation with OpenAPI 3.1 and Postman 2.1 export. Kept in 5.x for backward compatibility.
  * @template T of object
  */
 class ApiDocGenerator
