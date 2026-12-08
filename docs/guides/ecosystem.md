@@ -66,9 +66,29 @@
 | | |
 |--|--|
 | **Role** | REST microservice framework: HttpKernel / Bootstrap / FrankenPhpBootstrap / SwooleBootstrap, ApiService, Controller, Table/ViewTable ORM, Request/Response, JWT, dialects, `bin/gemvc` entry |
-| **Pulls in** | helper, connection-*, apm-*, http-client, cli-base (see `composer.json` `require`) |
-| **Optional** | `gemvc/cli-dev` (`^1.3`) & `gemvc/dev-ui` (`^1.0`) via `suggest` / `require-dev`; `webonyx/graphql-php` via `suggest` for `POST /api/Graphql/query` ([graphql.md](graphql.md)) |
+| **Pulls in** | helper, connection-*, response-contracts, response-json, apm-*, http-client, cli-base (see `composer.json` `require`) |
+| **Optional** | `gemvc/cli-dev` (`^1.3`), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{toon,file,csv,xml,ai,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
 | **Docs** | [docs/README.md](../README.md), [ai/CANONICAL.md](../ai/CANONICAL.md) |
+
+---
+
+### Responses & Auto-Documentation — `gemvc/response-contracts` (`^1.0`)
+
+Following the same *contracts + swappable implementations* pattern as `connection-contracts`:
+
+| Package | Status | Role |
+|---------|--------|------|
+| **`gemvc/response-contracts`** | **Core (`require`)** | Zero-dependency `ResponseInterface`, `DocumentableResponseInterface`, and `ResponseDocSpec` |
+| **`gemvc/response-json`** | **Core (`require`)** | Default structured JSON response (`Gemvc\Response\Json\JsonResponse`; `Gemvc\Http\JsonResponse` extends it for 100% BC) |
+| **`gemvc/response-toon`** | Optional (`suggest`) | **TOON** (Token-Oriented Object Notation) compact response format for LLM / AI agents (`text/toon`) |
+| **`gemvc/response-file`** | Optional (`suggest`) | File downloads & inline streaming (8 KB chunked SAPI + OpenSwoole zero-copy `sendfile()`) |
+| **`gemvc/response-csv`** | Optional (`suggest`) | RFC 4180 CSV export with optional Excel UTF-8 BOM |
+| **`gemvc/response-xml`** | Optional (`suggest`) | DOM-safe XML HTTP response |
+| **`gemvc/response-ai`** | Optional (`suggest`) | AI Streaming (`text/event-stream` SSE & `application/x-ndjson`) across Apache/Nginx/FrankenPHP/OpenSwoole |
+| **`gemvc/response-grpc`** | Optional (`suggest`) | gRPC HTTP/2 5-byte length-prefixed Protobuf response with `grpc-status` / `grpc-message` trailers |
+| **`gemvc/documentation`** | Optional (`suggest`) | Standalone sanitization-driven Auto-Documentation, **OpenAPI 3.1.0**, **Postman v2.1.0**, and interactive HTML renderer |
+
+Any response package implementing `Gemvc\Response\Contracts\ResponseInterface` + `DocumentableResponseInterface` works across `Controller`, `ControllerTracingProxy`, `ApiService`, `ApiRequestDispatcher`, `ClassicResponseEmitter`/`SwooleResponseEmitter`, APM, and `ApiDocGenerator` with zero core changes.
 
 ---
 
