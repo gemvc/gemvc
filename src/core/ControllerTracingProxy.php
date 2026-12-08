@@ -7,6 +7,7 @@ namespace Gemvc\Core;
 use Gemvc\Core\Apm\AbstractApm;
 use Gemvc\Core\Apm\ApmInterface;
 use Gemvc\Http\JsonResponse;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * Proxy class for Controller that intercepts method calls and creates APM spans.
@@ -22,7 +23,7 @@ use Gemvc\Http\JsonResponse;
  * @method JsonResponse update() Intercepts update() method calls
  * @method JsonResponse delete() Intercepts delete() method calls
  * @method JsonResponse list() Intercepts list() method calls
- * @method JsonResponse __call(string $methodName, array<mixed> $args) Intercepts any controller method call
+ * @method ResponseInterface __call(string $methodName, array<mixed> $args) Intercepts any controller method call
  */
 class ControllerTracingProxy
 {
@@ -42,14 +43,14 @@ class ControllerTracingProxy
      *
      * @param string $methodName The method name being called
      * @param array<mixed> $args The arguments passed to the method
-     * @return JsonResponse The JsonResponse from the controller method
+     * @return ResponseInterface The response returned by the controller method
      */
-    public function __call(string $methodName, array $args): JsonResponse
+    public function __call(string $methodName, array $args): ResponseInterface
     {
         if (!self::shouldTraceController() || $this->apm === null) {
             /** @var callable $callable */
             $callable = [$this->controller, $methodName];
-            /** @var JsonResponse $result */
+            /** @var ResponseInterface $result */
             $result = call_user_func_array($callable, $args);
             return $result;
         }
@@ -66,18 +67,19 @@ class ControllerTracingProxy
         try {
             /** @var callable $callable */
             $callable = [$this->controller, $methodName];
-            /** @var JsonResponse $result */
+            /** @var ResponseInterface $result */
             $result = call_user_func_array($callable, $args);
 
-            $statusCode = $result->response_code ?? 200;
+            $statusCode = $result->getStatusCode();
             $status = ($statusCode >= 400) ? ApmInterface::STATUS_ERROR : ApmInterface::STATUS_OK;
 
             $spanAttributes = [
                 'controller.result' => 'success',
                 'http.status_code' => $statusCode,
+                'http.response.content_type' => $result->getContentType(),
             ];
 
-            if ($this->apm->shouldTraceResponse()) {
+            if ($this->apm->shouldTraceResponse() && $result instanceof JsonResponse) {
                 $responseData = $result->json_response ?? '';
                 if ($responseData === false || empty($responseData)) {
                     $responseData = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
