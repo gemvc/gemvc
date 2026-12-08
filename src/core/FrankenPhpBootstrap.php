@@ -7,7 +7,7 @@ namespace Gemvc\Core;
 
 use Gemvc\Http\Request;
 use Gemvc\Http\Response;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * FrankenPHP worker bootstrap — return responses (no die), classic /api/{Service}/{method} routing.

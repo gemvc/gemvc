@@ -6,7 +6,7 @@ namespace Gemvc\Http\Emitter;
 
 use Gemvc\Core\ApiRequestDispatcher;
 use Gemvc\Http\Request;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * Emits responses for classic PHP SAPIs (Apache, Nginx PHP-FPM) and FrankenPHP (classic & worker).
@@ -18,14 +18,10 @@ final class ClassicResponseEmitter implements ResponseEmitterInterface
 {
     public function emit(ResponseInterface $response, Request $request, ?object $nativeResponse = null): void
     {
-        $responseCode = ApiRequestDispatcher::resolveResponseCode($response);
+        $responseCode = $response->getStatusCode();
         $request->_http_response_code = $responseCode;
 
-        if (method_exists($response, 'show')) {
-            /** @var callable(): void $show */
-            $show = [$response, 'show'];
-            $show();
-        }
+        $response->show();
 
         // In PHP-FPM, finish the client response before APM flush so trace I/O never blocks client latency
         if (function_exists('fastcgi_finish_request')) {

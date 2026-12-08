@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Gemvc\Core;
 
 use Gemvc\Http\Request;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * SwooleBootstrap - A Bootstrap alternative for OpenSwoole environment.

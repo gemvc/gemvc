@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Gemvc\Core;
 
 use Gemvc\Helper\ProjectHelper;
+use Gemvc\Response\Contracts\DocumentableResponseInterface;
+use Gemvc\Response\Contracts\ResponseDocSpec;
 use ReflectionClass;
 use ReflectionMethod;
+use ReflectionNamedType;
 
 /**
  * Reflects `app/api/*` services to extract `@http` endpoints, sanitization/validation schemas
  * (`define*Schema`, `validateOrFail`, `validatePosts`, `validateString*`, `filterable`, `findable`, `sortable`),
- * and response examples ({@see \Gemvc\Core\Documentation\ResponseExampleResolver}).
+ * and response examples ({@see \Gemvc\Core\Documentation\ResponseExampleResolver} + {@see DocumentableResponseInterface}).
  *
  * @template T of object
  */
@@ -41,7 +44,12 @@ class ApiDocGenerator
      *         get_parameters?: array<string, array{type: string, required: bool}>,
      *         urlparams?: array<string, array{type: string, required: bool}>,
      *         query_parameters?: array<string, array<string, array{type: string, required: bool}>>,
-     *         response?: string
+     *         response?: string,
+     *         response_media_type?: string,
+     *         response_syntax?: string,
+     *         response_is_streaming?: bool,
+     *         response_is_binary?: bool,
+     *         response_headers?: array<string, string>
      *     }>
      * }>
      */
@@ -301,14 +309,46 @@ class ApiDocGenerator
             }
         }
 
-        // Add mock response if available
-        if (method_exists($class->getName(), 'mockResponse')) {
-            $mockData = $class->getName()::mockResponse($method->getName());
+        // Add response documentation via DocumentableResponseInterface (when return type implements it) or JSON fallback
+        $mockData = method_exists($class->getName(), 'mockResponse')
+            ? $class->getName()::mockResponse($method->getName())
+            : [];
+
+        $docSpec = $this->resolveDocumentableResponseSpec($method, $mockData);
+        if ($docSpec !== null) {
+            $details['response'] = $docSpec->exampleBody;
+            $details['response_media_type'] = $docSpec->mediaType;
+            $details['response_syntax'] = $docSpec->syntaxHint;
+            $details['response_is_streaming'] = $docSpec->isStreaming;
+            $details['response_is_binary'] = $docSpec->isBinary;
+            if ($docSpec->headers !== []) {
+                $details['response_headers'] = $docSpec->headers;
+            }
+        } elseif (method_exists($class->getName(), 'mockResponse')) {
             $encoded = json_encode($mockData, JSON_PRETTY_PRINT);
             $details['response'] = $encoded === false ? '{}' : $encoded;
         }
 
         return $details;
+    }
+
+    /**
+     * Resolve a {@see ResponseDocSpec} from the service method's declared return type when it implements
+     * {@see DocumentableResponseInterface} (supports JSON, HTML, TOON, XML, CSV, File, AI Streaming, GraphQL, gRPC).
+     */
+    private function resolveDocumentableResponseSpec(ReflectionMethod $method, mixed $example): ?ResponseDocSpec
+    {
+        $returnType = $method->getReturnType();
+        if (!($returnType instanceof ReflectionNamedType) || $returnType->isBuiltin()) {
+            return null;
+        }
+
+        $typeName = $returnType->getName();
+        if (!class_exists($typeName) || !is_subclass_of($typeName, DocumentableResponseInterface::class)) {
+            return null;
+        }
+
+        return $typeName::documentExample($example);
     }
 
     /**

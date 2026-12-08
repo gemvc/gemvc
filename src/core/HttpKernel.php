@@ -6,7 +6,7 @@ namespace Gemvc\Core;
 
 use Gemvc\Http\Request;
 use Gemvc\Http\Response;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * Unified, `die()`-free HTTP kernel shared across classic SAPIs, FrankenPHP workers, and OpenSwoole.

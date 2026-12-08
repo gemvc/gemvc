@@ -9,8 +9,8 @@ use Gemvc\Core\Apm\AbstractApm;
 use Gemvc\Http\Emitter\ClassicResponseEmitter;
 use Gemvc\Http\Emitter\ResponseEmitterInterface;
 use Gemvc\Http\NoCors;
-use Gemvc\Http\ResponseInterface;
 use Gemvc\Http\StandardHttpRequest;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * FrankenPHP worker loop — boots once, handles many requests via frankenphp_handle_request().

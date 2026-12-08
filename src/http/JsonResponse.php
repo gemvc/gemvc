@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Gemvc\Http;
 
 use Gemvc\Helper\ProjectHelper;
+use Gemvc\Response\Contracts\DocumentableResponseInterface;
+use Gemvc\Response\Contracts\ResponseDocSpec;
 
 /**
  * this class is responsible for creating consistently formatted structured JSON responses to use in API
  */
-class JsonResponse implements ResponseInterface , \JsonSerializable
+class JsonResponse implements ResponseInterface, DocumentableResponseInterface, \JsonSerializable
 {
     public string|false $json_response;
     public int $response_code;
@@ -246,5 +248,50 @@ public function jsonSerialize(): array
         'data' => $this->data,
     ];
 }
+
+    public function getStatusCode(): int
+    {
+        return $this->response_code ?? 200;
+    }
+
+    public function getContentType(): string
+    {
+        return self::mediaType();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function getHeaders(): array
+    {
+        return ['Content-Type' => self::mediaType()];
+    }
+
+    public static function mediaType(): string
+    {
+        return 'application/json';
+    }
+
+    public static function documentExample(mixed $example, int $statusCode = 200): ResponseDocSpec
+    {
+        $resolvedStatus = $statusCode;
+        if (is_array($example) && isset($example['response_code']) && is_int($example['response_code'])) {
+            $resolvedStatus = $example['response_code'];
+        }
+
+        if (is_string($example)) {
+            $body = $example;
+        } else {
+            $encoded = json_encode($example, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+            $body = is_string($encoded) ? $encoded : '{}';
+        }
+
+        return new ResponseDocSpec(
+            mediaType: self::mediaType(),
+            syntaxHint: ResponseDocSpec::SYNTAX_JSON,
+            exampleBody: $body,
+            statusCode: $resolvedStatus,
+        );
+    }
 
 }

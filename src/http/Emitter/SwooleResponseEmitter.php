@@ -6,7 +6,7 @@ namespace Gemvc\Http\Emitter;
 
 use Gemvc\Core\ApiRequestDispatcher;
 use Gemvc\Http\Request;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * Emits responses for OpenSwoole HTTP servers and flushes APM traces after sending.
@@ -19,7 +19,7 @@ final class SwooleResponseEmitter implements ResponseEmitterInterface
             throw new \InvalidArgumentException('SwooleResponseEmitter::emit() requires the native OpenSwoole response object.');
         }
 
-        $responseCode = ApiRequestDispatcher::resolveResponseCode($response);
+        $responseCode = $response->getStatusCode();
         $response->showSwoole($nativeResponse);
         ApiRequestDispatcher::flushApm($request, $responseCode);
     }

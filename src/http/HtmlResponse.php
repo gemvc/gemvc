@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Gemvc\Http;
 
+use Gemvc\Response\Contracts\DocumentableResponseInterface;
+use Gemvc\Response\Contracts\ResponseDocSpec;
+
 /**
  * HTML HTTP response for system pages and auto-generated API documentation.
  */
-class HtmlResponse implements ResponseInterface
+class HtmlResponse implements ResponseInterface, DocumentableResponseInterface
 {
     private string $content;
     private int $status;
@@ -32,17 +35,57 @@ class HtmlResponse implements ResponseInterface
         return $this->status;
     }
 
+    public function getContentType(): string
+    {
+        return $this->headers['Content-Type'] ?? self::mediaType();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function getHeaders(): array
+    {
+        return $this->headers;
+    }
+
+    public static function mediaType(): string
+    {
+        return 'text/html';
+    }
+
+    public static function documentExample(mixed $example, int $statusCode = 200): ResponseDocSpec
+    {
+        if (is_string($example) && $example !== '') {
+            $body = $example;
+        } elseif (is_array($example) && $example !== []) {
+            $encoded = json_encode($example, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+            $body = is_string($encoded) ? $encoded : '<!DOCTYPE html><html><body></body></html>';
+        } else {
+            $body = '<!DOCTYPE html><html><body></body></html>';
+        }
+
+        return new ResponseDocSpec(
+            mediaType: self::mediaType(),
+            syntaxHint: ResponseDocSpec::SYNTAX_HTML,
+            exampleBody: $body,
+            statusCode: $statusCode,
+        );
+    }
+
     /**
      * Show the response in Swoole
      * 
-     * @param \OpenSwoole\HTTP\Response $response The Swoole response object
+     * @param object $response The Swoole response object
      */
-    public function showSwoole($response): void
+    public function showSwoole(object $response): void
     {
         foreach ($this->headers as $key => $value) {
+            // @phpstan-ignore-next-line
             $response->header($key, $value);
         }
+        // @phpstan-ignore-next-line
         $response->status($this->status);
+        // @phpstan-ignore-next-line
         $response->end($this->content);
     }
 

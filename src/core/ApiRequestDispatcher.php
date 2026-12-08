@@ -7,11 +7,10 @@ namespace Gemvc\Core;
 use Gemvc\Core\Apm\ApmFactory;
 use Gemvc\Core\Apm\ApmInterface;
 use Gemvc\Helper\ProjectHelper;
-use Gemvc\Http\HtmlResponse;
 use Gemvc\Http\JsonResponse;
 use Gemvc\Http\Request;
 use Gemvc\Http\Response;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * Shared API request dispatch, APM lifecycle, and framework exception mapping.
@@ -65,19 +64,11 @@ final class ApiRequestDispatcher
     ];
 
     /**
-     * Extract HTTP status code from a framework response (defaults to 200).
+     * Extract HTTP status code from any {@see ResponseInterface} implementation.
      */
     public static function resolveResponseCode(ResponseInterface $response): int
     {
-        if ($response instanceof JsonResponse) {
-            return $response->response_code ?? 200;
-        }
-
-        if ($response instanceof HtmlResponse) {
-            return $response->getStatusCode();
-        }
-
-        return 200;
+        return $response->getStatusCode();
     }
 
     /**

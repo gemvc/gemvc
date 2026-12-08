@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Gemvc\Http\Emitter;
 
 use Gemvc\Http\Request;
-use Gemvc\Http\ResponseInterface;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * Contract for emitting a {@see ResponseInterface} and flushing request APM traces
@@ -18,7 +18,7 @@ interface ResponseEmitterInterface
      *
      * Must never call `die()`/`exit()` so the same emitter works in both classic and worker loops.
      *
-     * @param ResponseInterface $response Framework response to emit
+     * @param ResponseInterface $response Framework or ecosystem response to emit
      * @param Request $request Associated request (for APM status code & trace flush)
      * @param object|null $nativeResponse Runtime-specific native response object (e.g. OpenSwoole\HTTP\Response)
      */

@@ -175,7 +175,7 @@ class OpenSwooleServer
                 $bs = new SwooleBootstrap($sr->request, $kernel);
                 $result = $bs->processRequest();
 
-                if ($result instanceof \Gemvc\Http\ResponseInterface) {
+                if ($result instanceof \Gemvc\Response\Contracts\ResponseInterface) {
                     $emitter->emit($result, $sr->request, $response);
                 } else {
                     ApiRequestDispatcher::flushApm($sr->request, 200);

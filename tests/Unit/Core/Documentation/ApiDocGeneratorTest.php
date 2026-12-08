@@ -283,6 +283,71 @@ PHP);
         $this->assertSame(1, substr_count($captured->body, 'function toggleService('));
     }
 
+    public function testCustomDocumentableToonResponseWorksInDispatcherAndDocGenerator(): void
+    {
+        $this->writeApiFixture('DocGenToonResponse', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Api;
+use Gemvc\Response\Contracts\DocumentableResponseInterface;
+use Gemvc\Response\Contracts\ResponseDocSpec;
+use Gemvc\Response\Contracts\ResponseInterface;
+final class DocGenToonResponse implements ResponseInterface, DocumentableResponseInterface {
+    public function __construct(private string $body, private int $status = 200) {}
+    public function getStatusCode(): int { return $this->status; }
+    public function getContentType(): string { return self::mediaType(); }
+    public function getHeaders(): array { return ['Content-Type' => self::mediaType()]; }
+    public function show(): void { echo $this->body; }
+    public function showSwoole(object $response): void {}
+    public static function mediaType(): string { return 'text/toon'; }
+    public static function documentExample(mixed $example, int $statusCode = 200): ResponseDocSpec {
+        return new ResponseDocSpec(
+            mediaType: self::mediaType(),
+            syntaxHint: ResponseDocSpec::SYNTAX_TOON,
+            exampleBody: "items[1]{id,name}:\n  1,Widget",
+            statusCode: $statusCode,
+            headers: ['X-Format' => 'toon'],
+        );
+    }
+}
+PHP);
+
+        $this->writeApiFixture('DocGenAiAgent', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Api;
+use Gemvc\Core\ApiService;
+class DocGenAiAgent extends ApiService {
+    /**
+     * @http GET
+     * @description Return LLM-optimized TOON payload
+     */
+    public function catalog(): DocGenToonResponse {
+        return new DocGenToonResponse("items[1]{id,name}:\n  1,Widget", 202);
+    }
+}
+PHP);
+
+        // 1. Dispatcher + resolveResponseCode works on any ResponseInterface contract implementation
+        $request = new \Gemvc\Http\Request();
+        $request->setServiceName('DocGenAiAgent');
+        $request->setMethodName('catalog');
+        $dispatched = \Gemvc\Core\ApiRequestDispatcher::dispatch($request);
+        $this->assertInstanceOf(\Gemvc\Response\Contracts\ResponseInterface::class, $dispatched);
+        $this->assertSame(202, \Gemvc\Core\ApiRequestDispatcher::resolveResponseCode($dispatched));
+
+        // 2. ApiDocGenerator automatically reflects DocGenToonResponse via DocumentableResponseInterface
+        $docs = (new ApiDocGenerator($this->tempRoot . '/app/api'))->generate();
+        $this->assertArrayHasKey('docGenAiAgent', $docs);
+        $endpoint = $docs['docGenAiAgent']['endpoints']['catalog'];
+        $this->assertSame('text/toon', $endpoint['response_media_type'] ?? null);
+        $this->assertSame('toon', $endpoint['response_syntax'] ?? null);
+        $this->assertSame("items[1]{id,name}:\n  1,Widget", $endpoint['response'] ?? null);
+        $this->assertSame(['X-Format' => 'toon'], $endpoint['response_headers'] ?? null);
+        $this->assertFalse($endpoint['response_is_streaming'] ?? true);
+        $this->assertFalse($endpoint['response_is_binary'] ?? true);
+    }
+
     private function writeApiFixture(string $className, string $code): void
     {
         $path = $this->tempRoot . '/app/api/' . $className . '.php';
