@@ -1,6 +1,26 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.19.1...5.19.2
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.19.2...5.20.0
 # GEMVC Framework - Release Notes
+
+## Version 5.20.0 - Pluggable Response Contracts & Default `gemvc/response-json` Package
+
+**Release Date**: 8 December 2026
+
+**Type**: Minor release (100% backward-compatible)
+
+**Tag**: `5.20.0`
+
+### Highlights
+
+- **Pluggable Response Contract Architecture (`gemvc/response-contracts ^1.0`):**
+  - `Gemvc\Http\ResponseInterface` now extends `Gemvc\Response\Contracts\ResponseInterface` (`getStatusCode`, `getContentType`, `getHeaders`, `show`, `showSwoole`).
+  - `ApiRequestDispatcher`, `HttpKernel`, `SwooleBootstrap`, `FrankenPhpBootstrap`, `OpenSwooleServer`, `FrankenPhpWorker`, `ClassicResponseEmitter`, `SwooleResponseEmitter`, and `ControllerTracingProxy` now accept and trace any `Gemvc\Response\Contracts\ResponseInterface` implementation.
+  - `ApiDocGenerator` reflects method return types for `DocumentableResponseInterface` (`ResponseDocSpec`) so any installed response package (`JsonResponse`, `HtmlResponse`, `ToonResponse`, `FileResponse`, `CsvResponse`, `XmlResponse`, `AiStreamResponse`, `GraphQlResponse`, `GrpcResponse`) is automatically documented without core changes.
+- **Default JSON Response Package (`gemvc/response-json ^1.0`):**
+  - Extracted standalone `gemvc/response-json` implementing `ResponseInterface` + `DocumentableResponseInterface` with fluent custom/multi-value headers (`withHeader`, `withHeaders`) and `withPrettyPrint`.
+  - `Gemvc\Http\JsonResponse` now delegates directly to `Gemvc\Response\Json\JsonResponse` with 100% backward compatibility.
+
+---
 
 ## Version 5.19.2 - Sanitization-Driven Auto-Documentation & DocGenerator Hardening
 

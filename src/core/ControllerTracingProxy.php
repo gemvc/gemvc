@@ -80,8 +80,8 @@ class ControllerTracingProxy
             ];
 
             if ($this->apm->shouldTraceResponse() && $result instanceof JsonResponse) {
-                $responseData = $result->json_response ?? '';
-                if ($responseData === false || empty($responseData)) {
+                $responseData = $result->json_response;
+                if ($responseData === false || $responseData === '') {
                     $responseData = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 }
 
@@ -89,7 +89,7 @@ class ControllerTracingProxy
                     $responseData = AbstractApm::limitStringForTracing($responseData);
                 }
 
-                $spanAttributes['response.message'] = $result->message ?? '';
+                $spanAttributes['response.message'] = $result->message;
                 $spanAttributes['response.service_message'] = $result->service_message ?? '';
                 $spanAttributes['response.data'] = $responseData;
                 $spanAttributes['response.count'] = $result->count !== null ? (string) $result->count : 'null';
