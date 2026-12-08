@@ -104,32 +104,44 @@ class Bootstrap
         $statusCode = 200;
         try {
             $serviceName = $this->request->getServiceName();
+            if (!self::isValidWebServiceName($serviceName)) {
+                $statusCode = 404;
+                $this->showWebNotFound();
+                return;
+            }
+
             // Load the appropriate web service class
             $serviceClass = 'App\\Web\\' . $serviceName;
-            
-            // If class doesn't exist, try the default controller
+
+            // If class doesn't exist, try the default static page
             if (!class_exists($serviceClass)) {
-                // Check if we're looking for a static page
-                $staticPath = './app/web/pages/' . strtolower($serviceName) . '.php';
-                if (file_exists($staticPath)) {
+                $staticPath = self::resolveStaticWebPagePath($serviceName);
+                if ($staticPath !== null) {
                     include $staticPath;
                     return;
                 }
-                
+
                 // If no static page, show 404
                 $statusCode = 404;
                 $this->showWebNotFound();
                 return;
             }
-            
+
+            $reflectionClass = new \ReflectionClass($serviceClass);
+            if ($reflectionClass->isAbstract() || $reflectionClass->isInterface() || $reflectionClass->isTrait()) {
+                $statusCode = 404;
+                $this->showWebNotFound();
+                return;
+            }
+
             // Create controller instance
             $serviceInstance = new $serviceClass($this->request);
-                       
-            // Check if the requested method exists
+
+            // Check if the requested method is a safe public endpoint
             $method = $this->request->getMethodName();
-            if (!method_exists($serviceInstance, $method)) {
+            if (!self::isDispatchableWebMethod($serviceInstance, $method)) {
                 // Try using the method as a parameter to the index method
-                if (method_exists($serviceInstance, 'index')) {
+                if (self::isDispatchableWebMethod($serviceInstance, 'index')) {
                     // @phpstan-ignore-next-line
                     $this->request->params['action'] = $method;
                     $method = 'index';
@@ -141,7 +153,6 @@ class Bootstrap
             }
 
             $serviceInstance->$method();
-            
         } catch (\Throwable $e) {
             // Handle errors
             $statusCode = 500;
@@ -155,8 +166,79 @@ class Bootstrap
             }
             ApiRequestDispatcher::flushApm($this->request, $finalCode);
         }
-        
+
         die;
+    }
+
+    /**
+     * Validate web service name as a strict PHP identifier (prevents path traversal / LFI).
+     *
+     * @internal
+     */
+    public static function isValidWebServiceName(string $serviceName): bool
+    {
+        return preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $serviceName) === 1;
+    }
+
+    /**
+     * Resolve a static web page strictly inside the pages directory (defense-in-depth against LFI/symlinks).
+     *
+     * @internal
+     */
+    public static function resolveStaticWebPagePath(string $serviceName, string $pagesDir = './app/web/pages'): ?string
+    {
+        if (!self::isValidWebServiceName($serviceName)) {
+            return null;
+        }
+
+        $baseReal = realpath($pagesDir);
+        if ($baseReal === false || !is_dir($baseReal)) {
+            return null;
+        }
+
+        $candidate = $baseReal . DIRECTORY_SEPARATOR . strtolower($serviceName) . '.php';
+        if (!is_file($candidate)) {
+            return null;
+        }
+
+        $realCandidate = realpath($candidate);
+        if ($realCandidate === false) {
+            return null;
+        }
+
+        $basePrefix = rtrim($baseReal, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if (!str_starts_with($realCandidate, $basePrefix)) {
+            return null;
+        }
+
+        return $realCandidate;
+    }
+
+    /**
+     * Ensure a web controller method is public, non-static, non-magic, and requires zero arguments.
+     *
+     * @internal
+     */
+    public static function isDispatchableWebMethod(object $serviceInstance, string $methodName): bool
+    {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $methodName) !== 1 || str_starts_with($methodName, '__')) {
+            return false;
+        }
+
+        if (!method_exists($serviceInstance, $methodName)) {
+            return false;
+        }
+
+        $reflectionMethod = new \ReflectionMethod($serviceInstance, $methodName);
+        if (!$reflectionMethod->isPublic() || $reflectionMethod->isStatic()) {
+            return false;
+        }
+
+        if (str_starts_with($reflectionMethod->getName(), '__')) {
+            return false;
+        }
+
+        return $reflectionMethod->getNumberOfRequiredParameters() === 0;
     }
 
     private function showWebNotFound(): void

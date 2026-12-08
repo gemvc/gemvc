@@ -134,4 +134,52 @@ class HttpKernelAndEmitterTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $emitter->emit(Response::success([]), new Request(), null);
     }
+
+    public function testBootstrapWebSecurityGuardsBlockTraversalSymlinksAndNonDispatchableMethods(): void
+    {
+        $this->assertTrue(\Gemvc\Core\Bootstrap::isValidWebServiceName('Home'));
+        $this->assertTrue(\Gemvc\Core\Bootstrap::isValidWebServiceName('User_Profile2'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isValidWebServiceName('../etc/passwd'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isValidWebServiceName('Home/Evil'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isValidWebServiceName(''));
+
+        $tmpDir = sys_get_temp_dir() . '/gemvc_web_guard_' . uniqid('', true);
+        mkdir($tmpDir . '/pages', 0777, true);
+        file_put_contents($tmpDir . '/pages/about.php', '<?php echo "ok";');
+        file_put_contents($tmpDir . '/secret.php', '<?php echo "secret";');
+        @symlink($tmpDir . '/secret.php', $tmpDir . '/pages/escape.php');
+
+        try {
+            $resolved = \Gemvc\Core\Bootstrap::resolveStaticWebPagePath('About', $tmpDir . '/pages');
+            $this->assertNotNull($resolved);
+            $this->assertStringEndsWith('/pages/about.php', str_replace('\\', '/', $resolved));
+
+            // Traversal and symlink escaping pages dir must both return null
+            $this->assertNull(\Gemvc\Core\Bootstrap::resolveStaticWebPagePath('../secret', $tmpDir . '/pages'));
+            $this->assertNull(\Gemvc\Core\Bootstrap::resolveStaticWebPagePath('escape', $tmpDir . '/pages'));
+        } finally {
+            @unlink($tmpDir . '/pages/escape.php');
+            @unlink($tmpDir . '/pages/about.php');
+            @unlink($tmpDir . '/secret.php');
+            @rmdir($tmpDir . '/pages');
+            @rmdir($tmpDir);
+        }
+
+        $webController = new class {
+            public function index(): void {}
+            public function needsArg(int $id): void {}
+            public static function staticHelper(): void {}
+            protected function protectedHelper(): void {}
+            private function privateHelper(): void {}
+            public function __toString(): string { return ''; }
+        };
+
+        $this->assertTrue(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, 'index'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, 'needsArg'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, 'staticHelper'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, 'protectedHelper'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, 'privateHelper'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, '__toString'));
+        $this->assertFalse(\Gemvc\Core\Bootstrap::isDispatchableWebMethod($webController, '__TOSTRING'));
+    }
 }

@@ -1,6 +1,24 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.1...5.20.2
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.2...5.20.3
 # GEMVC Framework - Release Notes
+
+## Version 5.20.3 - Web Dispatch Security Hardening
+
+**Release Date**: 8 December 2026
+
+**Type**: Security patch release (100% backward-compatible)
+
+**Tag**: `5.20.3`
+
+### Highlights
+
+- **Hardened `Bootstrap::handleWebRequest()`:**
+  - Enforces strict PHP identifier validation on `$serviceName` (`isValidWebServiceName()`) before class lookup or static page inclusion.
+  - Enforces `realpath()` directory containment (`resolveStaticWebPagePath()`) for `./app/web/pages/*.php` to block path traversal and symlink-escape LFI.
+  - Rejects `abstract`/interface/trait classes via `ReflectionClass` before instantiation.
+  - Filters web methods via `ReflectionMethod` (`isDispatchableWebMethod()`), blocking magic (`__*`), non-public, `static`, and required-argument methods with `404`.
+
+---
 
 ## Version 5.20.2 - Core Hygiene, PHPStan Cleanup & Documentation Migration Notices
 
