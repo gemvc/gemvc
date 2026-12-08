@@ -10,7 +10,7 @@
 [![FrankenPHP](https://img.shields.io/badge/FrankenPHP-Supported-000000.svg?style=flat-square)](https://frankenphp.dev/)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 
-**Latest:** 5.19.0 — contract-level database transactions and broken-connection discard through `gemvc/connection-contracts ^2.0`, with matching PDO/OpenSwoole adapters. Includes PHPStan Level 9 and test-suite fixes. Custom connection implementations must migrate to the v2 contracts; see [release notes](docs/releases/RELEASE_NOTES.md).
+**Latest:** 5.19.1 — hardened `ApiRequestDispatcher` service/method dispatch security, accurate `HtmlResponse::getStatusCode()` resolution, `strict_types=1` across 100% of `src/` under PHPStan Level 9 (including `SwooleWebSocketHandler`), and SRP trait decomposition of core classes (`Table`, `Request`, `TableGenerator`, `AbstractInit`). 100% backward-compatible; see [release notes](docs/releases/RELEASE_NOTES.md).
 
 > **Upgrading to 5.18 (Behavioral Note):** Incoming REST strings are no longer HTML-entity encoded (`FILTER_SANITIZE_FULL_SPECIAL_CHARS` removed), PHP superglobals (`$_SERVER`/`$_POST`/`$_GET`) are no longer mutated by `StandardHttpRequest`, and `JsonResponse::show()` no longer runs `html_entity_decode()` (plus JSON is compact in production). **If you render user input in HTML views**, escape at output with `htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')`. **If an existing DB holds legacy HTML-encoded rows** (e.g. `AT&amp;T`), decode them once in a migration or in your Model getter. See [security.md](docs/guides/security.md) and [RELEASE_NOTES.md](docs/releases/RELEASE_NOTES.md).
 

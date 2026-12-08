@@ -1,6 +1,33 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.18.3...5.19.0
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.19.0...5.19.1
 # GEMVC Framework - Release Notes
+
+## Version 5.19.1 - Service Layer Security Hardening, Strict Types & Core Refactoring
+
+**Release Date**: 8 December 2026
+
+**Type**: Patch release (100% backward-compatible)
+
+**Tag**: `5.19.1`
+
+### Highlights
+
+- **Service Layer & Dispatcher Security Hardening (`ApiRequestDispatcher`, `ApiService`, `HtmlResponse`):**
+  - Validate service and method names as safe PHP identifiers (prevents path traversal and file-existence probing).
+  - Inspect `ReflectionClass` (`!isAbstract()`, `!isInterface()`, `isSubclassOf(ApiService::class)`) before instantiating services.
+  - Filter HTTP-dispatchable methods via `ReflectionMethod` — blocks magic (`__*`), non-public, `static`, required-argument, and inherited framework helper methods (`requireAuth`, `requireInternalService`, `requireRateLimit*`, `getErrors`, `hasErrors`, `clearErrors`, `parseJsonPostData`, `mockResponse`) while preserving `index()` and user base-service inheritance.
+  - Record unexpected constructor `\Throwable` exceptions in APM and re-throw them consistently across classic SAPIs, FrankenPHP, and OpenSwoole instead of returning HTTP 404 with raw error messages.
+  - Add `HtmlResponse::getStatusCode(): int` and fix `ApiRequestDispatcher::resolveResponseCode()` for `HtmlResponse`.
+  - Initialize deprecated `ApiService::$error = null`, make `ApiService::index()` namespace-agnostic, and make `ApiService::parseJsonPostData()` OpenSwoole-safe via `$request->rawBody`.
+  - Fix PHP 8.2/8.3 syntax compatibility in `src/startup/common/appIndex.php` (`(new IndexController(...))->...()`).
+- **Quality & Static Analysis (PHPStan Level 9):**
+  - Enable `declare(strict_types=1);` across 100% of `src/` and bring `SwooleWebSocketHandler` under PHPStan Level 9 with zero `@phpstan-ignore`.
+- **Core SRP Refactoring:**
+  - Decompose `Table`, `Request`, `TableGenerator`, and `AbstractInit` into 9 focused traits with zero breaking changes.
+- **Documentation Sync:**
+  - Audit and sync guides, READMEs, AI context files, and skills with the current codebase.
+
+---
 
 ## Version 5.19.0 - `connection-contracts` v2.0 Migration
 
