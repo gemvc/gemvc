@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\CLI\Commands;
 
 use Gemvc\CLI\AbstractInit;

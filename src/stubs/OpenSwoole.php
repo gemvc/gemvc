@@ -22,6 +22,7 @@ class Server
 
 class Request
 {
+    public int $fd;
     /** @var array<string, mixed> */
     public array $server;
     /** @var array<string, mixed> */
@@ -41,6 +42,41 @@ class Response
     public function status(int $code): void {}
     public function header(string $key, string $value): void {}
     public function end(string $data): void {}
+}
+
+namespace OpenSwoole\WebSocket;
+
+class Server extends \OpenSwoole\HTTP\Server
+{
+    public function push(int $fd, string $data, int $opcode = 1, bool $finish = true): bool {}
+    public function isEstablished(int $fd): bool {}
+    public function close(int $fd, bool $reset = false): bool {}
+}
+
+class Frame
+{
+    public int $fd;
+    public string $data;
+    public int $opcode;
+    public bool $finish;
+}
+
+namespace Swoole\WebSocket;
+
+class Server
+{
+    public function tick(int $interval, callable $callback): int|false {}
+    public function push(int $fd, string $data, int $opcode = 1, bool $finish = true): bool {}
+    public function isEstablished(int $fd): bool {}
+    public function close(int $fd, bool $reset = false): bool {}
+}
+
+class Frame
+{
+    public int $fd;
+    public string $data;
+    public int $opcode;
+    public bool $finish;
 }
 
 namespace Redis;

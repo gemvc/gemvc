@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\Database\Dialect;
 
 use PDO;

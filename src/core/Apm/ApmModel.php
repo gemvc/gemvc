@@ -1,4 +1,6 @@
 <?php
+
+declare(strict_types=1);
 namespace Gemvc\Core\Apm;
 
 use Gemvc\Core\Apm\ApmFactory;

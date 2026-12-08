@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\GraphQL;
 
 use Gemvc\Http\JsonResponse;

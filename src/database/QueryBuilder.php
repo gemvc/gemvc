@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Gemvc\Database;
 
 use Gemvc\Database\Query\Delete;
