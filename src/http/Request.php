@@ -6,15 +6,18 @@ namespace Gemvc\Http;
 
 use Gemvc\Helper\TypeChecker;
 use Gemvc\Helper\TypeHelper;
+use Gemvc\Http\Components\RequestAuthTrait;
+use Gemvc\Http\Components\RequestListFilterTrait;
 use Gemvc\Http\Components\RequestObjectMapper;
 use Gemvc\Http\Components\RequestSchemaValidator;
+use Gemvc\Http\Components\RequestValueAccessorsTrait;
 use Gemvc\Http\JWTToken;
 use Gemvc\Http\Response;
 use Gemvc\Http\JsonResponse;
 /**
  * Unified cross-server HTTP request (Apache, Nginx, FrankenPHP, OpenSwoole).
  *
- * Populated and sanitized by {@see StandardHttpRequest} or {@see SwooleRequest}.
+ * Populated and normalized by {@see StandardHttpRequest} or {@see SwooleRequest}.
  * - Schema validation (`gemvc/helper` TypeChecker; `?field` = optional; unlisted fields rejected):
  *   {@see definePostSchema()}, {@see defineGetSchema()}, {@see definePutSchema()}, {@see definePatchSchema()}, {@see validateStringPosts()}.
  * - Auth: {@see auth()} (401 missing token; 403 invalid token or wrong role), {@see userId()}, {@see userRole()}, {@see getJwtToken()}.
@@ -23,6 +26,10 @@ use Gemvc\Http\JsonResponse;
  */
 class Request
 {
+    use RequestAuthTrait;
+    use RequestListFilterTrait;
+    use RequestValueAccessorsTrait;
+
     public ?string $jwtTokenStringInHeader;
     public string $requestedUrl;
     public ?string $queryString;
@@ -180,367 +187,11 @@ class Request
         return $this->response;
     }
 
-    /**
-     * Authenticate (JWT) and optionally authorize against roles.
-     *
-     * On failure sets `$this->response` and returns false:
-     * - no token / cannot extract Authorization header → **401** Unauthorized
-     * - token present but invalid (verify fails: bad signature, expired, …) → **403** Forbidden
-     * - valid token, role not in `$authRules` → **403** Forbidden
-     *
-     * Prefer `ApiService::requireAuth()` / `SwooleApiService::requireAuth()` to guard a whole service.
-     *
-     * @param array<string>|null $authRules null/empty = auth only; otherwise one role must match
-     */
-    public function auth(?array $authRules=null): bool
-    {
-        if(!$this->authenticate())
-        {
-            return false;
-        }
-        if ($authRules && $this->token) {
-            $this->authorize($this->token,$authRules);
-            if(!$this->isAuthorized)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * @return null|string|false
-     * in case of Authenticated user with valid JWT Token return string role, otherwise return false and set $this->error and $this->response
-     */
-    public function userRole(): null|string|false
-    {
-        // Check if token exists
-        if (!$this->token) {
-            return $this->setErrorResponse(['JWT token not found. User is not authenticated.'], 401);
-        }
-        
-        // Verify token validity
-        if (!$this->token->isTokenValid) {
-            return $this->setErrorResponse(['Invalid JWT token. Authentication failed.'], 403);
-        }
-        
-        // Check if role is actually set
-        if (empty($this->token->role)) {
-            return $this->setErrorResponse(['User role not found in token.'], 403);
-        }
-        
-        return $this->token->role;
-    }
-
-    private function authenticate(): bool
-    {
-        $JWT = new JWTToken();
-        if($JWT->extractToken($this))
-        {
-            if (!$JWT->verify()) {
-                // Present but invalid token → 403 (distinct from 401 = missing/unextractable)
-                // Generic body: JWT library messages stay on JWTToken::$error for logs
-                $this->error = 'Invalid JWT token. Authentication failed.';
-                $this->response = Response::forbidden($this->error);
-                return false;
-            }
-            // Token extracted and verified successfully
-            $this->token = $JWT;
-            $this->isAuthenticated = true;
-            return true;
-        } else {
-            // Token extraction failed - no token found or invalid format
-            $this->error = $JWT->error ?? 'Authentication token not found or invalid';
-            $this->response = Response::unauthorized($this->error);
-            return false;
-        }
-    }
-
-
-    /**
-     * Authorize the user against a list of roles
-     *
-     * @param array<string> $roles Allowed roles
-     * @return bool Whether the user is authorized
-     */
-    private function authorize(JWTToken $token,array $roles): bool
-    {
-        if ($token->role !== null && strlen($token->role) > 0) {
-            $user_roles = array_map('trim', explode(',', $token->role));
-            foreach ($roles as $role) {
-                if (in_array($role, $user_roles, true)) {
-                    $this->isAuthorized = true;
-                    return true;
-                }
-            }
-        }
-        $this->isAuthorized = false;
-        $roleText = $token->role;
-        $this->error = "Role $roleText not allowed to perform this action";
-        // 403 Forbidden: the caller IS authenticated (valid token) but lacks the
-        // required role - distinct from 401 Unauthorized (no/invalid credentials),
-        // which is what authenticate() returns above.
-        $this->response = Response::forbidden($this->error);
-        return false;
-    }
-
-    /**
-     * you can use string,int,float,bool,array,json,email,date,integer,number,boolean,url,datetime,ip,ipv4,ipv6
-     * @param array<string> $searchableGetValues
-     * @example $this->request->filterable(['email'=>'email','name' => 'string'])
-     * @return bool with response
-     */
-    public function filterable(array $searchableGetValues): bool
-    {
-        if (isset($this->get["filter_by"])) {
-            $getFilterBy = $this->get["filter_by"];
-            if (is_string($getFilterBy) && strlen($getFilterBy) > 0) {
-                $split_where = explode(",", $getFilterBy); {
-                    foreach ($split_where as $item_string) {
-                        $inhalt = explode("=", $item_string);
-                        if (count($inhalt) == 2) {
-                            if (array_key_exists($inhalt[0], $searchableGetValues)) {
-                                if (TypeChecker::check($searchableGetValues[$inhalt[0]], $inhalt[1])) { {
-                                        $this->_arr_filterBy[$inhalt[0]] = $inhalt[1];
-                                    }
-                                } else {
-                                    $this->error .= "invalid search value type for" . $inhalt[0] . " , accepted type is: " . $searchableGetValues[$inhalt[0]];
-                                    $this->response = Response::badRequest($this->error);
-                                    return false;
-
-                                }
-                            }
-                        } else {
-                            $this->error .= "invalid search value type for" . $inhalt[0] . " , accepted type is: " . $searchableGetValues[$inhalt[0]];
-                            $this->response = Response::badRequest($this->error);
-                            return false;
-                        }
-                    }
-                }
-            }
-            if ($this->error) {
-                $this->response = Response::badRequest($this->error);
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * you can use string,int,float,bool,array,json,email,date,integer,number,boolean,url,datetime,ip,ipv4,ipv6
-     * @param array<string> $filterableGetValues
-     * @example $this->request->filterable(['email'=>'email','name' => 'string'])
-     * @return bool with response
-     */
-    public function findable(array $filterableGetValues): bool
-    {
-        if (isset($this->get["find_like"])) {
-            $getFindLike = $this->get["find_like"];
-            if (is_string($getFindLike) && strlen($getFindLike) > 0) {
-                $split_where = explode(",", $getFindLike); {
-                    foreach ($split_where as $item_string) {
-                        $inhalt = explode("=", $item_string);
-                        if (count($inhalt) == 2) {
-                            if (array_key_exists($inhalt[0], $filterableGetValues)) {
-                                if (TypeChecker::check($filterableGetValues[$inhalt[0]], $inhalt[1])) { {
-                                        $this->_arr_find_like[$inhalt[0]] = $inhalt[1];
-                                    }
-                                } else {
-                                    $this->error .= "invalid search value type for" . $inhalt[0] . " , accepted type is: " . $filterableGetValues[$inhalt[0]];
-                                }
-                            }
-                        } else {
-                            $this->error .= "invalid search value type for" . $inhalt[0] . " , accepted type is: " . $filterableGetValues[$inhalt[0]];
-                            $this->response = Response::badRequest($this->error);
-                            return false;
-                        }
-                    }
-                }
-            }
-            if ($this->error) {
-                $this->response = Response::badRequest($this->error);
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * @param array<string> $sortableGetValues
-     * @example $this->request->sortable(['email','id])
-     * @return bool  with response
-     */
-    public function sortable(array $sortableGetValues): bool
-    {
-        if (isset($this->get["sort_by_asc"])) {
-            if (is_string($this->get["sort_by_asc"]) && strlen($this->get["sort_by_asc"]) > 0) {
-                if (in_array($this->get["sort_by_asc"], $sortableGetValues)) {
-                    $this->_sort_by_asc = $this->get["sort_by_asc"];
-                } else {
-                    $this->error .= "invalid search value type for" . $this->get["sort_by_asc"];
-                    $this->response = Response::badRequest($this->error);
-                    return false;
-                }
-
-                if ($this->error) {
-                    $this->response = Response::badRequest($this->error);
-                    return false;
-                }
-            }
-        }
-        if (isset($this->get["sort_by"])) {
-            if (is_string($this->get["sort_by"]) && strlen($this->get["sort_by"]) > 0) {
-                if (in_array($this->get["sort_by"], $sortableGetValues)) {
-                    $this->_sort_by = $this->get["sort_by"];
-                } else {
-                    $this->error .= "invalid search value type for " . $this->get["sort_by"];
-                    $this->response = Response::badRequest($this->error);
-                    return false;
-                }
-                if ($this->error) { 
-                    $this->response = Response::badRequest($this->error);
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-
-    public function setPageNumber(): bool
-    {
-        if (isset($this->get["page_number"])) {
-            $get_page_number = $this->get["page_number"];
-            $result = is_numeric($get_page_number);
-            if ($result === false) {
-                $this->error .= "page_number shall be integer";
-                $this->response = Response::badRequest($this->error);
-                return false;
-            }
-            $number = (int) $get_page_number;
-            if ($number < 1) {
-                $this->error .= "per_number shall be positive, at least 1";
-                $this->response = Response::badRequest($this->error);
-                return false;
-            }
-            $this->_pageNumber = $number;
-        }
-        return true;
-    }
-
-    public function setPerPage(): bool
-    {
-        if (isset($this->get["per_page"])) {
-            $get_per_page = $this->get["per_page"];
-            if (!is_numeric($get_per_page)) {
-                $this->error .= "per_page shall be integer";
-                $this->response = Response::badRequest($this->error);
-                return false;
-            }
-            $result = (int) $get_per_page;
-            if ($result < 1) {
-                $this->error .= "per_page shall be positive, at least 1";
-                $this->response = Response::badRequest($this->error);
-                return false;
-            }
-            $this->_per_page = $result;
-        }
-        return true;
-    }
-
-    public function getPageNumber(): int
-    {
-        return $this->_pageNumber;
-    }
-
-    public function getPerPage(): int
-    {
-        return $this->_per_page;
-    }
-
-
-
-    /**
-     * Summary of getFilterable
-     * @return array<mixed>
-     */
-    public function getFilterable(): array
-    {
-        return $this->_arr_filterBy;
-    }
-
-    /**
-     * Summary of getFindable
-     * @return array<mixed>
-     */
-    public function getFindable(): array
-    {
-        return $this->_arr_find_like;
-    }
-
-
-    /**
-     * return sort by
-     * @return string|null
-     */
-    public function getSortable(): string|null
-    {
-        return $this->_sort_by;
-    }
-
-    /**
-     * return sort by asc
-     * @return string|null
-     */
-    public function getSortableAsc(): string|null
-    {
-        return $this->_sort_by_asc;
-    }
-
+    // Auth, JWT, and list filtering/pagination methods live in RequestAuthTrait and RequestListFilterTrait.
 
     public function __get(string $name): mixed
     {
         return $this->$name;
-    }
-
-    public function getJwtToken(): JWTToken|null
-    {
-        return $this->token;
-    }
-
-    public function setJwtToken(JWTToken $jwtToken): bool
-    {
-        if (!$jwtToken->verify()) {
-            return false;
-        }
-        $this->token = $jwtToken;
-        $this->isAuthenticated = true;
-        return true;
-    }
-
-    /**
-     * @return int|null|false     
-     * in case of Authenticated user with valid JWT Token return int user_id, otherwise return false and set $this->error and $this->response
-     */
-    public function userId(): null|int|false
-    {
-        // Check if token exists
-        if (!$this->token) {
-            return $this->setErrorResponse(['JWT token not found. User is not authenticated.'], 401);
-        }
-        
-        // Verify token validity
-        if (!$this->token->isTokenValid) {
-            return $this->setErrorResponse(['Invalid JWT token. Authentication failed.'], 403);
-        }
-        
-        // Check if user_id is actually set and valid
-        // @phpstan-ignore-next-line
-        if (!isset($this->token->user_id) || !is_numeric($this->token->user_id)) {
-            return $this->setErrorResponse(['User ID not found or invalid in token.'], 403);
-        }
-        
-        return $this->token->user_id;
     }
 
     public function getError(): string|null
@@ -640,112 +291,7 @@ class Request
         return $this->methodName ?? 'index';
     }
 
-    public function intValuePost(string $key): int|false
-    {
-        if (!isset($this->post[$key]) || empty($this->post[$key]) || !is_numeric($this->post[$key])) {
-            return $this->setErrorResponse(["Post parameter '$key' is required and must be of type integer"], 400);
-        }
-        return (int) $this->post[$key];
-    }
-
-    public function floatValuePost(string $key): float|false    
-    {
-        if (!isset($this->post[$key]) || empty($this->post[$key]) || !is_numeric($this->post[$key])) {
-            return $this->setErrorResponse(["Post parameter '$key' is required and must be of type float"], 400);
-        }
-        return (float) $this->post[$key];
-    }
-
-    public function intValueGet(string $key): int|false 
-    {
-        if (!isset($this->get[$key]) || empty($this->get[$key]) || !is_numeric($this->get[$key])) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type integer"], 400);
-        }
-        return (int) $this->get[$key];
-    }
-
-    public function floatValueGet(string $key): float|false 
-    {
-        if (!isset($this->get[$key]) || empty($this->get[$key]) || !is_numeric($this->get[$key])) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type float"], 400);
-        }
-        return (float) $this->get[$key];
-    }
-
-    /**
-     * Returns a required POST string. Sets `$this->response` (400) and returns false on failure.
-     */
-    public function stringValuePost(string $key): string|false
-    {
-        if (!isset($this->post[$key]) || !TypeChecker::check('string', $this->post[$key])) {
-            return $this->setErrorResponse(["Post parameter '$key' is required and must be of type string"], 400);
-        }
-        /** @var string $value */
-        $value = $this->post[$key];
-        return $value;
-    }
-
-    /**
-     * Returns a required GET string. Sets `$this->response` (400) and returns false on failure.
-     */
-    public function stringValueGet(string $key): string|false
-    {
-        if (!is_array($this->get) || !isset($this->get[$key]) || !TypeChecker::check('string', $this->get[$key])) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type string"], 400);
-        }
-        /** @var string $value */
-        $value = $this->get[$key];
-        return $value;
-    }
-
-    /**
-     * Returns a validated decimal string (fixed precision). Validation via gemvc/helper TypeChecker.
-     *
-     * @param string $type Schema type, e.g. decimal or decimal:12,4
-     */
-    public function decimalValuePost(string $key, string $type = 'decimal'): string|false
-    {
-        if (!isset($this->post[$key])) {
-            return $this->setErrorResponse(["Post parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        if (!TypeChecker::check($type, $this->post[$key])) {
-            return $this->setErrorResponse(["Post parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        $normalized = $this->decimalValueToString($this->post[$key]);
-        if ($normalized === false) {
-            return $this->setErrorResponse(["Post parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        return $normalized;
-    }
-
-    /**
-     * @param string $type Schema type, e.g. decimal or decimal:12,4
-     */
-    public function decimalValueGet(string $key, string $type = 'decimal'): string|false
-    {
-        if (!isset($this->get[$key])) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        $value = $this->get[$key];
-        if (is_array($value)) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        if (!TypeChecker::check($type, $value)) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        $normalized = $this->decimalValueToString($value);
-        if ($normalized === false) {
-            return $this->setErrorResponse(["Get parameter '$key' is required and must be of type decimal"], 400);
-        }
-
-        return $normalized;
-    }
+    // Typed GET/POST scalar and decimal accessors live in RequestValueAccessorsTrait.
 
     /**
      * @param  array<string> $toValidatePost Define Post Schema to validation
@@ -981,10 +527,4 @@ class Request
 
         return true;
     }
-
-    private function decimalValueToString(mixed $value): string|false
-    {
-        return RequestSchemaValidator::decimalValueToString($value);
-    }
-
 }
