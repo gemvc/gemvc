@@ -28,7 +28,7 @@ class Index extends ApiService
      */
     public function index(): JsonResponse
     {
-        return new IndexController($this->request)->index();
+        return (new IndexController($this->request))->index();
     }
 
     /**
@@ -39,7 +39,7 @@ class Index extends ApiService
      */
     public function document(): HtmlResponse
     {
-        return new IndexController($this->request)->document();
+        return (new IndexController($this->request))->document();
     }
 
     /**
@@ -52,7 +52,7 @@ class Index extends ApiService
      */
     public function developer(): HtmlResponse
     {
-        return new IndexController($this->request)->developer();
+        return (new IndexController($this->request))->developer();
     }
 
     /**
@@ -65,7 +65,7 @@ class Index extends ApiService
      */
     public function logo(): JsonResponse
     {
-        return new IndexController($this->request)->logo();
+        return (new IndexController($this->request))->logo();
     }
 
     /**
@@ -78,7 +78,7 @@ class Index extends ApiService
      */
     public function favicon(): HtmlResponse
     {
-        return new IndexController($this->request)->favicon();
+        return (new IndexController($this->request))->favicon();
     }
 
     /**

@@ -25,6 +25,14 @@ class HtmlResponse implements ResponseInterface
     }
 
     /**
+     * Get the HTTP status code of this HTML response.
+     */
+    public function getStatusCode(): int
+    {
+        return $this->status;
+    }
+
+    /**
      * Show the response in Swoole
      * 
      * @param \OpenSwoole\HTTP\Response $response The Swoole response object

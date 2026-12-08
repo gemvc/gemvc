@@ -41,7 +41,7 @@ class ApiService
      * @deprecated Use $errors array and GemvcError instead
      * Kept for backward compatibility - will be removed in future version
      */
-    public ?string $error;
+    public ?string $error = null;
 
     /**
      * @var array<GemvcError>
@@ -105,8 +105,8 @@ class ApiService
      */
     public function index(): JsonResponse
     {
-        $name = get_class($this);
-        $name = explode('\\', $name)[2];
+        $parts = explode('\\', static::class);
+        $name = end($parts);
         return Response::success("welcome to $name service");
     }
 
@@ -198,8 +198,10 @@ class ApiService
 
             $contentTypeStr = is_string($contentType) ? $contentType : '';
             if ($contentTypeStr !== '' && strpos(strtolower($contentTypeStr), 'application/json') !== false) {
-                $rawInput = file_get_contents('php://input');
-                if (!empty($rawInput)) {
+                $rawInput = $this->request->rawBody !== ''
+                    ? $this->request->rawBody
+                    : file_get_contents('php://input');
+                if (is_string($rawInput) && $rawInput !== '') {
                     $jsonData = json_decode($rawInput, true);
                     if (json_last_error() === JSON_ERROR_NONE && is_array($jsonData)) {
                         $this->request->post = $jsonData;

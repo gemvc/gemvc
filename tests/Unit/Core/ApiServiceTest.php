@@ -324,9 +324,7 @@ class ApiServiceTest extends TestCase
         $response = $service->index();
         
         $this->assertIsString($response->data);
-        // The index() method extracts class name from index 2 of namespace
-        // For Tests\Unit\Core\TestApiService, index 2 is "Core"
-        $this->assertStringContainsString('Core', (string)$response->data);
+        $this->assertStringContainsString('TestApiService', (string)$response->data);
         $this->assertStringContainsString('service', (string)$response->data);
     }
     
