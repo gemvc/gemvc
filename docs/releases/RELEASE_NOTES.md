@@ -1,6 +1,22 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.19.2...5.20.0
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.0...5.20.1
 # GEMVC Framework - Release Notes
+
+## Version 5.20.1 - Ecosystem Response & Documentation Package Discovery
+
+**Release Date**: 8 December 2026
+
+**Type**: Patch release (100% backward-compatible)
+
+**Tag**: `5.20.1`
+
+### Highlights
+
+- **Composer `suggest` & Ecosystem Guide (`composer.json`, `docs/guides/ecosystem.md`):**
+  - Advertise all 7 newly published pluggable packages on Packagist: `gemvc/documentation`, `gemvc/response-toon`, `gemvc/response-file`, `gemvc/response-csv`, `gemvc/response-xml`, `gemvc/response-ai`, and `gemvc/response-grpc`.
+  - Verified full suite: PHPStan Level 9 (`0 errors`) and PHPUnit (`1,818 tests, 4,488 assertions`).
+
+---
 
 ## Version 5.20.0 - Pluggable Response Contracts & Default `gemvc/response-json` Package
 
