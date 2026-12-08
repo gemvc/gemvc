@@ -1,0 +1,7 @@
+{
+  "response_code": 210,
+  "message": "deleted",
+  "count": 1,
+  "service_message": "User deleted successfully",
+  "data": 1
+}

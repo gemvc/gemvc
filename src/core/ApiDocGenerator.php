@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Gemvc\Core;
 
+use Gemvc\Core\Documentation\MockResponseFileLoader;
+use Gemvc\Core\Documentation\ResponseExampleResolver;
 use Gemvc\Helper\ProjectHelper;
 use Gemvc\Response\Contracts\DocumentableResponseInterface;
 use Gemvc\Response\Contracts\ResponseDocSpec;
@@ -310,10 +312,65 @@ class ApiDocGenerator
             }
         }
 
-        // Add response documentation via DocumentableResponseInterface (when return type implements it) or JSON fallback
-        $mockData = method_exists($class->getName(), 'mockResponse')
-            ? $class->getName()::mockResponse($method->getName())
-            : [];
+        // 1. Primary convention: app/mockResponse/{Service}/{method}.{ext}
+        $defaultSpec = $this->resolveDocumentableResponseSpec($method, []);
+        $preferredSyntax = $defaultSpec?->syntaxHint;
+        $mockDir = dirname($this->apiPath) . DIRECTORY_SEPARATOR . 'mockResponse';
+
+        $mockFile = MockResponseFileLoader::load(
+            $class->getShortName(),
+            $method->getName(),
+            is_dir($mockDir) ? $mockDir : null,
+            $preferredSyntax,
+        );
+
+        if ($mockFile !== null) {
+            $filePayload = $mockFile['extension'] === 'json'
+                ? (json_decode($mockFile['content'], true) ?? $mockFile['content'])
+                : $mockFile['content'];
+
+            $docSpec = $this->resolveDocumentableResponseSpec($method, $filePayload);
+            if ($docSpec !== null) {
+                $details['response'] = $docSpec->exampleBody;
+                $details['response_media_type'] = $docSpec->mediaType;
+                $details['response_syntax'] = $docSpec->syntaxHint;
+                $details['response_is_streaming'] = $docSpec->isStreaming;
+                $details['response_is_binary'] = $docSpec->isBinary;
+                if ($docSpec->headers !== []) {
+                    $details['response_headers'] = $docSpec->headers;
+                }
+            } else {
+                $details['response'] = $mockFile['content'];
+                $details['response_syntax'] = $mockFile['extension'];
+                $details['response_media_type'] = $mockFile['extension'] === 'json' ? 'application/json' : 'text/plain';
+            }
+
+            return $details;
+        }
+
+        // 2. Legacy PHP mockResponse() / app/response_example fallback (emits E_USER_DEPRECATED when overridden)
+        $hasUserOverride = $this->hasUserMockResponseOverride($class);
+        if ($hasUserOverride) {
+            @trigger_error(
+                sprintf(
+                    '%s::mockResponse() is deprecated since GEMVC 5.21.0 and will be removed in 6.0.0; place a mock file in app/mockResponse/%s/%s.{ext} instead.',
+                    $class->getMethod('mockResponse')->getDeclaringClass()->getName(),
+                    $class->getShortName(),
+                    $method->getName(),
+                ),
+                E_USER_DEPRECATED,
+            );
+        }
+
+        // For non-JSON DocumentableResponseInterface without a user PHP override, prefer raw Table payload inference
+        if (!$hasUserOverride && $defaultSpec !== null && $defaultSpec->syntaxHint !== ResponseDocSpec::SYNTAX_JSON) {
+            $rawInferred = ResponseExampleResolver::inferRawPayload($class->getName(), $method->getName());
+            $mockData = $rawInferred ?? [];
+        } else {
+            $mockData = method_exists($class->getName(), 'mockResponse')
+                ? $class->getName()::mockResponse($method->getName())
+                : [];
+        }
 
         $docSpec = $this->resolveDocumentableResponseSpec($method, $mockData);
         if ($docSpec !== null) {
@@ -334,11 +391,28 @@ class ApiDocGenerator
     }
 
     /**
+     * @param ReflectionClass<T> $class
+     */
+    private function hasUserMockResponseOverride(ReflectionClass $class): bool
+    {
+        if (!$class->hasMethod('mockResponse')) {
+            return false;
+        }
+
+        $declaring = $class->getMethod('mockResponse')->getDeclaringClass()->getName();
+        return !in_array($declaring, self::FRAMEWORK_SERVICE_CLASSES, true);
+    }
+
+    /**
      * Resolve a {@see ResponseDocSpec} from the service method's declared return type when it implements
      * {@see DocumentableResponseInterface} (supports JSON, HTML, TOON, XML, CSV, File, AI Streaming, GraphQL, gRPC).
      */
     private function resolveDocumentableResponseSpec(ReflectionMethod $method, mixed $example): ?ResponseDocSpec
     {
+        if ($example instanceof ResponseDocSpec) {
+            return $example;
+        }
+
         $returnType = $method->getReturnType();
         if (!($returnType instanceof ReflectionNamedType) || $returnType->isBuiltin()) {
             return null;

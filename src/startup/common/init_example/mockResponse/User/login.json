@@ -1,0 +1,10 @@
+{
+  "response_code": 200,
+  "message": "OK",
+  "count": 1,
+  "service_message": "Login successful",
+  "data": {
+    "access_token": "<access_token>",
+    "refresh_token": "<refresh_token>"
+  }
+}

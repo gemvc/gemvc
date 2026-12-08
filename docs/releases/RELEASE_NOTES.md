@@ -1,6 +1,29 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.2...5.20.3
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.3...5.21.0
 # GEMVC Framework - Release Notes
+
+## Version 5.21.0 - Convention-Based `app/mockResponse/{Service}/{method}.{ext}` & Legacy `mockResponse()` Deprecation
+
+**Release Date**: 8 December 2026
+
+**Type**: Minor release (100% backward-compatible in `5.x`)
+
+**Tag**: `5.21.0`
+
+### Highlights
+
+- **Convention-Based `app/mockResponse/{Service}/{method}.{ext}` (`MockResponseFileLoader`):**
+  - Drop format-native mock files per service folder matching the method's `DocumentableResponseInterface` return type (`create.json`, `catalog.toon`, `export.csv`, `feed.xml`, `page.html`, `chat.sse`, `stream.ndjson`, `getUser.proto`) — no `mockResponse()` method needed at the bottom of Service classes.
+  - Strictly validated against path traversal, symlinks, and oversized payloads (64 KB cap).
+  - Scaffolded automatically on `gemvc init` (`AbstractInit` + `init_example/mockResponse/User/`) and removed 67 lines of `mockResponse()` boilerplate from `init_example/api/User.php`.
+  - Also shipped in standalone **`gemvc/documentation` `v1.1.0`**.
+- **Format-Aware Zero-Config CRUD Inference (`ResponseExampleResolver::inferRawPayload()`):**
+  - Non-JSON `DocumentableResponseInterface` endpoints (`ToonResponse`, `CsvResponse`, `XmlResponse`) automatically receive clean, envelope-free `Table::payloadFields()` rows when no mock file is present.
+- **Smooth `5.x → 6.0` Deprecation Path:**
+  - `ApiService::mockResponse()` subclass overrides and `app/response_example/{Short}.{method}.json` continue to work in `5.x`, are marked `@deprecated since 5.21.0`, and emit `E_USER_DEPRECATED` during documentation generation to guide migration before removal in `6.0.0`.
+- **Documentation Sync:** Updated `api-documentation.md`, `api.md`, `CANONICAL.md`, and `llms.txt`.
+
+---
 
 ## Version 5.20.3 - Web Dispatch Security Hardening
 

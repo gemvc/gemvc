@@ -138,55 +138,52 @@ public function list(): JsonResponse
 
 ---
 
-## Mock Responses
+## Mock Responses (`app/mockResponse/{Service}/{method}.{ext}`)
 
-Documentation shows **one** example per method: the return value of `$class::mockResponse($method)`. The generator does not scan folders.
+You do **not** need to write a `mockResponse()` method at the bottom of your Service classes.
 
-**Precedence** (no merge):
+GEMVC resolves documentation examples automatically in **3 layers**:
 
-1. A subclass `mockResponse()` that returns a non-empty array (or `[]` without calling `parent::`) — PHP wins.
-2. Else `parent::mockResponse()` / inherited base: `app/response_example/{ApiShortName}.{method}.json` if valid.
-3. Else safe inference from `Table::payloadFields()` when the method is `create|read|list|update` and `App\Table\{ShortName}Table` exists. Create/update inference follows GEMVC's standard CRUD Model convention (`Response::created($this)` / `Response::updated($instance)`), not a compiler-enforced guarantee — custom shapes need a fixture or `mockResponse()` override. **`delete` is not inferred:** standard delete operations return the deleted identifier (`deleteByIdQuery(): int|string|null` → `Response::deleted($id)`), not a Table payload row.
-4. Else `[]`.
+1. **Convention-based per-service mock files (`app/mockResponse/{Service}/{method}.{ext}` — primary):**
+   Place a format-native file matching your method's return type (`DocumentableResponseInterface`):
+   ```text
+   app/mockResponse/
+   ├── User/
+   │   ├── create.json        ← JsonResponse
+   │   └── login.json
+   ├── AiAgent/
+   │   ├── catalog.toon       ← ToonResponse (gemvc/response-toon)
+   │   └── chat.sse           ← AiStreamResponse (gemvc/response-ai)
+   ├── Report/
+   │   ├── export.csv         ← CsvResponse (gemvc/response-csv)
+   │   └── feed.xml           ← XmlResponse (gemvc/response-xml)
+   └── GrpcUser/
+       └── getUser.proto      ← GrpcResponse (gemvc/response-grpc)
+   ```
+   When `app/mockResponse/{Service}/{method}.{ext}` exists, it is loaded and formatted automatically when documentation is rendered (both in `/api/index/document` and `gemvc/documentation` HTML / OpenAPI 3.1 / Postman 2.1).
+2. **Zero-config `Table::payloadFields()` inference (no file required for CRUD):**
+   When no mock file exists and `App\Table\{ShortName}Table` exists, `create|read|list|update` automatically infer example rows from `Table::payloadFields()` — wrapped in a JSON envelope for `JsonResponse`, or passed as raw payload rows to `ToonResponse`, `CsvResponse`, and `XmlResponse`!
+3. **Legacy 5.x fallbacks (`@deprecated since 5.21.0` — removed in `6.0.0`):**
+   - `ApiService::mockResponse(string $method): array` subclass overrides
+   - `app/response_example/{ShortName}.{method}.json`
+   Both continue to work in `5.x` and emit `E_USER_DEPRECATED` during documentation generation to guide migration to `app/mockResponse/{Service}/{method}.{ext}`.
 
-### Optional JSON fixtures
-
-Manually authored **fake** success envelopes (not captured traffic, not real JWTs):
-
-```text
-app/response_example/User.create.json
-app/response_example/Auth.login.json
-```
+### Example JSON mock file (`app/mockResponse/User/login.json`)
 
 ```json
 {
-  "response_code": 201,
-  "message": "created",
+  "response_code": 200,
+  "message": "OK",
   "count": 1,
-  "service_message": "User created successfully",
+  "service_message": "Login successful",
   "data": {
-    "id": 1,
-    "name": "Example User",
-    "email": "user@example.com"
+    "access_token": "<access_token>",
+    "refresh_token": "<refresh_token>"
   }
 }
 ```
 
-Use placeholders for secrets: `"access_token": "<access_token>"`. Files are optional. Invalid JSON or a CRUD file that exposes non-payload fields (e.g. `password`) is ignored (no example), not a 500.
-
-Partial PHP override:
-
-```php
-public static function mockResponse(string $method): array
-{
-    if ($method === 'login') {
-        return [ /* explicit */ ];
-    }
-    return parent::mockResponse($method);
-}
-```
-
-Custom `match` without `parent::` is unchanged.
+Use placeholders for secrets (`"<access_token>"`). Never store real tokens or captured production traffic.
 
 ---
 

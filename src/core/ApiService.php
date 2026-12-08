@@ -212,11 +212,11 @@ class ApiService
     }
 
     /**
-     * Documentation example for one API method.
+     * Legacy documentation example hook for one API method.
      *
-     * Override in a subclass to supply a PHP example (always wins).
-     * Otherwise: app/response_example/{ShortName}.{method}.json, then safe create/read/list/update inference, then [].
-     *
+     * @deprecated since 5.21.0 Place format-native mock files in `app/mockResponse/{Service}/{method}.{ext}`
+     *             (e.g. `app/mockResponse/User/create.json`, `app/mockResponse/Agent/catalog.toon`) or rely on
+     *             automatic `Table::payloadFields()` inference. `mockResponse()` will be removed in 6.0.0.
      * @return array<string, mixed>
      */
     public static function mockResponse(string $method): array

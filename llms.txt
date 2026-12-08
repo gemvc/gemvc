@@ -34,6 +34,6 @@
 - docs/guides/openswoole.md: OpenSwoole isolation, Hyperf pooling, no-`die()`, FAQ
 - docs/guides/frankenphp.md: FrankenPHP classic + worker, Caddyfile security
 - docs/guides/apm.md: Pluggable APM (`gemvc/apm-contracts`)
-- docs/guides/api-documentation.md: Auto `@http` docs, Postman export, `app/response_example/` fixtures
+- docs/guides/api-documentation.md: Sanitization-driven Auto-Docs, `gemvc/documentation` (OpenAPI 3.1 + Postman 2.1), `gemvc/response-contracts`, `app/mockResponse/{Service}/{method}.{ext}`
 - docs/releases/RELEASE_NOTES.md: Narrative release notes (what/why/migration)
 - docs/releases/CHANGELOG.md: Version history

@@ -8,10 +8,12 @@ use Gemvc\Helper\ProjectHelper;
 use ReflectionClass;
 
 /**
- * Loads developer-owned fake JSON response examples.
+ * Loads legacy developer-owned fake JSON response examples.
  *
  * Files: {app}/response_example/{ApiShortName}.{method}.json
  * Does not capture HTTP traffic, open PDO, or execute API methods.
+ *
+ * @deprecated since 5.21.0 Place format-native mock files in `app/mockResponse/{Service}/{method}.{ext}` instead. Will be removed in 6.0.0.
  */
 final class ResponseExampleLoader
 {
@@ -60,6 +62,18 @@ final class ResponseExampleLoader
         $candidate = $root . DIRECTORY_SEPARATOR . $filename;
         if (!is_file($candidate)) {
             return ResponseExampleLoadResult::missing();
+        }
+
+        if ($examplesDir === null) {
+            @trigger_error(
+                sprintf(
+                    'Legacy response example file "app/response_example/%s" is deprecated since GEMVC 5.21.0 and will be removed in 6.0.0; move it to "app/mockResponse/%s/%s.json".',
+                    $filename,
+                    $short,
+                    $method,
+                ),
+                E_USER_DEPRECATED,
+            );
         }
 
         $realFile = realpath($candidate);

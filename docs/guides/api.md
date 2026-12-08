@@ -258,7 +258,7 @@ Enables controller spans when `APM_TRACE_CONTROLLER=1` — [apm.md](apm.md).
 
 ## Auto documentation
 
-PHPDoc on methods feeds `/api/index/document` + Postman:
+Sanitization schemas + PHPDoc + return-type `DocumentableResponseInterface` feed `/api/index/document` and standalone `gemvc/documentation` (HTML + OpenAPI 3.1 + Postman 2.1):
 
 ```php
 /**
@@ -267,8 +267,8 @@ PHPDoc on methods feeds `/api/index/document` + Postman:
  * @example /api/User/create
  */
 public function create(): JsonResponse { ... }
-
-public static function mockResponse(string $method): array { ... }  // optional; or app/response_example/{Short}.{method}.json
+// Optional mock file: app/mockResponse/User/create.json (or .toon / .csv / .xml / .sse / .proto matching return type)
+// CRUD methods (create/read/list/update) infer automatically from Table::payloadFields() with zero mock files!
 ```
 
 Details: [api-documentation.md](api-documentation.md).

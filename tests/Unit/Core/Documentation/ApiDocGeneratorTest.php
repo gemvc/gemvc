@@ -348,6 +348,97 @@ PHP);
         $this->assertFalse($endpoint['response_is_binary'] ?? true);
     }
 
+    public function testMockResponseFolderConventionAndLegacyDeprecationNotices(): void
+    {
+        mkdir($this->tempRoot . '/app/mockResponse/DocGenFileMock', 0777, true);
+        file_put_contents(
+            $this->tempRoot . '/app/mockResponse/DocGenFileMock/catalog.toon',
+            "products[2]{id,name}:\n  1,Keyboard\n  2,Mouse",
+        );
+
+        mkdir($this->tempRoot . '/app/response_example', 0777, true);
+        file_put_contents(
+            $this->tempRoot . '/app/response_example/DocGenFileMock.oldJson.json',
+            '{"response_code":200,"message":"OK","data":{"legacy":true}}',
+        );
+
+        $this->writeApiFixture('DocGenToonType', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Api;
+use Gemvc\Response\Contracts\DocumentableResponseInterface;
+use Gemvc\Response\Contracts\ResponseDocSpec;
+use Gemvc\Response\Contracts\ResponseInterface;
+final class DocGenToonType implements ResponseInterface, DocumentableResponseInterface {
+    public function getStatusCode(): int { return 200; }
+    public function getContentType(): string { return self::mediaType(); }
+    public function getHeaders(): array { return ['Content-Type' => self::mediaType()]; }
+    public function show(): void {}
+    public function showSwoole(object $response): void {}
+    public static function mediaType(): string { return 'text/toon'; }
+    public static function documentExample(mixed $example, int $statusCode = 200): ResponseDocSpec {
+        $body = is_string($example) && $example !== '' ? $example : 'empty: true';
+        return new ResponseDocSpec(self::mediaType(), ResponseDocSpec::SYNTAX_TOON, $body, $statusCode);
+    }
+}
+PHP);
+
+        $this->writeApiFixture('DocGenFileMock', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Api;
+use Gemvc\Core\ApiService;
+use Gemvc\Http\JsonResponse;
+use Gemvc\Http\Response;
+class DocGenFileMock extends ApiService {
+    /**
+     * @http GET
+     * @description Loaded from app/mockResponse/DocGenFileMock/catalog.toon
+     */
+    public function catalog(): DocGenToonType {
+        return new DocGenToonType();
+    }
+
+    /**
+     * @http GET
+     * @description Falls back to legacy app/response_example
+     */
+    public function oldJson(): JsonResponse {
+        return Response::success([]);
+    }
+}
+PHP);
+
+        $deprecations = [];
+        set_error_handler(static function (int $errno, string $errstr) use (&$deprecations): bool {
+            if ($errno === E_USER_DEPRECATED) {
+                $deprecations[] = $errstr;
+                return true;
+            }
+            return false;
+        });
+
+        try {
+            $docs = (new ApiDocGenerator($this->tempRoot . '/app/api'))->generate();
+        } finally {
+            restore_error_handler();
+        }
+
+        $endpoints = $docs['docGenFileMock']['endpoints'];
+
+        // 1. Convention file app/mockResponse/DocGenFileMock/catalog.toon loaded directly
+        $this->assertSame(
+            "products[2]{id,name}:\n  1,Keyboard\n  2,Mouse",
+            $endpoints['catalog']['response'] ?? null,
+        );
+        $this->assertSame('toon', $endpoints['catalog']['response_syntax'] ?? null);
+
+        // 2. Legacy app/response_example still works in 5.x AND emits E_USER_DEPRECATED
+        $this->assertStringContainsString('"legacy": true', $endpoints['oldJson']['response'] ?? '');
+        $this->assertNotEmpty($deprecations);
+        $this->assertStringContainsString('app/mockResponse/DocGenFileMock/oldJson.json', implode("\n", $deprecations));
+    }
+
     private function writeApiFixture(string $className, string $code): void
     {
         $path = $this->tempRoot . '/app/api/' . $className . '.php';

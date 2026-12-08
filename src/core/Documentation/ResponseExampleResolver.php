@@ -25,6 +25,22 @@ final class ResponseExampleResolver
      */
     public static function resolve(string $apiClass, string $method, ?string $examplesDir = null, ?string $tableClass = null): array
     {
+        if ($examplesDir === null) {
+            try {
+                $short = (new ReflectionClass($apiClass))->getShortName();
+                $modern = MockResponseFileLoader::load($short, $method, null, 'json');
+                if ($modern !== null && $modern['extension'] === 'json') {
+                    $decoded = json_decode($modern['content'], true);
+                    if (is_array($decoded) && $decoded !== [] && !array_is_list($decoded)) {
+                        /** @var array<string, mixed> $decoded */
+                        return $decoded;
+                    }
+                }
+            } catch (\ReflectionException) {
+                // Fall through
+            }
+        }
+
         $loaded = ResponseExampleLoader::load($apiClass, $method, $examplesDir);
         if ($loaded->isOk() && is_array($loaded->data)) {
             if (!self::validateFixture($method, $loaded->data, $apiClass, $tableClass)) {
@@ -39,6 +55,29 @@ final class ResponseExampleResolver
 
         $inferred = self::infer($apiClass, $method, $tableClass);
         return $inferred ?? [];
+    }
+
+    /**
+     * Infer raw payload (without JSON envelope) from `App\Table\{ShortName}Table::payloadFields()`
+     * for non-JSON `DocumentableResponseInterface` formats (`ToonResponse`, `CsvResponse`, `XmlResponse`).
+     *
+     * @param class-string $apiClass
+     * @param class-string|null $tableClass
+     * @return array<int|string, mixed>|null
+     */
+    public static function inferRawPayload(string $apiClass, string $method, ?string $tableClass = null): ?array
+    {
+        if (!in_array($method, self::PAYLOAD_EXAMPLE_METHODS, true)) {
+            return null;
+        }
+
+        $resolved = self::resolveTableClass($apiClass, $tableClass);
+        if ($resolved === null) {
+            return null;
+        }
+
+        $row = self::exampleRow($resolved);
+        return $method === 'list' ? [$row] : $row;
     }
 
     /**
