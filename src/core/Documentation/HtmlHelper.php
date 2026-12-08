@@ -40,8 +40,9 @@ class HtmlHelper
      */
     public function generateMethodIcon(string $method): string
     {
-        $methodClass = $this->getMethodClass($method);
-        return "<span class=\"method-icon method-{$methodClass}\">{$method}</span>";
+        $methodClass = htmlspecialchars($this->getMethodClass($method), ENT_QUOTES, 'UTF-8');
+        $safeMethod = htmlspecialchars($method, ENT_QUOTES, 'UTF-8');
+        return "<span class=\"method-icon method-{$methodClass}\">{$safeMethod}</span>";
     }
 
     /**
@@ -52,8 +53,9 @@ class HtmlHelper
      */
     public function generateMethodBadge(string $method): string
     {
-        $methodClass = $this->getMethodClass($method);
-        return "<span class=\"method method-{$methodClass}\">{$method}</span>";
+        $methodClass = htmlspecialchars($this->getMethodClass($method), ENT_QUOTES, 'UTF-8');
+        $safeMethod = htmlspecialchars($method, ENT_QUOTES, 'UTF-8');
+        return "<span class=\"method method-{$methodClass}\">{$safeMethod}</span>";
     }
 
     /**
@@ -66,10 +68,11 @@ class HtmlHelper
     public function generateEndpointHeader(string $method, string $url): string
     {
         $methodBadge = $this->generateMethodBadge($method);
+        $safeUrl = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
         return <<<HTML
             <div class="endpoint-header">
                 {$methodBadge}
-                <span class="url">{$url}</span>
+                <span class="url">{$safeUrl}</span>
             </div>
         HTML;
     }
@@ -83,13 +86,14 @@ class HtmlHelper
      */
     public function generateServiceNavigation(string $serviceName, string $methodsHtml): string
     {
+        $safeService = htmlspecialchars($serviceName, ENT_QUOTES, 'UTF-8');
         return <<<HTML
             <div class="tree-item">
                 <div class="service-name" onclick="toggleService(this)">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M9 18l6-6-6-6"/>
                     </svg>
-                    {$serviceName}
+                    {$safeService}
                 </div>
                 <div class="service-methods" style="display: none;">
                     {$methodsHtml}
@@ -108,13 +112,16 @@ class HtmlHelper
      */
     public function generateMethodNavigation(string $serviceName, string $methodName, string $method): string
     {
-        $methodClass = $this->getMethodClass($method);
         $methodIcon = $this->generateMethodIcon($method);
-        
+        $safeService = htmlspecialchars($serviceName, ENT_QUOTES, 'UTF-8');
+        $safeMethod = htmlspecialchars($methodName, ENT_QUOTES, 'UTF-8');
+        $jsService = htmlspecialchars(json_encode($serviceName) ?: '""', ENT_QUOTES, 'UTF-8');
+        $jsMethod = htmlspecialchars(json_encode($methodName) ?: '""', ENT_QUOTES, 'UTF-8');
+
         return <<<HTML
-            <div class="method-item" onclick="showEndpoint('{$serviceName}', '{$methodName}')">
+            <div class="method-item" onclick="showEndpoint({$jsService}, {$jsMethod})" data-service="{$safeService}" data-method="{$safeMethod}">
                 {$methodIcon}
-                {$methodName}
+                {$safeMethod}
             </div>
         HTML;
     }

@@ -1,6 +1,29 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.19.0...5.19.1
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.19.1...5.19.2
 # GEMVC Framework - Release Notes
+
+## Version 5.19.2 - Sanitization-Driven Auto-Documentation & DocGenerator Hardening
+
+**Release Date**: 8 December 2026
+
+**Type**: Patch release (100% backward-compatible)
+
+**Tag**: `5.19.2`
+
+### Highlights
+
+- **Complete Sanitization → Auto-Documentation Pipeline (`ApiDocGenerator`):**
+  - Extract body schemas from `definePostSchema()`, `definePutSchema()`, `definePatchSchema()`, `validateOrFail()`, and `validatePosts()`, enriched with string length constraints from `validateStringPosts()` / `validateStringOrFail()`.
+  - Fix `sortable([...])` parsing to support both canonical list syntax (`['id', 'name', 'price']`) and associative syntax, and extract `filterable()` / `findable()` / `sortable()` on any service method (not only `list`).
+  - Align class/method discovery with `ApiRequestDispatcher` (skip abstract/non-`ApiService` classes, magic `__*`, `static` methods such as `mockResponse`, required-argument methods, and framework base helpers; include endpoints inherited from user base services).
+  - Fix `TypeError` on undocumented methods in `getHttpMethodFromDoc()`, merge `@parameter` into `urlparams`, and resolve default `app/api` via `ProjectHelper::appDir()` fallback.
+- **Documentation UI, XSS Hardening & Postman Export (`Documentation`, `ParameterTableGenerator`, `HtmlHelper`, `documentation.js`):**
+  - Remove duplicate inline JavaScript injection in `Documentation::getJavaScript()` (fixes first service toggling open and immediately closed on load).
+  - Preserve `JSON_HEX_TAG` escaping for embedded `documentationData` and escape dynamic values across `HtmlHelper`, `ParameterTableGenerator`, and `documentation.js`.
+  - Fix `ParameterTableGenerator::generateParameterSection()` calling `generateBasicParameterTable()` and skip empty `Filters`/`Sort`/`Search` subsections.
+  - Upgrade Postman collection export to include `get_parameters`, `query_parameters` (`filter_by`, `find_like`, `sort_by`), and `raw` JSON body matching `Content-Type: application/json`.
+
+---
 
 ## Version 5.19.1 - Service Layer Security Hardening, Strict Types & Core Refactoring
 

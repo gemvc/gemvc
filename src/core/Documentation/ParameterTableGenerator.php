@@ -62,7 +62,7 @@ class ParameterTableGenerator
     private function generateParameterSection(string $title, array $params): string
     {
         $html = "<h4>{$title}</h4>";
-        $html .= $this->generateParameterTable($params);
+        $html .= $this->generateBasicParameterTable($params);
         return $html;
     }
 
@@ -184,11 +184,24 @@ class ParameterTableGenerator
     public function generateJavaScriptFunction(): string
     {
         return <<<'JS'
+            function escapeHtml(value) {
+                return String(value ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
             function generateParameterTable(endpoint) {
                 const hasParams = endpoint.parameters && Object.keys(endpoint.parameters).length > 0;
                 const hasGetParams = endpoint.get_parameters && Object.keys(endpoint.get_parameters).length > 0;
                 const hasUrlParams = endpoint.urlparams && Object.keys(endpoint.urlparams).length > 0;
-                const hasQueryParams = endpoint.query_parameters && Object.keys(endpoint.query_parameters).length > 0;
+                const q = endpoint.query_parameters || {};
+                const hasFilters = q.filters && Object.keys(q.filters).length > 0;
+                const hasSort = q.sort && Object.keys(q.sort).length > 0;
+                const hasSearch = q.search && Object.keys(q.search).length > 0;
+                const hasQueryParams = hasFilters || hasSort || hasSearch;
 
                 if (!hasParams && !hasGetParams && !hasQueryParams && !hasUrlParams) {
                     return '<p>No parameters required</p>';
@@ -213,17 +226,17 @@ class ParameterTableGenerator
 
                 if (hasQueryParams) {
                     html += '<h4>Query Parameters</h4>';
-                    if (endpoint.query_parameters.filters) {
+                    if (hasFilters) {
                         html += '<h5>Filters</h5>';
-                        html += generateParamTable(endpoint.query_parameters.filters);
+                        html += generateParamTable(q.filters);
                     }
-                    if (endpoint.query_parameters.sort) {
+                    if (hasSort) {
                         html += '<h5>Sort</h5>';
-                        html += generateParamTable(endpoint.query_parameters.sort);
+                        html += generateParamTable(q.sort);
                     }
-                    if (endpoint.query_parameters.search) {
+                    if (hasSearch) {
                         html += '<h5>Search</h5>';
-                        html += generateParamTable(endpoint.query_parameters.search);
+                        html += generateParamTable(q.search);
                     }
                 }
 
@@ -240,8 +253,8 @@ class ParameterTableGenerator
                     const required = param.required ? '<span class="required">*</span>' : '';
                     html += `
                         <tr>
-                            <td>${name}${required}</td>
-                            <td>${param.type}</td>
+                            <td>${escapeHtml(name)}${required}</td>
+                            <td>${escapeHtml(param.type)}</td>
                             <td>${param.required ? 'Yes' : 'No'}</td>
                         </tr>
                     `;

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Gemvc\Core;
 
+use Gemvc\Helper\ProjectHelper;
 use ReflectionClass;
 use ReflectionMethod;
 
 /**
- * Reflects `app/api/*` services to extract `@http` endpoints, request schemas, list params,
+ * Reflects `app/api/*` services to extract `@http` endpoints, sanitization/validation schemas
+ * (`define*Schema`, `validateOrFail`, `validatePosts`, `validateString*`, `filterable`, `findable`, `sortable`),
  * and response examples ({@see \Gemvc\Core\Documentation\ResponseExampleResolver}).
  *
  * @template T of object
@@ -16,13 +18,27 @@ use ReflectionMethod;
 class ApiDocGenerator
 {
     /**
+     * Framework base service classes whose own public helper methods must not be documented as endpoints.
+     *
+     * @var list<class-string<ApiService>>
+     */
+    private const FRAMEWORK_SERVICE_CLASSES = [
+        ApiService::class,
+        ProtectedApiService::class,
+        SwooleApiService::class,
+        ProtectedSwooleApiService::class,
+    ];
+
+    /**
      * @var array<string, array{
      *     description: string,
      *     endpoints: array<string, array{
      *         method: string,
      *         url: string,
      *         description: string,
+     *         example: string,
      *         parameters?: array<string, array{type: string, required: bool}>,
+     *         get_parameters?: array<string, array{type: string, required: bool}>,
      *         urlparams?: array<string, array{type: string, required: bool}>,
      *         query_parameters?: array<string, array<string, array{type: string, required: bool}>>,
      *         response?: string
@@ -34,8 +50,19 @@ class ApiDocGenerator
 
     public function __construct(string $apiPath = 'app/api')
     {
+        if (!is_dir($apiPath) && $apiPath === 'app/api') {
+            try {
+                $resolved = ProjectHelper::appDir() . DIRECTORY_SEPARATOR . 'api';
+                if (is_dir($resolved)) {
+                    $apiPath = $resolved;
+                }
+            } catch (\Throwable) {
+                // Fall through to standard RuntimeException below
+            }
+        }
+
         $this->apiPath = $apiPath;
-        
+
         if (!is_dir($this->apiPath)) {
             throw new \RuntimeException(sprintf('API directory "%s" does not exist', $this->apiPath));
         }
@@ -92,17 +119,27 @@ class ApiDocGenerator
     private function processApiClass(string $filePath): void
     {
         $className = $this->getClassNameFromFile($filePath);
-        if (!$className) return;
+        if ($className === null || !class_exists($className)) {
+            return;
+        }
 
         /** @var class-string<T> $className */
         $reflection = new ReflectionClass($className);
-        
+
+        if ($reflection->isAbstract() || $reflection->isInterface() || $reflection->isTrait()) {
+            return;
+        }
+
+        if (!$reflection->isSubclassOf(ApiService::class)) {
+            return;
+        }
+
         if ($this->isHidden($reflection)) {
             return;
         }
 
         $endpoint = $this->getEndpointName($reflection->getShortName());
-        
+
         $this->docs[$endpoint] = [
             'description' => $this->getClassDocComment($reflection),
             'endpoints' => $this->getEndpoints($reflection)
@@ -124,13 +161,13 @@ class ApiDocGenerator
     private function getClassNameFromFile(string $filePath): ?string
     {
         $content = (string)file_get_contents($filePath);
-        
+
         $matches = [];
         if (!preg_match('/namespace\s+(.+?);/s', $content, $matches)) {
             return null;
         }
 
-        $namespace = $matches[1];
+        $namespace = trim($matches[1]);
         $className = basename($filePath, '.php');
         return $namespace . '\\' . $className;
     }
@@ -147,7 +184,9 @@ class ApiDocGenerator
      *     method: string,
      *     url: string,
      *     description: string,
+     *     example: string,
      *     parameters?: array<string, array{type: string, required: bool}>,
+     *     get_parameters?: array<string, array{type: string, required: bool}>,
      *     urlparams?: array<string, array{type: string, required: bool}>,
      *     query_parameters?: array<string, array<string, array{type: string, required: bool}>>,
      *     response?: string
@@ -159,7 +198,16 @@ class ApiDocGenerator
         $methods = $reflection->getMethods(ReflectionMethod::IS_PUBLIC);
 
         foreach ($methods as $method) {
-            if ($method->getName() === '__construct' || $method->getDeclaringClass()->getName() !== $reflection->getName()) {
+            if ($method->isStatic() || str_starts_with($method->getName(), '__')) {
+                continue;
+            }
+
+            if ($method->getNumberOfRequiredParameters() > 0) {
+                continue;
+            }
+
+            $declaringClass = $method->getDeclaringClass()->getName();
+            if (in_array($declaringClass, self::FRAMEWORK_SERVICE_CLASSES, true)) {
                 continue;
             }
 
@@ -176,7 +224,17 @@ class ApiDocGenerator
 
     /**
      * @param ReflectionClass<T> $class
-     * @return array{method: string, url: string, description: string, parameters?: array<string, array{type: string, required: bool}>, urlparams?: array<string, array{type: string, required: bool}>, query_parameters?: array<string, array<string, array{type: string, required: bool}>>, response?: string}
+     * @return array{
+     *     method: string,
+     *     url: string,
+     *     description: string,
+     *     example: string,
+     *     parameters?: array<string, array{type: string, required: bool}>,
+     *     get_parameters?: array<string, array{type: string, required: bool}>,
+     *     urlparams?: array<string, array{type: string, required: bool}>,
+     *     query_parameters?: array<string, array<string, array{type: string, required: bool}>>,
+     *     response?: string
+     * }
      */
     private function getMethodDetails(ReflectionMethod $method, ReflectionClass $class): array
     {
@@ -190,35 +248,56 @@ class ApiDocGenerator
         // Get URL parameters from @urlparams
         $docComment = $method->getDocComment();
         if ($docComment !== false && preg_match('/@urlparams\s+(.+)$/m', $docComment, $matches)) {
-            $details['urlparams'] = $this->parseUrlParams($matches[1]);
+            $urlParams = $this->parseUrlParams($matches[1]);
+            if ($urlParams !== []) {
+                $details['urlparams'] = $urlParams;
+            }
         }
 
-        // Get method file content
+        // Parse @parameter annotations into urlparams so UI & Postman render them
+        if (is_string($docComment) && preg_match_all('/@parameter\s+(\w+)\s+(\w+)\s+(required|optional)/', $docComment, $matches)) {
+            $urlParams = $details['urlparams'] ?? [];
+            for ($i = 0; $i < count($matches[1]); $i++) {
+                $urlParams[$matches[1][$i]] = [
+                    'type' => $matches[2][$i],
+                    'required' => $matches[3][$i] === 'required'
+                ];
+            }
+            $details['urlparams'] = $urlParams;
+        }
+
+        // Extract sanitization & validation schemas directly from method source (Single Source of Truth)
         $methodFile = $method->getFileName();
-        if ($methodFile !== false) {
+        $startLine = $method->getStartLine();
+        $endLine = $method->getEndLine();
+        if ($methodFile !== false && $startLine !== false && $endLine !== false) {
             $content = (string)file_get_contents($methodFile);
-            
-            // Get the method's content
+
             $lines = explode("\n", $content);
             $methodContent = implode("\n", array_slice(
                 $lines,
-                $method->getStartLine() - 1,
-                $method->getEndLine() - $method->getStartLine() + 1
+                $startLine - 1,
+                $endLine - $startLine + 1
             ));
-            
-            // Get validation rules from definePostSchema within the method scope
-            if (preg_match('/definePostSchema\(\s*\[\s*(.*?)\s*\]\s*\)/s', $methodContent, $matches)) {
-                $details['parameters'] = $this->parseValidationRules($matches[1]);
-            }
-            
-            // Get validation rules from defineGetSchema within the method scope
-            if (preg_match('/defineGetSchema\(\s*\[\s*(.*?)\s*\]\s*\)/s', $methodContent, $matches)) {
-                $details['get_parameters'] = $this->parseValidationRules($matches[1]);
+
+            // Body schemas: definePostSchema, definePutSchema, definePatchSchema, validateOrFail, validatePosts
+            $bodyParams = $this->extractBodyParameters($methodContent);
+            if ($bodyParams !== []) {
+                $details['parameters'] = $bodyParams;
             }
 
-            // Get query parameters from filterable, sortable, and findable
-            if ($method->getName() === 'list') {
-                $details['query_parameters'] = $this->parseQueryParameters($methodContent);
+            // GET schemas: defineGetSchema
+            if (preg_match('/defineGetSchema\(\s*\[\s*(.*?)\s*\]\s*\)/s', $methodContent, $matches)) {
+                $getParams = $this->parseValidationRules($matches[1]);
+                if ($getParams !== []) {
+                    $details['get_parameters'] = $getParams;
+                }
+            }
+
+            // Query parameters from filterable, sortable, and findable (on any method, not just `list`)
+            $queryParams = $this->parseQueryParameters($methodContent);
+            if ($queryParams['filters'] !== [] || $queryParams['sort'] !== [] || $queryParams['search'] !== []) {
+                $details['query_parameters'] = $queryParams;
             }
         }
 
@@ -229,23 +308,83 @@ class ApiDocGenerator
             $details['response'] = $encoded === false ? '{}' : $encoded;
         }
 
-        // Parse @parameter annotations
-        if (is_string($docComment) && preg_match_all('/@parameter\s+(\w+)\s+(\w+)\s+(required|optional)/', $docComment, $matches)) {
-            for ($i = 0; $i < count($matches[1]); $i++) {
-                $details['url_parameters'][$matches[1][$i]] = [
-                    'type' => $matches[2][$i],
-                    'required' => $matches[3][$i] === 'required'
-                ];
+        return $details;
+    }
+
+    /**
+     * Extract body parameters from all GEMVC sanitization/validation calls inside a service method.
+     *
+     * Supports `definePostSchema()`, `definePutSchema()`, `definePatchSchema()`, `validateOrFail()`,
+     * `validatePosts()`, and enriches string length constraints from `validateStringPosts()` / `validateStringOrFail()`.
+     *
+     * @return array<string, array{type: string, required: bool}>
+     */
+    private function extractBodyParameters(string $methodContent): array
+    {
+        $parameters = [];
+
+        if (preg_match_all('/(?:definePostSchema|definePutSchema|definePatchSchema|validateOrFail|validatePosts)\(\s*\[\s*(.*?)\s*\]\s*\)/s', $methodContent, $allMatches)) {
+            foreach ($allMatches[1] as $rawRules) {
+                foreach ($this->parseValidationRules($rawRules) as $name => $rule) {
+                    $parameters[$name] = $rule;
+                }
             }
         }
 
-        return $details;
+        // Enrich with string length constraints from validateStringPosts / validateStringOrFail
+        if (preg_match_all('/(?:validateStringPosts|validateStringOrFail)\(\s*\[\s*(.*?)\s*\]\s*\)/s', $methodContent, $lengthMatches)) {
+            foreach ($lengthMatches[1] as $rawLengthRules) {
+                foreach ($this->parseValidationRules($rawLengthRules) as $name => $constraint) {
+                    $suffix = $this->formatLengthConstraint($constraint['type']);
+                    if (isset($parameters[$name])) {
+                        if ($suffix !== '' && !str_contains($parameters[$name]['type'], $suffix)) {
+                            $parameters[$name]['type'] .= ' ' . $suffix;
+                        }
+                    } else {
+                        $parameters[$name] = [
+                            'type' => $suffix !== '' ? 'string ' . $suffix : 'string',
+                            'required' => false,
+                        ];
+                    }
+                }
+            }
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * Format a GEMVC min|max string length constraint (e.g. "3|15", "8|", "|20") for documentation display.
+     */
+    private function formatLengthConstraint(string $constraint): string
+    {
+        if (!str_contains($constraint, '|')) {
+            return '';
+        }
+
+        [$min, $max] = explode('|', $constraint, 2);
+        $min = trim($min);
+        $max = trim($max);
+
+        if ($min !== '' && $max !== '') {
+            return "(length: {$min}..{$max})";
+        }
+        if ($min !== '') {
+            return "(min: {$min})";
+        }
+        if ($max !== '') {
+            return "(max: {$max})";
+        }
+
+        return '';
     }
 
     private function getHttpMethodFromDoc(ReflectionMethod $method): string
     {
         $docComment = $method->getDocComment();
-        /**@phpstan-ignore-next-line */
+        if (!is_string($docComment)) {
+            return 'POST';
+        }
         if (preg_match('/@http\s+(GET|POST|PUT|DELETE|PATCH)/i', $docComment, $matches)) {
             return strtoupper($matches[1]);
         }
@@ -265,14 +404,14 @@ class ApiDocGenerator
     {
         $parameters = [];
         // Updated pattern to handle whitespace and different quote styles
-        preg_match_all("/['\"]([^'\"]+)['\"]\\s*=>\\s*['\"]([^'\"]+)['\"]/", $rules, $matches);
-        
+        preg_match_all("/['\"]([^'\"]+)['\"]\\s*=>\\s*['\"]([^'\"]*)['\"]/", $rules, $matches);
+
         for ($i = 0; $i < count($matches[1]); $i++) {
             $name = $matches[1][$i];
             $type = $matches[2][$i];
             $required = !str_starts_with($name, '?');
             $name = ltrim($name, '?');
-            
+
             $parameters[$name] = [
                 'type' => $type,
                 'required' => $required
@@ -294,21 +433,49 @@ class ApiDocGenerator
         ];
 
         // Parse filterable parameters
-        if (preg_match('/filterable\(\[(.*?)\]\)/s', $content, $matches)) {
+        if (preg_match('/filterable\(\s*\[\s*(.*?)\s*\]\s*\)/s', $content, $matches)) {
             $params['filters'] = $this->parseValidationRulesAsOptional($matches[1]);
         }
 
-        // Parse sortable parameters
-        if (preg_match('/sortable\(\[(.*?)\]\)/s', $content, $matches)) {
-            $params['sort'] = $this->parseValidationRulesAsOptional($matches[1]);
+        // Parse sortable parameters (supports both list ['id', 'name'] and associative ['id' => 'int'])
+        if (preg_match('/sortable\(\s*\[\s*(.*?)\s*\]\s*\)/s', $content, $matches)) {
+            $params['sort'] = $this->parseSortableParameters($matches[1]);
         }
 
         // Parse findable parameters
-        if (preg_match('/findable\(\[(.*?)\]\)/s', $content, $matches)) {
+        if (preg_match('/findable\(\s*\[\s*(.*?)\s*\]\s*\)/s', $content, $matches)) {
             $params['search'] = $this->parseValidationRulesAsOptional($matches[1]);
         }
 
         return $params;
+    }
+
+    /**
+     * Parse `sortable([...])` entries in either list form (`['id', 'name']`) or associative form (`['id' => 'int']`).
+     *
+     * @return array<string, array{type: string, required: bool}>
+     */
+    private function parseSortableParameters(string $rules): array
+    {
+        $assoc = $this->parseValidationRulesAsOptional($rules);
+        if ($assoc !== []) {
+            return $assoc;
+        }
+
+        $parameters = [];
+        preg_match_all("/['\"]([^'\"]+)['\"]/", $rules, $matches);
+        foreach ($matches[1] as $field) {
+            $name = ltrim(trim($field), '?');
+            if ($name === '') {
+                continue;
+            }
+            $parameters[$name] = [
+                'type' => 'asc|desc',
+                'required' => false,
+            ];
+        }
+
+        return $parameters;
     }
 
     /**
@@ -318,12 +485,12 @@ class ApiDocGenerator
     {
         $parameters = [];
         preg_match_all("/['\"]([^'\"]+)['\"]\\s*=>\\s*['\"]([^'\"]+)['\"]/", $rules, $matches);
-        
+
         for ($i = 0; $i < count($matches[1]); $i++) {
             $name = $matches[1][$i];
             $type = $matches[2][$i];
             $name = ltrim($name, '?');
-            
+
             $parameters[$name] = [
                 'type' => $type,
                 'required' => false  // All query parameters are optional
