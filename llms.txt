@@ -18,6 +18,7 @@
 - docs/README.md: Human + AI documentation index
 - docs/guides/architecture.md: Internals / request flow (*how*)
 - docs/guides/ecosystem.md: `gemvc/*` modular package map
+- docs/guides/helper.md: `gemvc/helper` (`TypeChecker`, `CryptHelper`, `ProjectHelper`, `FileHelper`, `ImageHelper`)
 - docs/guides/api.md: API layer, auth, schemas, list allowlists, rate limit
 - docs/guides/graphql.md: Opt-in GraphQL `POST /api/Graphql/query` (`webonyx/graphql-php`)
 - docs/guides/controller.md: Controller orchestration & `createList`
@@ -26,11 +27,13 @@
 - docs/guides/installation.md: Install → first API call
 - docs/guides/cli.md: CLI workflows & `gemvc/cli-dev` split
 - docs/guides/cli-reference.md: Core CLI reference (`init`, `db:migrate`)
-- docs/guides/security.md: JWT (HS256 + RS256 mint), schema, rate limit, family trust HMAC
+- docs/guides/templates.md: Customizable CLI codegen templates (`gemvc/cli-dev`)
+- docs/guides/security.md: JWT (HS256 + RS256 mint/verify), schema, rate limit, family trust HMAC
 - docs/guides/http-client.md: Outbound `gemvc/http-client` + `ServiceCall` mesh (`GEMVC_SERVICES_JSON`)
 - docs/guides/http-lifecycle.md: Adapters, unified `Request`, classic vs worker delivery
 - docs/guides/openswoole.md: OpenSwoole isolation, Hyperf pooling, no-`die()`, FAQ
 - docs/guides/frankenphp.md: FrankenPHP classic + worker, Caddyfile security
 - docs/guides/apm.md: Pluggable APM (`gemvc/apm-contracts`)
 - docs/guides/api-documentation.md: Auto `@http` docs, Postman export, `app/response_example/` fixtures
+- docs/releases/RELEASE_NOTES.md: Narrative release notes (what/why/migration)
 - docs/releases/CHANGELOG.md: Version history

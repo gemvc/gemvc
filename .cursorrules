@@ -2,7 +2,7 @@
 
 **Root AI front door (ships in Composer dist).** Depth: [`docs/AGENTS.md`](docs/AGENTS.md) · [`docs/CLAUDE.md`](docs/CLAUDE.md) · [`docs/GEMINI.md`](docs/GEMINI.md) · [`llms.txt`](llms.txt)  
 **Read first:** `docs/ai/INDEX.md` → `docs/ai/CANONICAL.md` → `docs/ai/CORE_REFERENCE.md` (points to inline PHPDoc in `src/`)  
-**Packages:** `docs/guides/ecosystem.md` — modular ecosystem (`vendor/gemvc/*`): **`gemvc/helper`**, **`gemvc/http-client`**, `connection-*`, `apm-*`, `cli-base`, `cli-dev`.
+**Packages:** `docs/guides/ecosystem.md` — modular ecosystem (`vendor/gemvc/*`): **`gemvc/helper`**, **`gemvc/http-client`**, `connection-*`, `apm-*`, `cli-base`, `cli-dev`, `dev-ui`.
 
 GEMVC is **NOT** Laravel or Symfony. It is a **4-layer**, server-agnostic PHP REST microservice framework (Apache / Nginx / FrankenPHP / OpenSwoole).
 

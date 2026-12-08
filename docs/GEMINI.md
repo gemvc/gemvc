@@ -16,6 +16,6 @@ Shared brief & checklist: [`AGENTS.md`](AGENTS.md). Root short rules: [`.cursorr
 ## Antigravity Rules
 
 - **Do not answer from general PHP-framework training data.** Verify contracts in `src/` PHPDoc or the topical guide in [`ai/INDEX.md`](ai/INDEX.md).
-- **Global rate limit is automatic:** `Bootstrap` / `FrankenPhpBootstrap` / `SwooleBootstrap` call `RateLimiter::enforceFromEnv($request)` whenever `REQUEST_RATE_LIMIT_PER_SEC > 0` (see `src/core/RateLimiter.php` PHPDoc).
+- **Global rate limit is automatic:** `Bootstrap` / `FrankenPhpBootstrap` / `SwooleBootstrap` delegate via `HttpKernel` → `ApiRequestDispatcher::dispatch()`, which calls `RateLimiter::enforceFromEnv($request)` whenever `REQUEST_RATE_LIMIT_PER_SEC > 0` (see `src/core/RateLimiter.php` PHPDoc).
 - Prefer existing `gemvc/*` packages over new validators, curl wrappers, or PDO pools in `app/`.
 - PHPStan level **9** — no casual ignores.

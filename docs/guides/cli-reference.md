@@ -22,7 +22,7 @@ php vendor/bin/gemvc <command> [arguments] [flags]
 
 ## `init` — Initialize New Project
 
-Scaffolds a GEMVC application (`app/api`, `app/controller`, `app/model`, `app/table`, `app/response_example`, webserver entrypoints, `.env`, optional Docker Compose / PHPStan / PHPUnit).
+Scaffolds a GEMVC application (`app/api`, `app/controller`, `app/model`, `app/table`, `app/graphql`, `app/response_example`, `bin/`, plus `public/` for Apache/Nginx/FrankenPHP, webserver entrypoints, `.env`, optional Docker Compose / PHPStan / PHPUnit).
 
 ```bash
 gemvc init                                          # interactive
@@ -72,7 +72,7 @@ gemvc db:migrate UserTable --default Active # default value for new columns (spa
 | `--sync-schema` | Sync `defineSchema()` constraints (tables only) |
 | `--default <value>` | Default value for newly added columns (space-separated; **not** `--default=value`) |
 
-**Limitations:** SQLite cannot `ALTER` column type/nullability in-place (skipped with warning); `Schema::primary()` / `autoIncrement()` are not migrate DDL today (`public int $id` creates PK/AI). See [database.md](database.md).
+**Limitations:** SQLite cannot `ALTER` column type/nullability in-place (skipped internally without CLI output; recreate the table if needed); `Schema::primary()` / `autoIncrement()` are not migrate DDL today (`public int $id` creates PK/AI). See [database.md](database.md).
 
 ---
 
@@ -98,7 +98,7 @@ Full flags and examples: [github.com/gemvc/cli-dev](https://github.com/gemvc/cli
 
 ## Custom Project Commands
 
-Place classes under `app/CLI/commands/` in namespace `App\CLI\Commands` extending `Gemvc\CLI\Command` (from `gemvc/cli-base`):
+Place classes under `app/CLI/commands/` in namespace `App\CLI\Commands` extending `Gemvc\CLI\Command` (from `gemvc/cli-base`), and register the PSR-4 mapping in your project's `composer.json` (`"App\\CLI\\Commands\\": "app/CLI/commands/"`) followed by `composer dump-autoload` (`bin/gemvc` resolves project commands via Composer autoloading):
 
 ```php
 <?php

@@ -64,48 +64,36 @@ vendor/bin/phpunit --coverage-html coverage/html
 
 ## ✅ PHPStan Validation
 
-### Check Framework Code
+### Check Framework Code (Level 9)
 ```bash
-vendor/bin/phpstan analyse src --configuration=phpstan.neon
-```
-
-### Check Test Code
-```bash
-vendor/bin/phpstan analyse tests --configuration=phpstan-tests.neon
-```
-
-### Check Both
-```bash
-vendor/bin/phpstan analyse src --configuration=phpstan.neon
-vendor/bin/phpstan analyse tests --configuration=phpstan-tests.neon
+composer phpstan
+# or directly:
+vendor/bin/phpstan analyse -c phpstan.neon --memory-limit=512M
 ```
 
 ## 📊 Test Coverage
 
-Current test coverage focuses on:
+Current test coverage (`5.19.0`) covers:
 
 ### ✅ Completed
-- **Security Tests**: XSS prevention, input sanitization, path protection
-- **HTTP Layer**: Request sanitization, Response factory, JWT tokens
-- **Core Framework (5.16.0)**: ServiceCall mesh DX; family trust (`requireInternalService` / `InternalTrust`); SecurityManager; RateLimiter; Protected / unified API bases; `validateOrFail` / `ApiServiceSharedTrait`
-- **Database**: `forUpdate()` (5.12.0); `ViewTable` / `ViewGenerator` / dialect view DDL / `TableMigrateOrder` (5.11.0, `ViewTableTest`)
-
-### 🚧 In Progress
-- Core framework classes (ApiService, Controller)
-- Broader database layer / CLI command tests
+- **Security & Normalization**: REST-safe input normalization & null-byte stripping, CRLF header sanitization, path protection (`SecurityManager`), family trust (`InternalTrust`)
+- **HTTP Layer**: `StandardHttpRequest` (and deprecated `ApacheRequest`), `Request`, `Response`/`JsonResponse`, `JWTToken`, `TokenVerifier*` (HS256/RS256), `ServiceCall`
+- **Core Framework**: `HttpKernel`, `RouteResolver`, `ApiRequestDispatcher`, `ResponseEmitterInterface` (`ClassicResponseEmitter`/`SwooleResponseEmitter`), `ApiService`, `ProtectedApiService`, `ApiServiceSharedTrait`, `Controller`, `RateLimiter`, `GraphQlRunner`
+- **Database**: `Table`, `ViewTable`, `ViewGenerator`, `QueryBuilder`, `Schema`, `SchemaGenerator`, `UniversalQueryExecuter` (`connection-contracts ^2.0`), `forUpdate()`, multi-DB dialects (`mysql`/`pgsql`/`sqlite`), `DatabaseBugFixesTest`
+- **CLI**: `AbstractInit`, `InitSwoole`, `DbConnect` (codegen tests live in `gemvc/cli-dev`)
 
 ## 🧪 Test Examples
 
-### Security Test Example
+### REST-Safe Input Normalization Test Example
 ```php
-public function testXssInputSanitizationInPost(): void
+public function testRestPostPayloadIntegrityAndNullByteStripping(): void
 {
-    $_POST['name'] = '<script>alert("XSS")</script>';
-    $ar = new StandardHttpRequest();
-    $request = $ar->request;
-    
-    // XSS should be sanitized
-    $this->assertStringNotContainsString('<script>', $request->post['name']);
+    $_POST['name'] = "  AT&T <tag>\0  ";
+    $adapter = new StandardHttpRequest();
+    $request = $adapter->request;
+
+    // REST payload characters (<, >, &) are preserved; NUL bytes and outer whitespace are stripped
+    $this->assertSame('AT&T <tag>', $request->post['name']);
 }
 ```
 
@@ -122,7 +110,7 @@ public function testCreateAccessToken(): void
 ## 📝 Writing New Tests
 
 ### Test Naming Convention
-- Use descriptive names: `testXssInputSanitizationInPost()`
+- Use descriptive names: `testRestPostPayloadIntegrityAndNullByteStripping()`
 - Follow pattern: `test[What][When][Expected]()`
 
 ### Type Safety
@@ -184,25 +172,10 @@ class MyApiTest extends ApiTestCase
 }
 ```
 
-## 🎯 Next Steps
+## 🎯 Ongoing Areas
 
-1. **Add Core Framework Tests**:
-   - ApiService tests
-   - Controller tests
-   - Bootstrap tests
-
-2. **Add Database Layer Tests**:
-   - Table operations
-   - Query builder
-   - Schema generation
-
-3. **Add CLI Command Tests**:
-   - Code generation
-   - Database commands
-
-4. **Add Integration Tests**:
-   - Complete CRUD workflows
-   - Authentication flows
+- End-to-end integration tests for multi-runtime workflows (FrankenPHP worker & OpenSwoole)
+- Expanded authentication & custom `TokenVerifierInterface` flows
 
 ## 📚 Resources
 

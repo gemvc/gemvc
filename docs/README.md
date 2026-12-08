@@ -137,7 +137,7 @@ Adapters and hardening; **[openswoole.md](guides/openswoole.md)** for OpenSwoole
 When to open release notes vs changelog. **AI: skip unless version/migration task.**
 
 ### [releases/RELEASE_NOTES.md](releases/RELEASE_NOTES.md)
-Narrative notes (what/why/migration), including **5.16.0** ServiceCall mesh DX, **5.15.0** family trust, **5.14.0** FrankenPHP / `StandardHttpRequest`, **5.13.0** unified `ApiService`, **5.12.0** rate-limit drivers / Protected API / `forUpdate`, **5.11.0 ViewTable** / `db:migrate --all`, 5.9.x multi-DB, decimal, cli-dev, `requireAuth`.
+Narrative notes (what/why/migration), including **5.19.0** `connection-contracts ^2.0`, **5.18.0–5.18.3** REST-safe normalization / `HttpKernel` / `ResponseEmitterInterface` / APM & DB fixes, **5.17.0** GraphQL / RS256 `TokenVerifierInterface` / `gemvc/dev-ui`, **5.16.0** ServiceCall mesh DX, **5.15.0** family trust, **5.14.0** FrankenPHP / `StandardHttpRequest`, **5.13.0** unified `ApiService`, **5.12.0** rate-limit drivers / Protected API / `forUpdate`, **5.11.0 ViewTable** / `db:migrate --all`, 5.9.x multi-DB, decimal, cli-dev, `requireAuth`.
 
 ### [releases/CHANGELOG.md](releases/CHANGELOG.md)
 Keep-a-Changelog bullets for “is feature X in version Y?”
@@ -152,6 +152,9 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - **`gemvc/http-client`** — outbound HttpClient / AsyncHttpClient → [guides/http-client.md](guides/http-client.md)
 - **`gemvc/apm-contracts`** — `ApmFactory` / `ApmInterface` (required with library) → [guides/apm.md](guides/apm.md)
 - `gemvc/apm-tracekit` — one APM provider (example); not the abstraction
-- `gemvc/cli-dev` — `create:*`, `db:init|list|describe|drop|unique`, `admin:*`
+- **`gemvc/connection-contracts`** (`^2.0`) — `ConnectionInterface` / `ConnectionManagerInterface`
+- `gemvc/connection-pdo` (`^2.0`) — runtime PDO connections (Apache/Nginx/FrankenPHP/CLI)
+- `gemvc/connection-openswoole` (`^2.0`) — OpenSwoole Hyperf connection pooling
 - `gemvc/cli-base` — `vendor/gemvc/cli-base/AI-Assistant.md`
-- `gemvc/connection-pdo` — runtime DB connections (`DB_DRIVER`)
+- `gemvc/cli-dev` (`--dev`) — `create:*`, `db:init|list|describe|drop|unique`, `admin:*`
+- `gemvc/dev-ui` (`--dev`) — Developer SPA, Assistant, and Monitoring UI surfaces

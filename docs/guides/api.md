@@ -245,7 +245,7 @@ Query params: `find_like`, `filter_by`, `sort_by`, `sort_by_asc`, `page_number` 
 
 ## Invoking Controller
 
-### Apache / Nginx
+Works identically across **all servers** (Apache, Nginx, FrankenPHP, OpenSwoole) via `ApiServiceSharedTrait`:
 
 ```php
 return $this->callController(new UserController($this->request))->create();
@@ -253,12 +253,6 @@ return $this->callController(new UserController($this->request))->create();
 ```
 
 Enables controller spans when `APM_TRACE_CONTROLLER=1` — [apm.md](apm.md).
-
-### OpenSwoole
-
-```php
-return (new UserController($this->request))->create();
-```
 
 ---
 
@@ -367,7 +361,7 @@ Templates: [templates.md](templates.md).
 2. `requireAuth` or per-method `auth` as needed  
 3. Schema on every mutating/reading endpoint that uses input  
 4. List allowlists before `createList`  
-5. Controller invoke style matches server  
+5. Invoke Controller via `callController()` (all servers)  
 6. PHPDoc directives + optional `mockResponse`  
 
 ---

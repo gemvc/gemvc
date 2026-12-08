@@ -42,13 +42,15 @@ This repository is **`gemvc/library`** — engine lives in `src/`. Ecosystem pac
 | `vendor/gemvc/http-client` | HttpClient, AsyncHttpClient (`fireAndForget`) |
 | `vendor/gemvc/apm-contracts` | ApmInterface, ApmFactory |
 | `vendor/gemvc/apm-tracekit` | TraceKit provider |
-| `vendor/gemvc/connection-contracts` | DB connection interfaces |
-| `vendor/gemvc/connection-pdo` | PDO (Apache/Nginx/CLI) |
-| `vendor/gemvc/connection-openswoole` | OpenSwoole pools |
+| `vendor/gemvc/connection-contracts` | DB connection interfaces (`^2.0`) |
+| `vendor/gemvc/connection-pdo` | PDO (Apache/Nginx/FrankenPHP/CLI, `^2.0`) |
+| `vendor/gemvc/connection-openswoole` | OpenSwoole pools (`^2.0`) |
 | `vendor/gemvc/cli-base` | CLI Command foundation |
-| `vendor/gemvc/cli-dev` | `create:*`, admin/*, extended db:* |
-| `src/core` | Bootstrap, SwooleBootstrap, ApiService, Controller, Security, docs |
-| `src/http` | Request, Response, JWT, adapters |
-| `src/database` | Table ORM, Schema, dialects, query |
-| `src/CLI` | init, db:migrate |
-| `src/startup` | apache / nginx / swoole scaffolds |
+| `vendor/gemvc/cli-dev` | `create:*`, admin/*, extended db:* (`--dev`) |
+| `vendor/gemvc/dev-ui` | Developer SPA, Assistant, Monitoring (`--dev`) |
+| `src/core` | `HttpKernel`, `RouteResolver`, `ApiRequestDispatcher`, `Bootstrap`/`FrankenPhp*`/`SwooleBootstrap`, `ApiService`, `Controller`, `RateLimiter`, `SecurityManager`, docs |
+| `src/http` | `Request`, `Response`, `Emitter/*`, `JWTToken`, `Auth/*`, `Components/*`, adapters |
+| `src/GraphQL` | `GraphQlRunner`, `JsonResponseBridge`, `GraphQlJsonResponse` |
+| `src/database` | `Table`, `ViewTable`, `Schema`, dialects, query |
+| `src/CLI` | `init`, `db:migrate` |
+| `src/startup` | `apache` / `nginx` / `frankenphp` / `swoole` / `common` scaffolds |

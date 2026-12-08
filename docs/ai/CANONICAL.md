@@ -14,8 +14,9 @@
 | `gemvc/connection-contracts` / `connection-pdo` / `connection-openswoole` | DB interfaces + PDO (FPM/FrankenPHP/CLI) + OpenSwoole Hyperf pool |
 | `gemvc/apm-contracts` / `apm-tracekit` | `ApmInterface` / `ApmFactory` + TraceKit provider |
 | `gemvc/cli-base` / `gemvc/cli-dev` | CLI base + **require-dev** codegen (`create:*`, `db:list|describe|drop|unique`, `admin:*`) |
+| `gemvc/dev-ui` | **require-dev** Developer SPA, Assistant, and Monitoring UI surfaces (`^1.0`) |
 
-Apps install `composer require gemvc/library` (pulls core packages automatically); add `--dev gemvc/cli-dev` for codegen. Full map: [ecosystem.md](../guides/ecosystem.md).
+Apps install `composer require gemvc/library` (pulls core packages automatically); add `--dev gemvc/cli-dev` for codegen and `--dev gemvc/dev-ui` for dev UI surfaces. Full map: [ecosystem.md](../guides/ecosystem.md).
 
 ---
 

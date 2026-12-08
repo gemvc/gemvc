@@ -73,7 +73,7 @@ return \Gemvc\GraphQL\JsonResponseBridge::dataOrThrow($response);
 
 - Public playground: `class Graphql extends ApiService`
 - All operations authenticated: `extends ProtectedApiService` (constructor `requireAuth`)
-- JWT is still HS256 `Request::auth()` — [security.md](security.md)
+- JWT uses `Request::auth()` (HS256 default, RS256 via `TOKEN_VERIFY_ALG=RS256`, or custom `TokenVerifierInterface`) — [security.md](security.md)
 
 ## Limits (DoS)
 

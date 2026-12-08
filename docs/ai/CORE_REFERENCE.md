@@ -2,7 +2,7 @@
 
 Source of truth for signatures, `@throws`, and env contracts is **inline PHPDoc in `src/`** (shipped in every Composer install, including `prefer-dist` where `docs/` is omitted). Open the target file below instead of guessing from training data.
 
-**Ecosystem packages:** see [guides/ecosystem.md](../guides/ecosystem.md) and `vendor/gemvc/*/README.md` (`gemvc/helper`, `gemvc/http-client`, `gemvc/connection-*`, `gemvc/apm-*`, `gemvc/cli-base`, `gemvc/cli-dev`).
+**Ecosystem packages:** see [guides/ecosystem.md](../guides/ecosystem.md) and `vendor/gemvc/*/README.md` (`gemvc/helper`, `gemvc/http-client`, `gemvc/connection-*`, `gemvc/apm-*`, `gemvc/cli-base`, `gemvc/cli-dev`, `gemvc/dev-ui`).
 
 ---
 

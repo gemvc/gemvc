@@ -245,7 +245,7 @@ Invalid list filters / `page_number` throw `ValidationException` (handled by Boo
 
 ## APM inside controller
 
-- Prefer `callController` (Apache) + `createModel` for automatic spans.
+- Prefer `callController` + `createModel` for automatic spans (all servers).
 - Custom child spans: `startTraceSpan` / `endApmSpan` / `traceApm` (trait) — details in [apm.md](apm.md).
 - `recordApmException($e)` or `recordApmException($spanData, $e)`.
 
@@ -275,7 +275,7 @@ Templates: [templates.md](templates.md).
 **Do**
 
 - Keep Controller thin on **business rules**; map → call Model → return `JsonResponse`. Logic lives in Model ([model.md](model.md)). Under Style B, Controller may be thicker on **HTTP status mapping** only.
-- Use `createModel` + (on Apache) `callController`  
+- Use `createModel` + `callController` (all servers)  
 - Declare list allowlists in API; use `createList` in Controller  
 - Pass explicit columns when needed  
 

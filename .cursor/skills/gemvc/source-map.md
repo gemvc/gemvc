@@ -1,24 +1,28 @@
 # GEMVC source map (must-know)
 
 Follow [protocol.md](protocol.md): examine `vendor/gemvc` **and** `src/` before proposing changes. Confirm in these files before inventing APIs. Paths relative to repo root.
-Verified against `docs/` + source (2026-08).
+Verified against `docs/` + source (2026-12, v5.19.0).
 
 ## Lifecycle / routing
 
 | Class | Path | Must know |
 |-------|------|-----------|
-| `Bootstrap` | `src/core/Bootstrap.php` | Apache/Nginx/FrankenPHP classic; `setRequestedService`; **`api` hop**; ignores `METHOD_IN_URL_SECTION`; may `die` |
-| `SwooleBootstrap` | `src/core/SwooleBootstrap.php` | `extractRouteInfo`; **no** `api` hop; uses `SERVICE_IN_URL_SECTION` + `METHOD_IN_URL_SECTION`; `processRequest()` returns; catches Auth / RateLimit / **ValidationException** → JSON |
-| `OpenSwooleServer` | `src/core/OpenSwooleServer.php` | Security → SwooleRequest → bootstrap → showSwoole → APM flush |
+| `HttpKernel` | `src/core/HttpKernel.php` | Unified `die()`-free kernel (`boot()`, `dispatch()`, `handle()`) shared across all runtimes |
+| `RouteResolver` | `src/core/RouteResolver.php` | `MODE_API_PREFIX` (`/api/` hop, ignores `METHOD_IN_URL_SECTION`) vs `MODE_DIRECT` (`SERVICE_IN_URL_SECTION` + `METHOD_IN_URL_SECTION`) |
+| `ApiRequestDispatcher` | `src/core/ApiRequestDispatcher.php` | APM init/flush, 404 check, global `RateLimiter::enforceFromEnv()`, service dispatch, exception→JSON mapping |
+| `Bootstrap` | `src/core/Bootstrap.php` | Thin Apache/Nginx/FrankenPHP classic wrapper over `HttpKernel` (`MODE_API_PREFIX`) + `ClassicResponseEmitter`; may `die` |
+| `SwooleBootstrap` | `src/core/SwooleBootstrap.php` | Thin OpenSwoole wrapper over `HttpKernel` (`MODE_DIRECT`); `processRequest()` returns; never `die` |
+| `OpenSwooleServer` | `src/core/OpenSwooleServer.php` | `SecurityManager` → `SwooleRequest` → `SwooleBootstrap` → `SwooleResponseEmitter` → APM flush |
+| `ResponseEmitterInterface` | `src/http/Emitter/` | `ClassicResponseEmitter` (`show()` + `fastcgi_finish_request()` + APM flush) and `SwooleResponseEmitter` (`showSwoole()` + APM flush) |
 | `WebserverDetector` | `src/core/WebserverDetector.php` | apache / nginx / swoole / frankenphp detection |
 | Apache entry | `src/startup/apache/index.php` | Dotenv → StandardHttpRequest → Bootstrap |
 | Nginx entry | `src/startup/nginx/index.php` | Same pattern as Apache |
 | FrankenPHP entry | `src/startup/frankenphp/index.php` | Classic: Dotenv → StandardHttpRequest → Bootstrap |
 | FrankenPHP worker | `src/startup/frankenphp/worker.php` | `FrankenPhpWorker` → `FrankenPhpBootstrap` (no die); `Caddyfile.worker` |
-| `StandardHttpRequest` | `src/http/StandardHttpRequest.php` | Shared classic SAPI adapter (Apache/Nginx/FrankenPHP) |
+| `StandardHttpRequest` | `src/http/StandardHttpRequest.php` | Shared classic/worker SAPI adapter (Apache/Nginx/FrankenPHP); REST-safe normalize, JSON PUT/PATCH, no superglobal mutation |
 | `ApacheRequest` | `src/http/ApacheRequest.php` | **Deprecated** thin subclass of `StandardHttpRequest` |
-| `FrankenPhpBootstrap` | `src/core/FrankenPhpBootstrap.php` | Classic `/api/` hop; returns responses |
-| `FrankenPhpWorker` | `src/core/FrankenPhpWorker.php` | `frankenphp_handle_request` loop + SecurityManager |
+| `FrankenPhpBootstrap` | `src/core/FrankenPhpBootstrap.php` | Thin wrapper over `HttpKernel` (`MODE_API_PREFIX`); returns responses |
+| `FrankenPhpWorker` | `src/core/FrankenPhpWorker.php` | `frankenphp_handle_request` loop + `SecurityManager` + `ClassicResponseEmitter` |
 | Swoole entry | `src/startup/swoole/index.php` | `OpenSwooleServer::start()` |
 
 ## API / controller
@@ -31,25 +35,26 @@ Verified against `docs/` + source (2026-08).
 | `InternalTrust` | `src/core/InternalTrust.php` | Family HMAC gate; `GEMVC_INTERNAL_SECRET` |
 | `InternalServiceException` | `src/core/InternalServiceException.php` | 401 failed / 500 misconfigured |
 | `ProtectedApiService` | `src/core/ProtectedApiService.php` | **Recommended** authenticated CRUD — ctor calls `requireAuth($roles)` |
-| `GraphQlRunner` | `src/GraphQL/GraphQlRunner.php` | Opt-in GraphQL execute; `POST /api/Graphql/query`; needs `webonyx/graphql-php` |
+| `GraphQlRunner` / `JsonResponseBridge` | `src/GraphQL/GraphQlRunner.php`, `src/GraphQL/JsonResponseBridge.php` | Opt-in GraphQL execute (`POST /api/Graphql/query`); `dataOrThrow()`; needs `webonyx/graphql-php` |
 | `SwooleApiService` | `src/core/SwooleApiService.php` | **Deprecated** thin subclass of `ApiService`; `safeValidate*` for legacy return style |
 | `ProtectedSwooleApiService` | `src/core/ProtectedSwooleApiService.php` | **Deprecated** thin subclass of `ProtectedApiService` |
 | `Controller` | `src/core/Controller.php` | `createModel`, `createList`, `listJsonResponse` |
-| `ControllerTracingProxy` | (in ApiService file) | Optional controller spans |
+| `ControllerTracingProxy` | `src/core/ControllerTracingProxy.php` | PSR-4 controller tracing proxy for `callController()` |
 
 ## HTTP / auth / uploads
 
 | Class | Path | Must know |
 |-------|------|-----------|
 | `Request` | `src/http/Request.php` | schemas, `auth`/`authenticate`/`authorize`, findable/filterable/sortable, map*ToObject |
-| `StandardHttpRequest` | `src/http/StandardHttpRequest.php` | Sanitizes GET/POST/PUT/PATCH/headers; **`$files` = `$_FILES['file']` only**; no upload MIME sanitize |
-| `SwooleRequest` | `src/http/SwooleRequest.php` | Normalizes files; sanitizes upload name/MIME |
-| `JWTToken` | `src/http/JWTToken.php` | HS256 create/verify (`TOKEN_SECRET`); additive RS256 `createAsymmetric*` (`TOKEN_PRIVATE_KEY`); roles, claims |
-| `Response` / `JsonResponse` | `src/http/` | Factories; `show` vs `showSwoole`; `tooManyRequests` (429) |
+| `RequestSchemaValidator` / `RequestObjectMapper` | `src/http/Components/` | Extracted schema validation and object-mapping components used by `Request` |
+| `StandardHttpRequest` | `src/http/StandardHttpRequest.php` | REST-safe normalization (NUL-strip/trim, CRLF/NUL header strip, JSON PUT/PATCH, no superglobal mutation); **`$files` = `$_FILES['file']` only** |
+| `SwooleRequest` | `src/http/SwooleRequest.php` | REST-safe normalization; normalizes files (`trim` + NUL-strip on name/MIME); filters dangerous cookies |
+| `JWTToken` & `Auth/*` | `src/http/JWTToken.php`, `src/http/Auth/` | HS256 (`Hs256TokenVerifier`) & RS256 (`Rs256TokenVerifier`, `TOKEN_VERIFY_ALG=RS256`) + pluggable `TokenVerifierInterface` via `TokenVerifierFactory::setDefault()` |
+| `Response` / `JsonResponse` | `src/http/` | Factories; `show` vs `showSwoole`; compact JSON in prod (`JSON_PRETTY_PRINT` in dev); `tooManyRequests` (429) |
 | `AuthException` | `src/core/AuthException.php` | From `requireAuth` |
-| `RateLimiter` / `RateLimitException` | `src/core/` | Drivers apcu/redis/both/none; 429; no auto-fallback; FAIL_MODE; dual check for both |
+| `RateLimiter` / `RateLimit/*` | `src/core/RateLimiter.php`, `src/core/RateLimit/` | `RateLimitStoreInterface` (`ApcuRateLimitStore`, `RedisRateLimitStore`, custom via `setCustomStore()`); drivers apcu/redis/both/none; 429; no auto-fallback; FAIL_MODE |
 | `Select::forUpdate` / `Table::forUpdate` | `src/database/` | `FOR UPDATE` + `beginTransaction` for money transfers; no raw PDO |
-| `ValidationException` | `src/core/ValidationException.php` | Apache validate* path → 400 |
+| `ValidationException` | `src/core/ValidationException.php` | `validateOrFail()` / `validatePosts` → 400 |
 
 ## Security / errors
 
@@ -67,13 +72,13 @@ Verified against `docs/` + source (2026-08).
 | `CrudOperationsTrait` | `src/database/TableComponents/` | insert/update/delete; skip `_` props |
 | `PropertyCaster` | `src/database/TableComponents/` | `$_type_map` incl. decimal-as-string |
 | `PayloadMetadata` | `src/database/TableComponents/` | Public non-`_` payload field metadata for docs & `createList()` |
-| `ViewTable` / `ViewGenerator` | `src/database/` | SQL views; read-only writes; migrate CREATE VIEW |
+| `ViewTable` / `ViewGenerator` | `src/database/` | SQL views; read-only writes (return `null` + `setError()`); migrate CREATE VIEW |
 | `TableMigrateOrder` | `src/database/` | FK + `viewDependsOn` for `db:migrate --all` |
 | `Schema` | `src/database/Schema.php` | Migrate constraints DSL |
 | `SchemaGenerator` | `src/database/SchemaGenerator.php` | Applies unique/index/FK/check; **`applyPrimaryKeyConstraint` is no-op** |
 | `TableGenerator` | `src/database/TableGenerator.php` | Create/sync columns; refuses `ViewTable`; **`id` → `idColumnDefinition()`** |
 | `DialectResolver` + dialects | `src/database/Dialect/` | mysql / pgsql / sqlite; unknown → Mysql |
-| `UniversalQueryExecuter` | `src/database/UniversalQueryExecuter.php` | PDO exec + DB APM from Request |
+| `UniversalQueryExecuter` | `src/database/UniversalQueryExecuter.php` | PDO exec + `connection-contracts ^2.0` transactions & `$discard` eviction + DB APM from Request |
 | `QueryBuilder` | `src/database/QueryBuilder.php` | Ad-hoc SQL builder (**not** Table fluent) |
 
 Connections live in **`gemvc/connection-pdo`** / **`connection-openswoole`** (not under `src/`).
@@ -101,12 +106,13 @@ Installed here (this repo has **no** top-level `packages/`). Library engine is `
 | `vendor/gemvc/http-client/src/` | `HttpClient`, `AsyncHttpClient` (`fireAndForget`), `SwooleHttpClient` |
 | `vendor/gemvc/apm-contracts/src/` | `ApmInterface`, `ApmFactory`, abstract APM |
 | `vendor/gemvc/apm-tracekit/src/` | `TraceKitProvider`, `TraceKitToolkit` |
-| `vendor/gemvc/connection-contracts/src/` | Connection / manager interfaces |
-| `vendor/gemvc/connection-pdo/src/` | PDO adapter (Apache/Nginx/FrankenPHP/CLI) |
-| `vendor/gemvc/connection-openswoole/src/` | Pooled Swoole connections |
+| `vendor/gemvc/connection-contracts/src/` | `ConnectionInterface` (`release()`), `ConnectionManagerInterface` (`releaseConnection($conn, $discard)`) (`^2.0`) |
+| `vendor/gemvc/connection-pdo/src/` | PDO adapter (Apache/Nginx/FrankenPHP/CLI, `^2.0`) |
+| `vendor/gemvc/connection-openswoole/src/` | Pooled Swoole connections (`^2.0`) |
 | `vendor/gemvc/cli-base/src/` | `Command`, generators base; `FileSystemManager::copyTemplatesFolder` → library `src/CLI/templates` |
-| `vendor/gemvc/cli-dev/src/Commands/` | `CreateCrud`, `Create*`, `DbList`/`DbDrop`/…, `Admin*` |
+| `vendor/gemvc/cli-dev/src/Commands/` | `CreateCrud`, `Create*`, `DbList`/`DbDrop`/…, `Admin*` (`--dev`) |
 | `vendor/gemvc/cli-dev/templates/cli/` | Default `*.template` for codegen |
+| `vendor/gemvc/dev-ui/src/` | `Developer*`, `GemvcAssistant*`, `GemvcMonitoring*` (`--dev`, `^1.0`) |
 
 ## Connections (vendor)
 
@@ -114,9 +120,9 @@ Installed here (this repo has **no** top-level `packages/`). Library engine is `
 |-------|------|-----------|
 | `DatabaseManagerFactory` | `src/database/DatabaseManagerFactory.php` | `WebserverDetector` → `SwooleConnection` or `PdoConnection` |
 | `WebserverDetector` | `src/core/WebserverDetector.php` | `APP_ENV_SERVER` / extension / `SERVER_SOFTWARE` → swoole\|apache\|nginx\|frankenphp |
-| `PdoConnection` | `vendor/gemvc/connection-pdo/...` | Cached PDO (not a pool); `DB_PERSISTENT_CONNECTIONS` default **1** |
-| `SwooleConnection` | `vendor/gemvc/connection-openswoole/...` | Hyperf pool; `MIN/MAX_DB_CONNECTION_POOL`; always **release** |
-| Contracts | `vendor/gemvc/connection-contracts/...` | `ConnectionInterface` + `ConnectionManagerInterface` |
+| `PdoConnection` | `vendor/gemvc/connection-pdo/...` | Cached PDO (`^2.0`, not a pool); `DB_PERSISTENT_CONNECTIONS` default **1**; `$discard = true` evicts & closes |
+| `SwooleConnection` | `vendor/gemvc/connection-openswoole/...` | Hyperf pool (`^2.0`); `MIN/MAX_DB_CONNECTION_POOL`; O(1) tracking; `releaseConnection($conn, $discard)` |
+| Contracts | `vendor/gemvc/connection-contracts/...` | `ConnectionInterface` + `ConnectionManagerInterface` (`^2.0`) |
 
 ## Helper / HTTP client (vendor)
 

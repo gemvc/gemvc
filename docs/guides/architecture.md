@@ -57,10 +57,10 @@ See [ecosystem.md](ecosystem.md) · [helper.md](helper.md) · [http-client.md](h
 ### 3. **Environment-Aware Architecture**
 - Automatic webserver detection (`WebserverDetector`)
 - Automatic database manager selection (`DatabaseManagerFactory`)
-- Startup-specific request adapter: `StandardHttpRequest` for Apache/Nginx PHP-FPM and FrankenPHP classic; `SwooleRequest` for OpenSwoole (no separate NginxRequest/FrankenPhpRequest; `WebserverDetector` does not pick the adapter)
+- Startup-specific request adapter: `StandardHttpRequest` for Apache/Nginx PHP-FPM and FrankenPHP (classic & worker); `SwooleRequest` for OpenSwoole (no separate NginxRequest/FrankenPhpRequest; `WebserverDetector` does not pick the adapter)
 
 ### 4. **Code Generation CLI**
-- Generate Services, Controllers, Models, Tables, CRUD operations
+- Generate Services, Controllers, Models, Tables, CRUD operations (via `gemvc/cli-dev`)
 - Template-based generation system
 - Docker-compose generation with optional services
 
@@ -68,26 +68,26 @@ See [ecosystem.md](ecosystem.md) · [helper.md](helper.md) · [http-client.md](h
 
 ## Request Flow Architecture
 
-### Apache/Nginx Flow:
+### Apache/Nginx/FrankenPHP Flow:
 ```
 HTTP Request
- → startup/apache|nginx|frankenphp/index.php → StandardHttpRequest (sanitize headers/body)
- → Bootstrap (APM root) → route /api/{Service}/{method}
+ → startup/apache|nginx|frankenphp/index.php (or worker.php) → StandardHttpRequest (REST-safe normalize)
+ → Bootstrap / FrankenPhpBootstrap → HttpKernel (RouteResolver + APM root) → route /api/{Service}/{method}
  → ApiService (schema + auth) → callController → Controller
  → Model → Table (DB span if APM_TRACE_DB_QUERY=1)
- → JsonResponse → APM flush
+ → ClassicResponseEmitter → JsonResponse → APM flush
 ```
 Controller spans need `APM_TRACE_CONTROLLER=1` **and** `callController`.
 
 ### OpenSwoole Flow:
 ```
 HTTP Request
- → OpenSwooleServer (SecurityManager path check — Swoole only)
- → SwooleRequest (sanitize; upload name/MIME)
- → SwooleBootstrap (APM root; SERVICE_IN_URL_SECTION / METHOD_IN_URL_SECTION)
+ → OpenSwooleServer (SecurityManager path check)
+ → SwooleRequest (REST-safe normalize; upload name/MIME)
+ → SwooleBootstrap → HttpKernel (RouteResolver::MODE_DIRECT + APM root; SERVICE_IN_URL_SECTION / METHOD_IN_URL_SECTION)
  → ApiService (schema + auth; deprecated SwooleApiService still works) → `callController` → Controller
  → Model → Table (pool + DB span if APM_TRACE_DB_QUERY=1)
- → JsonResponse|HtmlResponse showSwoole → APM flush
+ → SwooleResponseEmitter → JsonResponse|HtmlResponse showSwoole → APM flush
 ```
 
 **Canonical OpenSwoole behavior** (isolation, pooling, no `die()`, developer rules, FAQ): [openswoole.md](openswoole.md).
@@ -96,18 +96,17 @@ HTTP Request
 
 ## Component Breakdown
 
-### **CLI/** - Code Generation & Project Management
-- `Command.php` - Base command class
+### **CLI/** - Project Initialization & Migrations
 - `AbstractInit.php` - Template method for project initialization
-- `InitProject.php` - Main init orchestrator
-- `InitApache.php` / `InitSwoole.php` - Platform-specific init
-- `CreateService.php`, `CreateController.php`, etc. - Code generators
+- `commands/InitProject.php` - Main init orchestrator
+- `commands/InitApache.php` / `InitNginx.php` / `InitFrankenPHP.php` / `InitSwoole.php` - Platform-specific init
+- `commands/DbMigrate.php` / `commands/DbConnect.php` - Database migration and connection check
 - `DockerComposeInit.php` - Docker setup wizard
+- *(Base `Command` class lives in `gemvc/cli-base`; code generators `create:*` and DB introspection live in `gemvc/cli-dev`.)*
 
 **Key Features**:
-- Template-based code generation
-- Interactive project setup
-- Database migration commands
+- Interactive & non-interactive project setup
+- Database migration commands (`Table` + `ViewTable`)
 - File system management with overwrite protection
 
 ### **core/** - Framework Core
@@ -119,8 +118,8 @@ HTTP Request
 - `Controller.php` - Base controller with pagination, filtering, and request mapping
  - `createModel()` helper for automatic Request propagation
  - Uses `$request->apm` for trace context
-- `ApmTracingTrait.php` - Unified APM tracing methods (reusable across layers)
-- `SecurityManager.php` - Path access protection
+- `Apm/ApmTracingTrait.php` - Unified APM tracing methods (reusable across layers)
+- `SecurityManager.php` - Path access protection (OpenSwoole & FrankenPHP worker)
 - `WebserverDetector.php` - Environment detection (cached)
 - `OpenSwooleServer.php` / `FrankenPhpWorker.php` - Long-lived server/worker loops delegating to `HttpKernel` + `ResponseEmitterInterface`
 - `HotReloadManager.php` - Development hot reload (watches app dir only via ProjectHelper; dev-only; 5s interval)
@@ -134,43 +133,41 @@ HTTP Request
 - Developer-friendly base classes
 - Built-in documentation generation
 - **Native APM integration** - Automatic tracing with zero configuration
- - Early APM initialization in Bootstrap/SwooleBootstrap
+ - Early APM initialization in `HttpKernel::boot()` / `ApiRequestDispatcher::initializeApm()`
  - Controller tracing via `callController()` (environment-controlled)
  - Database query tracing (environment-controlled)
  - Trace context propagation through all layers
 
 ### **http/** - HTTP Layer
-- `Request.php` - Unified request object (all inputs sanitized)
-- `StandardHttpRequest.php` - Apache, Nginx PHP-FPM, and FrankenPHP classic request adapter (sanitizes headers + inputs)
-- `SwooleRequest.php` - OpenSwoole request adapter (sanitizes headers + inputs)
+- `Request.php` - Unified request object (REST-safe normalized inputs)
+- `StandardHttpRequest.php` - Apache, Nginx PHP-FPM, and FrankenPHP (classic & worker) request adapter (normalizes headers + inputs without mutating superglobals)
+- `SwooleRequest.php` - OpenSwoole request adapter (normalizes headers + inputs)
 - `Response.php` - Response factory
 - `JsonResponse.php` - JSON response handler (show() vs showSwoole())
-- `JWTToken.php` - JWT creation, verification, renewal
+- `Emitter/` - `ResponseEmitterInterface`, `ClassicResponseEmitter`, `SwooleResponseEmitter`
+- `JWTToken.php` & `Auth/` - JWT creation, HS256/RS256 verification (`TokenVerifierFactory`, `TokenVerifierInterface`), renewal
 - `NoCors.php` - CORS handler
 - `SwooleWebSocketHandler.php` - WebSocket support
 
 **Key Features**:
-- **Automatic input sanitization** (XSS prevention)
-- **Automatic header sanitization** (injection prevention)
-- **Cookie filtering** (dangerous cookie blocking)
-- **JWT authentication/authorization**
+- **REST-safe input normalization** (strips `\0` and trims whitespace without HTML-encoding JSON payloads)
+- **Automatic header sanitization** (strips CR/LF/NUL to prevent CRLF header injection)
+- **Cookie filtering** (dangerous cookie blocking on OpenSwoole)
+- **JWT authentication/authorization** (HS256, RS256, and pluggable `TokenVerifierInterface`)
 - **Schema validation** (mass assignment prevention)
 
 ### **database/** - Database Layer
 - `Table.php` - Main ORM class (fluent interface)
  - `setRequest()` method for APM trace context propagation
-- `UniversalQueryExecuter.php` - **Enforces prepared statements**
+- `UniversalQueryExecuter.php` - **Enforces prepared statements** & `connection-contracts ^2.0` transactions/discard
  - **APM query tracing** (if `APM_TRACE_DB_QUERY=1`)
  - Captures query type, execution time, rows affected
  - Uses `$request->apm` for trace context
-- `ConnectionManager.php` - Connection management
+- `TableComponents/ConnectionManager.php` - Per-table connection management
  - `setRequest()` method for Request propagation
 - `PdoQuery.php` - PDO query wrapper
  - `setRequest()` method for Request propagation
-- `DatabaseManagerFactory.php` - Auto-selects DB manager
-- `SwooleDatabaseManager.php` - Connection pooling (OpenSwoole)
-- `SimplePdoDatabaseManager.php` - Standard PDO (Apache/Nginx)
-- `EnhancedPdoDatabaseManager.php` - Persistent PDO (optional)
+- `DatabaseManagerFactory.php` - Auto-selects `PdoConnection` (`gemvc/connection-pdo`) or `SwooleConnection` (`gemvc/connection-openswoole`)
 - `QueryBuilder.php` - Lower-level query builder
 - `Schema.php` / `SchemaGenerator.php` - Schema management (`Schema::primary` **not** DDL today)
 - `TableGenerator.php` - Table create/sync (refuses `ViewTable`)
@@ -179,7 +176,7 @@ HTTP Request
 
 **Key Features**:
 - **100% SQL injection prevention** (all queries use prepared statements)
-- **Connection pooling** for OpenSwoole (performance)
+- **Connection pooling** for OpenSwoole (`gemvc/connection-openswoole`) & cached PDO (`gemvc/connection-pdo`)
 - **Environment-aware connection management**
 - **Migration system** — tables + **ViewTable** views; `db:migrate --all`
 - **Schema generation**
@@ -203,15 +200,20 @@ startup/
 │   ├── index.php
 │   ├── example.env
 │   └── Dockerfile …
+├── frankenphp/
+│   ├── index.php / worker.php
+│   ├── Caddyfile / Caddyfile.worker
+│   └── Dockerfile …
 ├── swoole/
 │   ├── index.php
 │   ├── example.env      # SERVICE_IN_URL_SECTION, SWOOLE_*, pools
 │   └── Dockerfile …
 ├── nginx/
 │   ├── index.php
+│   ├── nginx.conf
 │   └── …
 └── common/
-    └── user/            # sample User layers
+    └── init_example/    # sample API/Controller/Model/Table/GraphQL layers
 ```
 
 **Key Features**:
@@ -226,7 +228,7 @@ startup/
 
 Brief pointer only — full detail: [security.md](security.md).
 
-- **Automatic:** path protection, header/input sanitization, prepared statements, file-name sanitization, cookie filtering  
+- **Automatic:** path protection, header sanitization, REST-safe input normalization, prepared statements, cookie filtering (Swoole)  
 - **You call:** `define*Schema()`, `auth()` / `requireAuth()`, optional FileHelper / ImageHelper  
 
 ---
@@ -235,8 +237,8 @@ Brief pointer only — full detail: [security.md](security.md).
 
 Contracts-first: library → **`gemvc/apm-contracts`** (`ApmFactory` / `ApmInterface`) → provider (`APM_NAME=…`). TraceKit is one provider.
 
-- Root span: Bootstrap / SwooleBootstrap → `$request->apm`  
-- Controller spans: `APM_TRACE_CONTROLLER=1` + Apache `callController()`  
+- Root span: `HttpKernel::boot()` (`Bootstrap` / `FrankenPhpBootstrap` / `SwooleBootstrap`) → `$request->apm`  
+- Controller spans: `APM_TRACE_CONTROLLER=1` + `callController()` (all servers)  
 - DB spans: `APM_TRACE_DB_QUERY=1` + `createModel()`  
 
 Full guide: [apm.md](apm.md) · `vendor/gemvc/apm-contracts/README.md`.
@@ -253,15 +255,15 @@ Bootstrap → $request->apm
 ## Performance Features
 
 - **OpenSwoole:** connection pooling, persistent workers, hot reload, WebSockets  
-- **Apache/Nginx:** optional persistent PDO (`DB_ENHANCED_CONNECTION=1`), cached env, prepared statement reuse  
+- **Apache/Nginx/FrankenPHP:** optional persistent PDO (`DB_ENHANCED_CONNECTION=1`), cached env, prepared statement reuse  
 
 ---
 
 ## URL-to-Code Mapping
 
-**Apache/Nginx:** URL contains a literal `api` segment; service/method are the next two parts → `/api/User/create` → `App\Api\User::create()`.
+**Apache/Nginx/FrankenPHP (`RouteResolver::MODE_API_PREFIX`):** URL contains a literal `api` segment (index from `SERVICE_IN_URL_SECTION`, default `1`); service/method are the next two parts → `/api/User/create` → `App\Api\User::create()`. `METHOD_IN_URL_SECTION` is ignored in this mode.
 
-**OpenSwoole:** **no** automatic `api` hop. Indices come from `.env` (defaults `SERVICE_IN_URL_SECTION=1`, `METHOD_IN_URL_SECTION=2`). Those vars are read by **`SwooleBootstrap` only** (Apache `Bootstrap` ignores `METHOD_IN_URL_SECTION`).
+**OpenSwoole (`RouteResolver::MODE_DIRECT`):** **no** automatic `api` hop. Both indices come from `.env` (defaults `SERVICE_IN_URL_SECTION=1`, `METHOD_IN_URL_SECTION=2`).
 
 Example with Swoole defaults and path `/User/create` → segments `['', 'User', 'create']` → service `User`, method `create`.  
 If you keep a leading `/api/...` on Swoole with defaults `1`/`2`, segment 1 is `api` → wrong service name — raise indices or drop the `api` prefix.

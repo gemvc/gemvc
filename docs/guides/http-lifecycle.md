@@ -31,11 +31,13 @@ Both adapters populate `$request->rawBody` before parsing so `InternalTrust` can
 ## Request Lifecycle (Step by Step)
 
 1. **Normalize & adapt:** Adapter creates a fresh `Request` per hit (never shared across worker requests), strips null bytes from string inputs and CR/LF/NUL from headers without mutating superglobals.
-2. **Boot (`HttpKernel::boot`):** `RouteResolver` resolves `App\Api\{Service}` and `{method}` from URL segments (no routes file; returns 404 if missing) and `ApiRequestDispatcher::initializeApm()` attaches `$request->apm` when `APM_NAME` is configured.
-3. **Global rate limit:** `RateLimiter::enforceFromEnv($request)` runs automatically when `REQUEST_RATE_LIMIT_PER_SEC > 0` (uses custom `RateLimitStoreInterface` if registered via `RateLimiter::setCustomStore()`, else env driver).
-4. **Dispatch (`HttpKernel::dispatch` → `ApiRequestDispatcher::dispatch`):** Instantiates the API service (`new $service($request)`) and calls `$method()`.
+2. **Boot (`HttpKernel::boot`):** `RouteResolver::resolve()` resolves `App\Api\{Service}` and `{method}` from URL segments (no routes file) and returns `bool $isApi`, then `ApiRequestDispatcher::initializeApm()` attaches `$request->apm` when `APM_NAME` is configured.
+3. **Dispatch (`HttpKernel::dispatch` → `ApiRequestDispatcher::dispatch`):**
+   - Verifies the target API service file/class exists (returning 404 if missing).
+   - Runs global rate limiting via `RateLimiter::enforceFromEnv($request)` automatically when `REQUEST_RATE_LIMIT_PER_SEC > 0` (uses custom `RateLimitStoreInterface` if registered via `RateLimiter::setCustomStore()`, else env driver).
+   - Instantiates the API service (`new $service($request)`) and calls `$method()`.
    - Exceptions `AuthException` (401/403), `InternalServiceException` (401/500), `RateLimitException` (429), and `ValidationException` (400) are caught and converted to `JsonResponse`.
-5. **Emit & flush (`ResponseEmitterInterface::emit`):** `ClassicResponseEmitter` or `SwooleResponseEmitter` delivers the response (`show()` / `showSwoole()`) and flushes APM traces via `ApiRequestDispatcher::flushApm()`.
+4. **Emit & flush (`ResponseEmitterInterface::emit`):** `ClassicResponseEmitter` or `SwooleResponseEmitter` delivers the response (`show()` / `showSwoole()`) and flushes APM traces via `ApiRequestDispatcher::flushApm()`.
 
 ---
 

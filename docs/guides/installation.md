@@ -41,7 +41,7 @@ php vendor/bin/gemvc init --frankenphp --db=sqlite --non-interactive
 ```
 
 This creates:
-- `app/api/`, `app/controller/`, `app/model/`, `app/table/`, `app/response_example/`
+- `app/api/`, `app/controller/`, `app/model/`, `app/table/`, `app/graphql/`, `app/response_example/`, `bin/` (plus `public/` for Apache/Nginx/FrankenPHP)
 - Runtime entrypoint (`index.php`, `Dockerfile`, `Caddyfile` / `nginx.conf` / `.htaccess`, optional `docker-compose.yml`)
 - `.env` configured for your chosen `DB_DRIVER` (`mysql`, `pgsql`, or `sqlite`)
 
@@ -90,5 +90,5 @@ Live API docs + Postman export are immediately available at `/api/index/document
 - **`create:crud` / `db:init` not found:** run `composer require --dev gemvc/cli-dev`.
 - **Database connection failed:** verify `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` in `.env` (in Docker, use the DB service hostname, not `localhost`).
 - **Port 9501 in use (OpenSwoole):** change `SWOOLE_SERVER_PORT` in `.env` or stop the conflicting process.
-- **Class not found:** run `composer dump-autoload` and verify `"App\\": "app/"` in `composer.json`.
+- **Class not found:** run `composer dump-autoload` and verify the lowercase layer PSR-4 mappings in `composer.json` (`"App\\Api\\": "app/api/"`, `"App\\Controller\\": "app/controller/"`, `"App\\Model\\": "app/model/"`, `"App\\Table\\": "app/table/"`).
 - **Rate limit errors (`429` / `500`):** ensure `ext-apcu` (`apc.enable_cli=1` for CLI/Swoole) or Redis (`REDIS_*`) is available for your chosen `REQUEST_RATE_LIMIT_DRIVER`.

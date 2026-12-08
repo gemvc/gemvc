@@ -65,9 +65,9 @@
 
 | | |
 |--|--|
-| **Role** | REST microservice framework: Bootstrap / SwooleBootstrap, ApiService, Controller, Table ORM, Request/Response, JWT, dialects, `bin/gemvc` entry |
+| **Role** | REST microservice framework: HttpKernel / Bootstrap / FrankenPhpBootstrap / SwooleBootstrap, ApiService, Controller, Table/ViewTable ORM, Request/Response, JWT, dialects, `bin/gemvc` entry |
 | **Pulls in** | helper, connection-*, apm-*, http-client, cli-base (see `composer.json` `require`) |
-| **Optional** | `gemvc/cli-dev` via `suggest` / `require-dev`; `webonyx/graphql-php` via `suggest` for `POST /api/Graphql/query` ([graphql.md](graphql.md)) |
+| **Optional** | `gemvc/cli-dev` (`^1.3`) & `gemvc/dev-ui` (`^1.0`) via `suggest` / `require-dev`; `webonyx/graphql-php` via `suggest` for `POST /api/Graphql/query` ([graphql.md](graphql.md)) |
 | **Docs** | [docs/README.md](../README.md), [ai/CANONICAL.md](../ai/CANONICAL.md) |
 
 ---
@@ -194,6 +194,16 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 **Always-on library CLI** (no cli-dev): `gemvc init`, `gemvc db:migrate` only.
 
 **AI rule:** If `create:crud` “does not exist”, install `cli-dev` — do not invent a routes file or artisan clone.
+
+---
+
+### Dev UI — `gemvc/dev-ui` (^1.0) — **require-dev**
+
+| | |
+|--|--|
+| **Role** | Optional development SPA, project Assistant, and dev Monitoring surfaces (`Gemvc\Core\Developer\*`, `Gemvc\Core\Assistant\*`, `Gemvc\Core\Monitoring\*`) extracted from `gemvc/library` in v5.17.0 |
+| **Install** | `composer require --dev gemvc/dev-ui` (never install in production) |
+| **Docs** | `vendor/gemvc/dev-ui/README.md`, [github.com/gemvc/dev-ui](https://github.com/gemvc/dev-ui) |
 
 ---
 

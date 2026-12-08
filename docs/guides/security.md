@@ -90,7 +90,7 @@ new SwooleBootstrap($sr->request);
 
 **Status**: **Automatically enabled** - No developer configuration needed!
 
-**Implementation**: GEMVC core (`OpenSwooleServer.php` line 159) automatically checks every request before processing.
+**Implementation**: GEMVC core (`OpenSwooleServer.php` lines 166–169 and `FrankenPhpWorker.php` lines 107–110) automatically checks every request before processing.
 
 **Purpose**: Blocks direct access to sensitive application files and directories.
 
@@ -116,7 +116,7 @@ new SwooleBootstrap($sr->request);
 
 **Automatic Implementation**:
 ```php
-// OpenSwooleServer.php - Line 159
+// OpenSwooleServer.php (lines 166-169) — and FrankenPhpWorker.php (lines 107-110) via emitForbidden()
 // AUTOMATIC - Happens for EVERY request before processing
 if (!$this->security->isRequestAllowed($requestUri)) {
     $this->security->sendSecurityResponse($response); // Returns 403
@@ -171,7 +171,7 @@ Authorization: Bearer token123X-Injected: evil  // CR/LF/NUL stripped
 
 ### SwooleRequest.php - Cookie Security
 
-**Dangerous Cookie Filtering** (Line 221-395):
+**Dangerous Cookie Filtering** (`setCookies()` lines 219–242, `filterDangerousCookies()` lines 250–424):
 ```php
 // Blocks dangerous cookie names:
 - Session hijacking: PHPSESSID, JSESSIONID, ASP.NET_SessionId
@@ -228,7 +228,7 @@ private function normalizeString(string $input): string
 
 **Purpose**: Validates and filters requests **before** business logic execution.
 
-**Note**: Schema validation **and** auth (`auth` / `requireAuth`) require developer calls. Path blocking is OpenSwoole-only. File signature/encryption are helper calls.
+**Note**: Schema validation **and** auth (`auth` / `requireAuth`) require developer calls. `SecurityManager` path blocking runs in OpenSwoole and FrankenPHP worker mode (classic Apache/Nginx/FrankenPHP rely on `.htaccess` / `nginx.conf` / `Caddyfile`). File signature/encryption are helper calls.
 
 #### 1. Unwanted Field Detection
 ```php
@@ -433,11 +433,9 @@ $this->requireRateLimitBoth(10);            // force dual check
 
 **How to use (developers)**
 
-GEMVC login / `requireAuth()` / `Request::auth()` use **HS256** (`TOKEN_SECRET`). Keep issuing those tokens for your own APIs.
+GEMVC `JWTToken::verify()` / `requireAuth()` / `Request::auth()` verify **HS256** by default (`TOKEN_SECRET`), and also support **RS256** (`TOKEN_VERIFY_ALG=RS256` with `TOKEN_PUBLIC_KEY` or `TOKEN_PUBLIC_KEY_PATH`) as well as custom JWKS/OIDC verifiers registered via `TokenVerifierFactory::setDefault(TokenVerifierInterface)`. There is no automatic HS256↔RS256 fallback.
 
-RS256 is **only for minting** tokens that *other* applications will verify with your public key. GEMVC **cannot** `verify()` / `auth()` RS256 tokens yet — do not put them in `Authorization` for `ProtectedApiService`.
-
-1. **Own APIs (HS256)** — set `TOKEN_SECRET` (long random string) and `TOKEN_ISSUER`. Mint as usual:
+1. **Own APIs (HS256 — default)** — set `TOKEN_SECRET` (long random string) and `TOKEN_ISSUER`. Mint as usual:
 
 ```php
 use Gemvc\Http\JWTToken;
@@ -451,7 +449,7 @@ $login   = $jwt->createLoginToken($userId);    // default 7 days
 
 Clients send `Authorization: Bearer {access}`. Guard services with `ProtectedApiService` or `$this->requireAuth(['admin'])`. GraphQL uses the same JWT when `app/api/Graphql.php` extends `ProtectedApiService` — [graphql.md](graphql.md).
 
-2. **Tokens for other apps (RS256)** — generate a keypair once (keep the private key on the GEMVC host only):
+2. **Asymmetric tokens (RS256 minting & verification)** — generate a keypair once (keep the private key on the minting host only):
 
 ```bash
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-rs256.pem
@@ -459,22 +457,29 @@ openssl rsa -in jwt-rs256.pem -pubout -out jwt-rs256.pub.pem
 ```
 
 ```env
+# Minting service:
 TOKEN_PRIVATE_KEY_PATH=/path/to/jwt-rs256.pem
 # or inline PEM (literal \n is OK):
 # TOKEN_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+
+# Verifying service (GEMVC or another app):
+TOKEN_VERIFY_ALG=RS256
+TOKEN_PUBLIC_KEY_PATH=/path/to/jwt-rs256.pub.pem
+# or inline PEM:
+# TOKEN_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
 ```
 
 ```php
-$forOthers = (new JWTToken())->createAsymmetricAccessToken($userId);
+$asymmetric = (new JWTToken())->createAsymmetricAccessToken($userId);
 // also: createAsymmetricRefreshToken(), createAsymmetricLoginToken()
 ```
 
-Give **only** `jwt-rs256.pub.pem` to the other app. They verify `alg=RS256` with that public key (`firebase/php-jwt` `new Key($publicPem, 'RS256')`). Missing private key → `RuntimeException` (no HS256 fallback). `renew()` still re-signs **HS256**.
+Distribute **only** `jwt-rs256.pub.pem` to verifying services (another GEMVC service with `TOKEN_VERIFY_ALG=RS256`, or any external app using `firebase/php-jwt` `new Key($publicPem, 'RS256')`). Missing private/public key fails closed (no HS256 fallback). `renew()` re-signs **HS256** with `TOKEN_SECRET`.
 
 **Token Creation** (JWTToken.php):
 ```php
-$token = (new JWTToken())->createAccessToken($userId);           // HS256 — Request::auth
-$rs256 = (new JWTToken())->createAsymmetricAccessToken($userId); // RS256 — other apps
+$token = (new JWTToken())->createAccessToken($userId);           // HS256
+$rs256 = (new JWTToken())->createAsymmetricAccessToken($userId); // RS256
 ```
 
 **Token Payload**:
@@ -520,8 +525,8 @@ public function create(): JsonResponse {
 | Valid JWT, role not allowed | **403** Forbidden |
 
 **Security Features**:
-- **HS256 Signature** (default): `create*()` / `verify()` / `Request::auth()` use `TOKEN_SECRET`
-- **RS256 minting** (additive): `createAsymmetric*()` uses `TOKEN_PRIVATE_KEY` or `TOKEN_PRIVATE_KEY_PATH` — other apps can later verify with the matching public key; GEMVC `verify()` stays HS256
+- **HS256 Signature** (default): `create*()` / `verify()` / `Request::auth()` use `TOKEN_SECRET` via `Hs256TokenVerifier`
+- **RS256 minting & verification**: `createAsymmetric*()` signs with `TOKEN_PRIVATE_KEY*`; `TOKEN_VERIFY_ALG=RS256` verifies via `Rs256TokenVerifier` (`TOKEN_PUBLIC_KEY*`), or plug in a custom JWKS/OIDC verifier via `TokenVerifierFactory::setDefault()`
 - **Expiration Validation**: Checks `exp > time()`
 - **Issuer check**: when `TOKEN_ISSUER` is set (and not `undefined`), `iss` must match
 - **User ID Validation**: Ensures `user_id > 0`
@@ -551,22 +556,22 @@ Result: REJECTED - "Role user not allowed to perform this action"
 ### AUTOMATIC + Developer Calls
 
 **Status**: 
-- **File name/MIME sanitization**: AUTOMATIC (in Request constructors)
-- **File signature detection**:  Use ImageHelper methods
-- **File encryption**:  Use FileHelper/ImageHelper methods
+- **File name/MIME normalization**: AUTOMATIC in `SwooleRequest` (`trim` + NUL-byte stripping)
+- **File signature detection**: Use `ImageHelper` methods (magic bytes)
+- **File encryption**: Use `FileHelper`/`ImageHelper` methods
 
-### AUTOMATIC - File Name & MIME Sanitization
+### AUTOMATIC - File Name & MIME Normalization (OpenSwoole)
 
-**SwooleRequest.php** (Line 141-175):
+**SwooleRequest.php** (`normalizeFilesArray()`, lines 170–204):
 ```php
 private function normalizeFilesArray(array $files): array
 {
     foreach ($files as $key => $file) {
-        // Sanitize file name
+        // Normalize file name (strips NUL bytes and trims whitespace)
         if (is_string($file['name'])) {
             $normalized[$key]['name'] = $this->sanitizeInput($file['name']);
         }
-        // Sanitize MIME type
+        // Normalize MIME type (strips NUL bytes and trims whitespace)
         if (is_string($file['type'])) {
             $normalized[$key]['type'] = $this->sanitizeInput($file['type']);
         }
@@ -574,16 +579,7 @@ private function normalizeFilesArray(array $files): array
 }
 ```
 
-**Attack Prevention**:
-```
-Attack: Path Traversal in Filename
-Filename: "../../../etc/passwd"
-Result: Sanitized - Dangerous characters escaped
-
-Attack: MIME Type Injection
-MIME: "image/jpeg\r\nX-Injected: header"
-Result: Sanitized - Special characters escaped
-```
+> **Important:** `sanitizeInput()` strips null bytes (`\0`) and trims whitespace — it does **not** escape `../` or strip `\r`/`\n` from filenames or client-supplied MIME types. Always use `basename()` / generated storage filenames and verify actual file contents via magic bytes (`ImageHelper` / `finfo_file`) rather than trusting `$file['name']` or `$file['type']`.
 
 ### File Signature Detection (Magic Bytes)
 
@@ -673,7 +669,7 @@ Result: DECRYPTION FAILED - "Cannot decrypt file - Secret is wrong"
 
 **Status**: **Automatically enforced** - ALL database queries use prepared statements!
 
-**Query Preparation** (Line 117-146):
+**Query Preparation** (`query()`, lines 322–364):
 ```php
 public function query(string $query): void
 {
@@ -688,7 +684,7 @@ public function query(string $query): void
 }
 ```
 
-**Parameter Binding** (Line 159-181):
+**Parameter Binding** (`bind()`, lines 366–388):
 ```php
 public function bind(string $param, mixed $value): void
 {
@@ -827,13 +823,10 @@ $isValid = CryptHelper::passwordVerify($password, $hashedPassword);
 ### Error Handling Security
 
 **Secure Error Responses**:
-```php
-// Bootstrap.php - Line 134-135
-echo '<p>' . htmlspecialchars($e->getMessage()) . '</p>';
-echo '<pre>' . htmlspecialchars($e->getTraceAsString()) . '</pre>';
-```
+- Unhandled exceptions on API routes are converted into canonical JSON error envelopes (`Response::internalError()`) and recorded in APM traces without leaking raw stack traces in production.
+- Non-API web exceptions in `Bootstrap::handleWebRequest()` set HTTP `500` and record the exception in APM (`src/core/Bootstrap.php:145–150`).
 
-**Prevents**: Error message injection, sensitive data exposure
+**Prevents**: Raw stack trace exposure and sensitive data leakage
 
 ---
 
@@ -868,9 +861,12 @@ TOKEN_ISSUER='MyCompany'
 ACCESS_TOKEN_VALIDATION_IN_SECONDS=300
 REFRESH_TOKEN_VALIDATION_IN_SECONDS=3600
 LOGIN_TOKEN_VALIDATION_IN_SECONDS=604800
-# Optional RS256 minting (Request::auth still verifies HS256 only)
+# Optional RS256 minting & verification (set TOKEN_VERIFY_ALG=RS256 to verify RS256 in Request::auth)
+# TOKEN_VERIFY_ALG=RS256
 # TOKEN_PRIVATE_KEY_PATH=/path/to/jwt-rs256.pem
+# TOKEN_PUBLIC_KEY_PATH=/path/to/jwt-rs256.pub.pem
 # TOKEN_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+# TOKEN_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
 
 
 # Database Security

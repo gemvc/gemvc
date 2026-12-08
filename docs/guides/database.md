@@ -15,7 +15,7 @@ You do **not** need to implement or worry about:
 | Concern | Handled by |
 |---------|------------|
 | Opening / closing DB connections | Connection packages via `DatabaseManagerFactory` |
-| Connection **pooling** (OpenSwoole) or persistent PDO (Apache/Nginx) | `connection-openswoole` / `connection-pdo` — automatic by server |
+| Connection **pooling** (OpenSwoole) or cached/persistent PDO (Apache/Nginx/FrankenPHP) | `connection-openswoole` / `connection-pdo` — automatic by server |
 | get/release around every query | `UniversalQueryExecuter` |
 | Mapping object properties ↔ rows (cast, insert/update fields) | `Table` + `$_type_map` |
 | Prepared statements / SQL injection safety | Query builder + executer |
@@ -38,14 +38,14 @@ Deep wiring (only if you need it): [Under the hood](#under-the-hood-connection-s
 | Columns & visibility | [Properties](#properties) |
 | Types / decimal / money | [Type map](#type-map-_type_map) |
 | Indexes, FK, unique | [Schema](#schema-defineschema) |
-| UUID / string PK | [Primary keys](#primary-keys-ddl-runtime) |
-| select / insert / update / delete | [Queries & CRUD](#queries-crud) |
+| UUID / string PK | [Primary keys](#primary-keys-ddl--runtime) |
+| select / insert / update / delete | [Queries & CRUD](#queries--crud) |
 | Transactions / `FOR UPDATE` | [Transactions and FOR UPDATE](#transactions-and-for-update) |
 | Soft delete | [Soft delete](#soft-delete) |
 | Complex joins → SQL views | [SQL views via ViewTable](#sql-views-via-viewtable-recommended) |
-| Drivers & `db:migrate` | [Multi-DB & migrate](#multi-db-migrate) |
+| Drivers & `db:migrate` | [Multi-DB & migrate](#multi-db--migrate) |
 | Connection packages (advanced) | [Under the hood](#under-the-hood-connection-stack) |
-| Mistakes | [Do / Don’t](#do-dont) |
+| Mistakes | [Do / Don’t](#do--dont) |
 
 ---
 
@@ -54,10 +54,10 @@ Deep wiring (only if you need it): [Under the hood](#under-the-hood-connection-s
 1. Extend **`Table`** (physical) or **`ViewTable`** (SQL view). Physical: `getTable()`, `defineSchema()`, `$_type_map`. Views: `getTable()`, `defineView()`, `$_type_map`, optional `viewDependsOn()`.
 2. Property names = column names (or view SELECT aliases). `protected` = secret columns; `_prefix` = not in DB.
 3. Money → `public string` + `$_type_map` `decimal` — never `float`.
-4. Use Table / ViewTable query builder / CRUD — **never** `new PDO`, custom pools, or `DatabaseManagerFactory…->getPdo()` for multi-step money ops in `app/`. Row writes on `ViewTable` hard-fail.
+4. Use Table / ViewTable query builder / CRUD — **never** `new PDO`, custom pools, or `DatabaseManagerFactory…->getPdo()` for multi-step money ops in `app/`. Row writes on `ViewTable` are rejected (return `null` and set `$this->getError()`).
 5. Soft delete with `deleted_at` → `safeDeleteQuery()` / `restoreQuery()` (**Table** only).
 6. Non-`id` PK → `setPrimaryKey(...)` after `parent::__construct()`; `Schema::primary` is **not** migrate DDL today.
-7. Same Table / ViewTable class on Apache, Nginx, and OpenSwoole — do not fork connection logic.
+7. Same Table / ViewTable class on Apache, Nginx, FrankenPHP, and OpenSwoole — do not fork connection logic.
 8. Prefer **`ViewTable`** over complex JOINs in PHP ([SQL views via ViewTable](#sql-views-via-viewtable-recommended)).
 
 ---
@@ -180,7 +180,7 @@ protected array $_type_map = [
 | `string` | VARCHAR | `*email` names often get longer VARCHAR |
 | `bool` | TINYINT(1) | PG → BOOLEAN; SQLite → INTEGER |
 | `float` | DOUBLE | PG → DOUBLE PRECISION; SQLite → REAL. **Not for money** |
-| `decimal` / `decimal:P,S` | DECIMAL | Pair with `public string $…`; SQLite stores as TEXT |
+| `decimal` / `decimal:P,S` | DECIMAL | Pair with `public string $…`; PG → `NUMERIC(P,S)`, SQLite → `NUMERIC` |
 | `array` / `json` / `jsonb` | JSON | PG → JSONB; SQLite → TEXT |
 | `datetime` | DATETIME | Mapped in dialects |
 | `date` | *(falls through to TEXT today)* | Prefer `datetime` or a string column until dialects gain `date` |
@@ -290,7 +290,7 @@ You write fluent queries; Table handles binding, execution, and result mapping i
 ```php
 $rows = $this->select('id,name')
     ->whereEqual('id', $id)
-    ->whereLike('name', '%x%')
+    ->whereLike('name', '%x') // whereLike appends trailing '%' automatically
     ->whereIn('status', ['active', 'pending'])
     ->whereNotIn('role', ['banned'])
     ->orderBy('name', true)   // true = ASC; false|null = DESC
@@ -326,7 +326,7 @@ try {
 - **Don’t** call `updateSingleQuery()` on hydrated row objects from `run()` — they are outside the open transaction.
 - Money / concurrent transfers: [model.md — Atomic money transfers](model.md#atomic-money-transfers-pessimistic-lock).
 
-Also: `where`, `whereOr`, `join($table, $condition, $type = 'INNER')`.
+Also: `where` (deprecated — use `whereEqual`), `whereOr`, `join($table, $condition, $type = 'INNER')`.
 
 | Method | Returns | Notes |
 |--------|---------|--------|
@@ -370,7 +370,7 @@ GEMVC is built for **microservice-style** data access. For JOIN-heavy read model
 4. Optionally implement **`viewDependsOn(): list<class-string<Table>>`** for `db:migrate --all` ordering.
 5. Migrate with `gemvc db:migrate YourViewTable` or `gemvc db:migrate --all` — creates/replaces a **VIEW**, never a physical table from props.
 
-**Read-only:** `insertSingleQuery` / `updateSingleQuery` / `deleteByIdQuery` (and soft-delete) hard-fail on `ViewTable`. Writes stay on base Tables. Nest collections (payments, etc.) in the **Model** after flat selects — views do not do 1:n.
+**Read-only:** `insertSingleQuery` / `updateSingleQuery` / `deleteByIdQuery` (and soft-delete) are rejected on `ViewTable` (return `null` and set `$this->getError()`). Writes stay on base Tables. Nest collections (payments, etc.) in the **Model** after flat selects — views do not do 1:n.
 
 **Full copy-paste example set:** [`examples/README.md`](../examples/README.md) — [`table/`](../examples/table/) · [`model/`](../examples/model/) · [`controller/`](../examples/controller/) · [`api/`](../examples/api/) (`User`, `Order`, `UserOrderSummary` VIEW).
 
@@ -489,12 +489,12 @@ $summaries = (new UserOrderSummaryTable())
     ->run();
 
 $row = (new UserOrderSummaryTable())->selectById(1); // uses setPrimaryKey('user_id')
-// $row->insertSingleQuery(); // hard-fail — read-only
+// $row->insertSingleQuery(); // rejected — returns null and sets getError()
 ```
 
 **Verify:** dialect `viewExists($pdo, 'user_order_summary')` (MySQL/Postgres information_schema; SQLite `sqlite_master`). SQLite replaces views via DROP + CREATE.
 
-**Listing:** with **`gemvc/cli-dev` ≥ 1.3**, `db:list` shows **Tables** and **Views** (labeled). `db:describe` / `db:drop` accept views (`DROP VIEW` when kind is view). The **Developer Assistant** table list (`DeveloperTable::getAllTables`) is still **BASE TABLE** only — use CLI or the engine / `viewExists` there.
+**Listing:** with **`gemvc/cli-dev` ≥ 1.3**, `db:list` shows **Tables** and **Views** (labeled). `db:describe` / `db:drop` accept views (`DROP VIEW` when kind is view). The **Developer Assistant** table list (`DeveloperTable::getAllTables`, from `gemvc/dev-ui`) is still **BASE TABLE** only — use CLI or the engine / `viewExists` there.
 
 **AI rule:** Prefer `ViewTable` for multi-table reads inside one service. Do **not** invent Eloquent-style `hasMany`. Across services, call HTTP APIs.
 
@@ -536,14 +536,14 @@ Table / Model
 | Package | Role |
 |---------|------|
 | `gemvc/connection-contracts` | `ConnectionManagerInterface`, `ConnectionInterface` |
-| `gemvc/connection-pdo` | Apache/Nginx/CLI — PDO cache / optional persistent (**not** Hyperf pool) |
+| `gemvc/connection-pdo` | Apache/Nginx/FrankenPHP/CLI — PDO cache / optional persistent (**not** Hyperf pool) |
 | `gemvc/connection-openswoole` | OpenSwoole — true pool (get + release) |
 
 OpenSwoole worker isolation, get/release discipline, and production FAQ: [openswoole.md](openswoole.md).
 
 | Axis | Who decides |
 |------|-------------|
-| PDO vs pool | Webserver (`WebserverDetector` → swoole / apache / nginx) |
+| PDO vs pool | Webserver (`WebserverDetector` → swoole / apache / nginx / frankenphp) |
 | mysql / pgsql / sqlite | `DB_DRIVER` |
 
 **`.env` you set:** `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. Optional pool / persistent / `APP_ENV_SERVER` hints.

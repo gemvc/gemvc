@@ -1,7 +1,7 @@
 # GEMVC architecture (code-grounded)
 
 Read after CANONICAL. Confirm in `src/` when changing behavior.
-Verified against `docs/` + `src/` / `vendor/gemvc/` (2026-08).
+Verified against `docs/` + `src/` / `vendor/gemvc/` (2026-12, v5.19.0).
 
 ## Request flows
 
@@ -10,22 +10,22 @@ Verified against `docs/` + `src/` / `vendor/gemvc/` (2026-08).
 ```
 HTTP
  → src/startup/apache|nginx/index.php
- → StandardHttpRequest (sanitize headers/body → shared Request)
- → Bootstrap (APM root; setRequestedService)
+ → StandardHttpRequest (REST-safe normalize: NUL-strip/trim, JSON PUT/PATCH, CRLF/NUL header strip; no superglobal mutation)
+ → Bootstrap → HttpKernel::boot($request, RouteResolver::MODE_API_PREFIX) + ApiRequestDispatcher::dispatch()
  → load app/api/{Service}.php → App\Api\{Service} extends ApiService
  → method (schema / requireAuth / requireRateLimit)
  → callController → ControllerTracingProxy → Controller
  → createModel → Model → Table (DB span if APM_TRACE_DB_QUERY=1)
- → JsonResponse::show() → APM flush → die
+ → ClassicResponseEmitter (JsonResponse::show() → fastcgi_finish_request → APM flush) → die
 ```
 
-Routing in `Bootstrap::setRequestedService()` (`src/core/Bootstrap.php`):
+Routing in `RouteResolver::resolveApiPrefix()` (`src/core/RouteResolver.php`, used by `Bootstrap` & `FrankenPhpBootstrap`):
 
 - Segments from URL path; index = `SERVICE_IN_URL_SECTION` (default **1**)
 - If that segment is `"api"`: next = Service (`ucfirst`), then method → **API**
 - Else → **web** (`App\Web\…`)
 - Root `/` → `Index` / `index`
-- **`METHOD_IN_URL_SECTION` is ignored here** (Swoole-only)
+- **`METHOD_IN_URL_SECTION` is ignored here** (`MODE_DIRECT` / Swoole-only)
 
 Example: `/api/User/create` → `App\Api\User::create()`.
 
@@ -33,7 +33,7 @@ Example: `/api/User/create` → `App\Api\User::create()`.
 
 Classic (default): same as Apache/Nginx — `startup/frankenphp/index.php` → `StandardHttpRequest` → `Bootstrap` → `die`. Edge denies in **Caddyfile**.
 
-Worker (opt-in `Caddyfile.worker`): `worker.php` → `FrankenPhpWorker` → `FrankenPhpBootstrap` (classic `/api/` hop, **no** `die`). Guide: [frankenphp.md](../../../docs/guides/frankenphp.md).
+Worker (opt-in `Caddyfile.worker`): `worker.php` → `FrankenPhpWorker` (`SecurityManager` + `StandardHttpRequest`) → `FrankenPhpBootstrap` (`HttpKernel` + `RouteResolver::MODE_API_PREFIX`, **no** `die`) → `ClassicResponseEmitter`. Guide: [frankenphp.md](../../../docs/guides/frankenphp.md).
 
 ### OpenSwoole
 
@@ -41,20 +41,20 @@ Worker (opt-in `Caddyfile.worker`): `worker.php` → `FrankenPhpWorker` → `Fra
 HTTP
  → OpenSwooleServer
  → SecurityManager::isRequestAllowed (path normalize; block /app, /vendor, .env, .php, …)
- → SwooleRequest → SwooleBootstrap (APM; extractRouteInfo)
- → processRequest() → App\Api\{Service} extends ApiService (or deprecated SwooleApiService)
+ → SwooleRequest → SwooleBootstrap → HttpKernel::boot($request, RouteResolver::MODE_DIRECT) + ApiRequestDispatcher::dispatch()
+ → App\Api\{Service} extends ApiService (or deprecated SwooleApiService)
  → callController → ControllerTracingProxy → Controller
-
-Full OpenSwoole contract (isolation, pool, no-die, FAQ): [docs/guides/openswoole.md](../../../docs/guides/openswoole.md).
  → Model → Table (pooled connection)
- → showSwoole() → APM flush
+ → SwooleResponseEmitter (showSwoole() → APM flush)
 ```
 
-Routing in `SwooleBootstrap::extractRouteInfo()`:
+Full OpenSwoole contract (isolation, pool, no-die, FAQ): [docs/guides/openswoole.md](../../../docs/guides/openswoole.md).
+
+Routing in `RouteResolver::resolveDirect()` (`src/core/RouteResolver.php`, used by `SwooleBootstrap`):
 
 - **No** automatic `"api"` hop
 - Service = `SERVICE_IN_URL_SECTION` (default 1), method = `METHOD_IN_URL_SECTION` (default 2)
-- Dev root `/` → `Developer` / `app`
+- Dev root `/` → `Developer` / `app` only when `gemvc/dev-ui` (`Gemvc\Core\Developer\DeveloperController`) and `app/api/Developer.php` exist; otherwise `Index` / `index`
 - Missing service file → `Response::notFound` **return** (worker stays alive)
 - With defaults `1`/`2`, path `/User/create` is correct; `/api/User/create` wrongly resolves service=`Api`
 
@@ -128,9 +128,9 @@ Constructor `requireAuth` works because Bootstrap wraps construct + invoke in tr
 ## Connections
 
 - `DatabaseManagerFactory::getManager()` picks PDO vs OpenSwoole pool via `WebserverDetector`
-- Table → `UniversalQueryExecuter` → getConnection(`default`) → always release
-- Apache/Nginx/FrankenPHP: `PdoConnection` (cached; persistent default on)
-- OpenSwoole: Hyperf pool (`MIN_DB_CONNECTION_POOL` / `MAX_DB_CONNECTION_POOL`); per-worker; must release
+- Table → `UniversalQueryExecuter` → `getConnection('default')` → contract-level `ConnectionInterface` transactions → `releaseConnection($conn, $isBroken)` (evicts broken connections when `$isBroken = true`, `connection-contracts ^2.0`)
+- Apache/Nginx/FrankenPHP: `PdoConnection` (`^2.0`, cached; persistent default on)
+- OpenSwoole: `SwooleConnection` (`^2.0`, Hyperf pool; `MIN_DB_CONNECTION_POOL` / `MAX_DB_CONNECTION_POOL`; must release)
 - FrankenPHP edge security: **Caddyfile** only — never ship `.htaccess` for path denies
 
 ## Helper / outbound HTTP

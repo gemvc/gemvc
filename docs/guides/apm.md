@@ -75,11 +75,11 @@ $result = $this->traceApm('payment.charge', function () use ($amount) {
 $span = $this->startApmSpan('custom.step', ['key' => 'val'], ApmInterface::SPAN_KIND_INTERNAL);
 try {
     $out = $this->work();
-    $this->endApmSpan($span, ['ok' => true], ApmInterface::STATUS_OK);
+    $this->endApmSpan($span, ['ok' => true], 'OK');
     return $out;
 } catch (\Throwable $e) {
     $this->recordApmException($span, $e);
-    $this->endApmSpan($span, [], ApmInterface::STATUS_ERROR);
+    $this->endApmSpan($span, [], 'ERROR');
     throw $e;
 }
 ```
