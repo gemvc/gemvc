@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Gemvc\CLI\InitComponents;
 
 use Gemvc\CLI\CliColor;
+use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\Dotenv\Exception\FormatException;
 
 /**
  * Database driver selection, `.env` generation, and SQLite directory setup
@@ -21,22 +23,25 @@ trait EnvAndDatabaseInitTrait
     protected function resolveDatabaseDriver(): string
     {
         foreach (['mysql', 'postgres', 'sqlite'] as $driver) {
-            if (in_array("--{$driver}", $this->args)) {
+            if (in_array("--{$driver}", $this->args, true)) {
+                $this->databaseDriverExplicit = true;
                 $this->info("Using {$driver} (from --{$driver} flag)");
                 return $driver;
             }
         }
 
         foreach ($this->args as $arg) {
-            if (is_string($arg) && strpos($arg, '--db=') === 0) {
+            if (is_string($arg) && str_starts_with($arg, '--db=')) {
                 $choice = strtolower(substr($arg, 5));
                 if (in_array($choice, ['mysql', 'postgres', 'sqlite'], true)) {
+                    $this->databaseDriverExplicit = true;
                     $this->info("Using {$choice} (from --db flag)");
                     return $choice;
                 }
             }
         }
 
+        $this->databaseDriverExplicit = false;
         if ($this->nonInteractive) {
             return 'mysql';
         }
@@ -90,6 +95,10 @@ trait EnvAndDatabaseInitTrait
     /**
      * Create environment file from webserver-specific example.env
      *
+     * Existing `.env` is always preserved (never overwritten via generic confirmation).
+     * When preserved, the effective database driver is resolved from the existing file
+     * unless an explicit CLI driver was requested.
+     *
      * @return void
      * @throws \RuntimeException
      */
@@ -97,6 +106,26 @@ trait EnvAndDatabaseInitTrait
     {
         $this->info("Creating environment file...");
         $envPath = $this->basePath . DIRECTORY_SEPARATOR . '.env';
+
+        if (is_link($envPath)) {
+            throw new \RuntimeException(
+                '.env is a symbolic link; refusing to replace or rewrite it. '
+                . 'Existing credentials were not modified.'
+            );
+        }
+
+        if (is_file($envPath)) {
+            $this->reconcilePreservedEnv($envPath);
+            $this->info('✓ Environment file preserved (existing values kept)');
+            if ($this->databaseDriver === 'sqlite') {
+                $this->createSqliteDirectory();
+            }
+            return;
+        }
+
+        if (file_exists($envPath)) {
+            throw new \RuntimeException('.env exists but is not a regular file; refusing to modify it');
+        }
 
         // Try webserver-specific example.env first
         $startupPath = $this->findStartupPath();
@@ -120,19 +149,125 @@ trait EnvAndDatabaseInitTrait
             $exampleEnvPath = $this->packagePath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'example.env';
         }
 
-        if (!file_exists($exampleEnvPath)) {
+        if (!is_file($exampleEnvPath) || !is_readable($exampleEnvPath)) {
             throw new \RuntimeException("Example .env file not found: {$exampleEnvPath}");
         }
 
-        $envContent = $this->fileSystem->getFileContent($exampleEnvPath);
+        $envContent = file_get_contents($exampleEnvPath);
+        if ($envContent === false) {
+            throw new \RuntimeException("Failed to read example .env file: {$exampleEnvPath}");
+        }
         $envContent = $this->applyDatabaseDriverToEnv($envContent);
-        $this->fileSystem->writeFile($envPath, $envContent, '.env file');
+
+        $status = $this->initFiles->writeSensitiveFile($envPath, $envContent, '.env file');
+        $this->requireInitFileSuccess($status, '.env', true);
+
+        match ($status) {
+            InitFileOperations::CREATED => $this->info('✓ Environment file created'),
+            InitFileOperations::UNCHANGED => $this->info('✓ Environment file unchanged'),
+            default => throw new \RuntimeException('Unexpected .env write status: ' . $status),
+        };
 
         if ($this->databaseDriver === 'sqlite') {
             $this->createSqliteDirectory();
         }
+    }
 
-        $this->info("✓ Environment file created");
+    /**
+     * Preserve existing .env and reconcile the effective database driver.
+     *
+     * @throws \RuntimeException
+     */
+    protected function reconcilePreservedEnv(string $envPath): void
+    {
+        $existingDriver = $this->readEnvDatabaseDriverFromFile($envPath);
+
+        if ($this->databaseDriverExplicit) {
+            if ($existingDriver === null) {
+                throw new \RuntimeException(
+                    'Explicit database driver was requested but preserved .env has no readable/known DB_DRIVER. '
+                    . 'Resolve by setting a valid DB_DRIVER in .env, removing .env, or omitting the driver flag, then re-run init. '
+                    . 'Existing credentials were not modified.'
+                );
+            }
+            $requested = $this->normalizeDatabaseDriverName($this->databaseDriver);
+            if ($existingDriver !== $requested) {
+                throw new \RuntimeException(
+                    "Explicit database driver '{$requested}' conflicts with preserved .env driver '{$existingDriver}'. "
+                    . 'Resolve by updating DB_DRIVER in .env, removing .env, or omitting the driver flag, then re-run init. '
+                    . 'Existing credentials were not modified.'
+                );
+            }
+            return;
+        }
+
+        if ($existingDriver !== null) {
+            $this->databaseDriver = $existingDriver;
+            $this->info('Using database driver from preserved .env configuration');
+        }
+    }
+
+    /**
+     * When an explicit --db/--mysql/--postgres/--sqlite was requested and .env was preserved,
+     * fail if the existing DB_DRIVER conflicts or cannot be verified. Does not print secret values.
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertPreservedEnvCompatibleWithExplicitDriver(string $envPath): void
+    {
+        $this->reconcilePreservedEnv($envPath);
+    }
+
+    /**
+     * Read and normalize DB_DRIVER from a preserved .env without mutating process environment.
+     *
+     * @return null|string Normalized driver: mysql|postgres|sqlite
+     */
+    protected function readEnvDatabaseDriverFromFile(string $envPath): ?string
+    {
+        $existing = file_get_contents($envPath);
+        if ($existing === false) {
+            throw new \RuntimeException('Failed to read preserved .env for driver reconciliation');
+        }
+        return $this->readEnvDatabaseDriver($existing);
+    }
+
+    /**
+     * @return null|string Normalized driver: mysql|postgres|sqlite
+     */
+    protected function readEnvDatabaseDriver(string $envContent): ?string
+    {
+        try {
+            /** @var array<string, string> $vars */
+            $vars = (new Dotenv())->parse($envContent, '.env');
+        } catch (FormatException $e) {
+            // Unreadable/invalid dotenv when explicit driver was requested is handled by caller as unresolved.
+            return null;
+        }
+
+        if (!array_key_exists('DB_DRIVER', $vars)) {
+            return null;
+        }
+        $raw = trim($vars['DB_DRIVER']);
+        if ($raw === '') {
+            return null;
+        }
+        $normalized = $this->normalizeDatabaseDriverName($raw);
+        if (!in_array($normalized, ['mysql', 'postgres', 'sqlite'], true)) {
+            return null;
+        }
+        return $normalized;
+    }
+
+    protected function normalizeDatabaseDriverName(string $driver): string
+    {
+        $d = strtolower(trim($driver));
+        return match ($d) {
+            'pgsql', 'postgresql', 'postgres' => 'postgres',
+            'mysqli', 'mysql' => 'mysql',
+            'sqlite', 'sqlite3' => 'sqlite',
+            default => $d,
+        };
     }
 
     /**
@@ -196,19 +331,28 @@ trait EnvAndDatabaseInitTrait
     protected function createSqliteDirectory(): void
     {
         $sqliteDir = $this->basePath . DIRECTORY_SEPARATOR . 'database';
-        $this->fileSystem->createDirectoryIfNotExists($sqliteDir);
+        $this->ensureProjectDirectory($sqliteDir);
 
         $gitkeepPath = $sqliteDir . DIRECTORY_SEPARATOR . '.gitkeep';
-        if (!file_exists($gitkeepPath)) {
-            file_put_contents($gitkeepPath, '');
+        if (!file_exists($gitkeepPath) && !is_link($gitkeepPath)) {
+            if (!$this->initFiles->atomicWrite($gitkeepPath, '')) {
+                throw new \RuntimeException('Failed to create database/.gitkeep');
+            }
         }
 
         $gitignorePath = $this->basePath . DIRECTORY_SEPARATOR . '.gitignore';
         $ignoreEntry = 'database/*.sqlite';
-        if (file_exists($gitignorePath)) {
+        if (is_file($gitignorePath) && !is_link($gitignorePath)) {
             $gitignoreContent = file_get_contents($gitignorePath);
-            if ($gitignoreContent !== false && strpos($gitignoreContent, $ignoreEntry) === false) {
-                file_put_contents($gitignorePath, rtrim($gitignoreContent) . "\n\n# SQLite database file\n{$ignoreEntry}\n");
+            if ($gitignoreContent === false) {
+                throw new \RuntimeException('Failed to read .gitignore while configuring SQLite ignore rules');
+            }
+            if (strpos($gitignoreContent, $ignoreEntry) === false) {
+                $updated = rtrim($gitignoreContent) . "\n\n# SQLite database file\n{$ignoreEntry}\n";
+                $status = $this->initFiles->writeFile($gitignorePath, $updated, '.gitignore');
+                if ($status === InitFileOperations::FAILED) {
+                    throw new \RuntimeException('Failed to update .gitignore for SQLite database files');
+                }
             }
         }
 

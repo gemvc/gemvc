@@ -57,24 +57,26 @@ class InitFrankenPHP extends AbstractInit
 
         $startupPath = $this->findStartupPath();
 
+        // composer.json is never copied (F-03): merge via setupPsr4Autoload() only.
+        // Classic + worker scaffolds are both copied when missing; CLI does not yet
+        // select classic-only vs worker-only mode (documented limitation).
         $filesToCopy = [
             'index.php',
             'worker.php',
             'Caddyfile',
             'Caddyfile.worker',
-            'composer.json',
             'Dockerfile',
             '.gitignore',
-            '.dockerignore'
+            '.dockerignore',
         ];
 
         foreach ($filesToCopy as $file) {
             $sourceFile = $startupPath . DIRECTORY_SEPARATOR . $file;
             $destFile = $this->basePath . DIRECTORY_SEPARATOR . $file;
-
-            if (file_exists($sourceFile)) {
-                $this->fileSystem->copyFileWithConfirmation($sourceFile, $destFile, $file);
-            }
+            // index.php is required for classic mode. worker.php is optional because CLI
+            // does not yet select classic-only vs worker-only (documented limitation).
+            $required = ($file === 'index.php');
+            $this->copyScaffoldFile($sourceFile, $destFile, $file, $required);
         }
 
         // Never copy .htaccess — Caddy ignores it; path security is Caddyfile-only

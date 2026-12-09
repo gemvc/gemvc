@@ -68,9 +68,9 @@ class InitApache extends AbstractInit
      * This includes:
      * - index.php (Apache bootstrap)
      * - .htaccess (URL rewriting rules)
-     * - composer.json, Dockerfile
-     * - .gitignore, .dockerignore
+     * - Dockerfile, .gitignore, .dockerignore
      * 
+     * Note: composer.json is merged via setupPsr4Autoload() (never template-copied)
      * Note: appIndex.php is now copied centrally in AbstractInit::copyAppIndexFile()
      * Note: .env is created by createEnvFile() method in AbstractInit
      * 
@@ -83,23 +83,23 @@ class InitApache extends AbstractInit
         $startupPath = $this->findStartupPath();
         
         // Copy all Apache files to project root
+        // composer.json is never copied (F-03): merge via setupPsr4Autoload() only.
+        // required => incompatible SKIPPED fails install; optional => preserve customizations.
+        // Mode files are created when missing; divergent existing files are preserved.
+        // Known OpenSwoole↔classic incompatibility is enforced in assertRuntimeEntryCompatibility().
         $filesToCopy = [
             'index.php',
             '.htaccess',
-            'composer.json',
             'Dockerfile',
-            // 'docker-compose.yml', // Let DockerComposeInit create it with user-selected services
             '.gitignore',
-            '.dockerignore'
+            '.dockerignore',
         ];
         
         foreach ($filesToCopy as $file) {
             $sourceFile = $startupPath . DIRECTORY_SEPARATOR . $file;
             $destFile = $this->basePath . DIRECTORY_SEPARATOR . $file;
-            
-            if (file_exists($sourceFile)) {
-                $this->fileSystem->copyFileWithConfirmation($sourceFile, $destFile, $file);
-            }
+            $required = ($file === 'index.php');
+            $this->copyScaffoldFile($sourceFile, $destFile, $file, $required);
         }
         
         $this->info("✓ Apache files copied");

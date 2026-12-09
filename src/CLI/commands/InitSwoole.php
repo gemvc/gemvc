@@ -83,18 +83,15 @@ class InitSwoole extends AbstractInit
         $filesToCopy = [
             'index.php',
             'Dockerfile',
-            // 'docker-compose.yml', // Let DockerComposeInit create it with user-selected services
             '.gitignore',
-            '.dockerignore'
+            '.dockerignore',
         ];
         
         foreach ($filesToCopy as $file) {
             $sourceFile = $startupPath . DIRECTORY_SEPARATOR . $file;
             $destFile = $this->basePath . DIRECTORY_SEPARATOR . $file;
-            
-            if (file_exists($sourceFile)) {
-                $this->fileSystem->copyFileWithConfirmation($sourceFile, $destFile, $file);
-            }
+            $required = ($file === 'index.php');
+            $this->copyScaffoldFile($sourceFile, $destFile, $file, $required);
         }
         
         $this->info("✓ OpenSwoole files copied");

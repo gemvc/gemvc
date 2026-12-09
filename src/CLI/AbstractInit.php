@@ -12,6 +12,7 @@ use Gemvc\CLI\DockerContainerBuilder;
 use Gemvc\CLI\Commands\CliBoxShow;
 use Gemvc\CLI\InitComponents\EnvAndDatabaseInitTrait;
 use Gemvc\CLI\InitComponents\GlobalCommandInstallerTrait;
+use Gemvc\CLI\InitComponents\InitFileOperations;
 use Gemvc\CLI\InitComponents\InitSummaryDisplayTrait;
 
 /**
@@ -36,7 +37,10 @@ abstract class AbstractInit extends Command
     protected string $packageName = 'swoole';
     protected bool $nonInteractive = false;
     protected FileSystemManager $fileSystem;
+    protected InitFileOperations $initFiles;
     protected string $databaseDriver = 'mysql';
+    /** True when driver came from --mysql/--postgres/--sqlite/--db= (not prompt/default). */
+    protected bool $databaseDriverExplicit = false;
     
     // Base PSR-4 autoload configuration (common for all webservers)
     protected const BASE_PSR4_AUTOLOAD = [
@@ -85,6 +89,7 @@ abstract class AbstractInit extends Command
             $this->setupProjectStructure();
             $this->copyCommonProjectFiles();
             $this->copyWebserverSpecificFiles();
+            $this->assertRuntimeEntryCompatibility();
             $this->setupPsr4Autoload();
             $this->createEnvFile();
             $this->createGlobalCommand();
@@ -178,7 +183,7 @@ abstract class AbstractInit extends Command
             || in_array('-n', $this->args);
         
         if ($this->nonInteractive) {
-            $this->info("Running in non-interactive mode - will automatically accept defaults and overwrite files");
+            $this->info('Running in non-interactive mode — defaults are used; existing files are preserved');
         }
         
         $webserverType = ucfirst($this->getWebserverType());
@@ -187,8 +192,174 @@ abstract class AbstractInit extends Command
         $this->basePath = (defined('PROJECT_ROOT') && constant('PROJECT_ROOT') !== null) ? constant('PROJECT_ROOT') : $this->determineProjectRoot();
         $this->packagePath = $this->determinePackagePath();
         
-        // Initialize FileSystemManager with verbose mode disabled
+        // Directory helpers remain on FileSystemManager; file conflict policy is installer-scoped.
         $this->fileSystem = new FileSystemManager($this->nonInteractive, false);
+        $this->initFiles = new InitFileOperations(
+            $this->nonInteractive,
+            function (string $message): void {
+                $this->info($message);
+            },
+            function (string $message): void {
+                $this->warning($message);
+            },
+            $this->basePath,
+        );
+    }
+
+    /**
+     * Enforce outcome policy for an installer file operation.
+     *
+     * - FAILED always aborts installation.
+     * - SKIPPED is allowed for optional files (valid customizations preserved).
+     * - For required files, SKIPPED is allowed only when the destination is already a usable artifact;
+     *   missing/empty/unreadable required destinations still fail via {@see assertRequiredArtifactPresent()}.
+     * - CREATED / UPDATED / UNCHANGED succeed.
+     *
+     * @throws \RuntimeException
+     */
+    protected function requireInitFileSuccess(string $status, string $context, bool $required = false): void
+    {
+        if ($status === InitFileOperations::FAILED) {
+            throw new \RuntimeException("Filesystem operation failed: {$context}");
+        }
+        if ($required && $status === InitFileOperations::SKIPPED) {
+            // Divergent existing content may be a valid customization; usability is checked separately.
+            return;
+        }
+    }
+
+    /**
+     * Copy a scaffold file. Existing divergent content is preserved (non-interactive / decline).
+     *
+     * @param bool $required When true, a usable destination must exist after the operation
+     *                       (or the mandatory source must be present to create it).
+     *
+     * @throws \RuntimeException
+     */
+    protected function copyScaffoldFile(string $sourceFile, string $destFile, string $fileName, bool $required = false): void
+    {
+        $sourceUsable = is_file($sourceFile) && !is_link($sourceFile) && is_readable($sourceFile);
+        if (!$sourceUsable) {
+            if ($required) {
+                if ($this->isUsableRequiredArtifact($destFile)) {
+                    $this->warning("Required scaffold source missing for {$fileName}; keeping existing destination");
+                    return;
+                }
+                throw new \RuntimeException(
+                    "Mandatory scaffold source missing for {$fileName} and no usable destination exists at {$destFile}"
+                );
+            }
+            $this->warning("Optional scaffold source missing for {$fileName}; skipped");
+            return;
+        }
+
+        $status = $this->initFiles->copyFile($sourceFile, $destFile, $fileName);
+        $this->requireInitFileSuccess($status, $fileName, $required);
+        if ($required) {
+            $this->assertRequiredArtifactPresent($destFile, $fileName);
+        }
+    }
+
+    /**
+     * Require a usable runtime entry point, then fail only on known incompatible markers.
+     *
+     * Detectable: OpenSwoole entry vs classic Bootstrap entry.
+     * Apache/Nginx/FrankenPHP classic share Bootstrap — customized classic index is allowed.
+     * FrankenPHP classic vs worker file set is not separately selected by CLI today — limitation documented.
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertRuntimeEntryCompatibility(): void
+    {
+        $indexPath = $this->basePath . DIRECTORY_SEPARATOR . 'index.php';
+        $this->assertRequiredArtifactPresent($indexPath, 'index.php');
+
+        $content = $this->readRequiredArtifactContent($indexPath, 'index.php');
+
+        $type = strtolower($this->getWebserverType());
+        $isSwooleEntry = str_contains($content, 'OpenSwooleServer');
+        $isClassicEntry = str_contains($content, 'StandardHttpRequest')
+            || (str_contains($content, 'Bootstrap') && !str_contains($content, 'OpenSwooleServer'));
+
+        if ((str_contains($type, 'swoole') || $type === 'openswoole') && $isClassicEntry && !$isSwooleEntry) {
+            throw new \RuntimeException(
+                'Incompatible index.php for OpenSwoole: existing entry uses classic Bootstrap/StandardHttpRequest. '
+                . 'Replace or remove index.php before initializing OpenSwoole, or keep the classic server.'
+            );
+        }
+        if (in_array($type, ['apache', 'nginx', 'frankenphp'], true) && $isSwooleEntry) {
+            throw new \RuntimeException(
+                "Incompatible index.php for {$this->getWebserverType()}: existing entry uses OpenSwooleServer. "
+                . 'Replace or remove index.php before initializing this runtime, or keep OpenSwoole.'
+            );
+        }
+        // Undetectable custom entry without these markers: allowed conservatively (limitation).
+        // FrankenPHP: CLI does not select classic-only vs worker-only mode; both scaffolds may be
+        // copied when missing. Worker entry is worker.php + Caddyfile.worker (documented limitation).
+    }
+
+    /**
+     * @throws \RuntimeException
+     */
+    protected function assertRequiredArtifactPresent(string $path, string $label): void
+    {
+        if (!$this->isUsableRequiredArtifact($path)) {
+            throw new \RuntimeException(
+                "Required artifact {$label} is missing, empty, unreadable, or not a usable regular file"
+            );
+        }
+    }
+
+    protected function isUsableRequiredArtifact(string $path): bool
+    {
+        if (is_link($path)) {
+            $resolved = realpath($path);
+            if ($resolved === false || !is_file($resolved) || !is_readable($resolved)) {
+                return false;
+            }
+            if (!$this->initFiles->isInsideProject($resolved)) {
+                return false;
+            }
+            $content = file_get_contents($resolved);
+            return $content !== false && $content !== '';
+        }
+
+        if (!is_file($path) || !is_readable($path)) {
+            return false;
+        }
+        $content = file_get_contents($path);
+        return $content !== false && $content !== '';
+    }
+
+    /**
+     * @throws \RuntimeException
+     */
+    protected function readRequiredArtifactContent(string $path, string $label): string
+    {
+        if (is_link($path)) {
+            $resolved = realpath($path);
+            if ($resolved === false || !$this->initFiles->isInsideProject($resolved)) {
+                throw new \RuntimeException("Required artifact {$label} symlink is unsafe or unresolvable");
+            }
+            $path = $resolved;
+        }
+        $content = file_get_contents($path);
+        if ($content === false || $content === '') {
+            throw new \RuntimeException("Required artifact {$label} is empty or unreadable");
+        }
+        return $content;
+    }
+
+    /**
+     * Create a project directory after InitFileOperations containment checks.
+     *
+     * @throws \RuntimeException
+     */
+    protected function ensureProjectDirectory(string $path): void
+    {
+        if (!$this->initFiles->ensureDirectory($path)) {
+            throw new \RuntimeException("Failed to create or validate project directory: {$path}");
+        }
     }
     
     /**
@@ -231,11 +402,9 @@ abstract class AbstractInit extends Command
         
         $allDirectories = array_unique(array_merge($baseDirectories, $webserverDirectories));
         
-        $directories = array_map(function($dir) {
-            return $this->basePath . '/' . $dir;
-        }, $allDirectories);
-        
-        $this->fileSystem->createDirectories($directories);
+        foreach ($allDirectories as $dir) {
+            $this->ensureProjectDirectory($this->basePath . '/' . $dir);
+        }
     }
     
     /**
@@ -288,11 +457,10 @@ abstract class AbstractInit extends Command
         $destFile = $this->basePath . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . 'Index.php';
         
         // Ensure target directory exists
-        $destDir = dirname($destFile);
-        $this->fileSystem->createDirectoryIfNotExists($destDir);
+        $this->ensureProjectDirectory(dirname($destFile));
         
-        // Copy the file
-        $this->fileSystem->copyFileWithConfirmation($sourceFile, $destFile, 'appIndex.php');
+        // Optional: applications commonly customize Index.php.
+        $this->copyScaffoldFile($sourceFile, $destFile, 'appIndex.php', false);
     }
     
     /**
@@ -434,10 +602,13 @@ abstract class AbstractInit extends Command
             $targetFolderPath = $this->basePath . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . $folder;
             
             // Ensure target directory exists
-            $this->fileSystem->createDirectoryIfNotExists($targetFolderPath);
+            $this->ensureProjectDirectory($targetFolderPath);
             
-            // Copy all contents from source folder to target folder
-            $this->fileSystem->copyDirectoryContents($sourceFolderPath, $targetFolderPath);
+            // Optional sample code — SKIPPED conflicts are preserved, only FAILED aborts.
+            $statuses = $this->initFiles->copyDirectoryContents($sourceFolderPath, $targetFolderPath);
+            if ($this->initFiles->hasFailure($statuses)) {
+                throw new \RuntimeException("Failed while copying init example folder: {$folder}");
+            }
             
             $this->info("✓ Copied init example folder: {$folder}");
         }
@@ -450,68 +621,255 @@ abstract class AbstractInit extends Command
      */
     protected function copyReadmeToRoot(): void
     {
-        $this->fileSystem->copyReadmeToRoot($this->packagePath, $this->basePath);
+        $possibleLibraryPaths = [];
+        if (class_exists(\Composer\InstalledVersions::class, false)) {
+            $installed = \Composer\InstalledVersions::getInstallPath('gemvc/library');
+            if (is_string($installed) && $installed !== '') {
+                $possibleLibraryPaths[] = $installed;
+            }
+        }
+        $possibleLibraryPaths[] = dirname($this->packagePath) . DIRECTORY_SEPARATOR . 'library';
+        $possibleLibraryPaths[] = $this->packagePath;
+
+        $sourceReadme = null;
+        foreach ($possibleLibraryPaths as $libraryPath) {
+            $testPath = $libraryPath . DIRECTORY_SEPARATOR . 'PROJECT_README.md';
+            if (file_exists($testPath)) {
+                $sourceReadme = $testPath;
+                break;
+            }
+        }
+        if ($sourceReadme === null) {
+            $this->warning('Source PROJECT_README.md not found — skipping README copy');
+            return;
+        }
+
+        $status = $this->initFiles->copyFile(
+            $sourceReadme,
+            $this->basePath . DIRECTORY_SEPARATOR . 'README.md',
+            'README.md'
+        );
+        $this->requireInitFileSuccess($status, 'README.md', false);
     }
     
     /**
-     * Copy templates folder to project root
-     * 
+     * Copy templates folder to project root via InitFileOperations (F-04).
+     *
      * @return void
      */
     protected function copyTemplatesFolder(): void
     {
-        $this->fileSystem->copyTemplatesFolder($this->packagePath, $this->basePath);
+        $sourceTemplatesPath = $this->packagePath . '/src/CLI/templates';
+        $targetTemplatesPath = $this->basePath . '/templates';
+        if (!is_dir($sourceTemplatesPath)) {
+            $this->warning("Templates directory not found: {$sourceTemplatesPath}");
+            return;
+        }
+        $this->ensureProjectDirectory($targetTemplatesPath);
+        $statuses = $this->initFiles->copyDirectoryContents($sourceTemplatesPath, $targetTemplatesPath);
+        if ($this->initFiles->hasFailure($statuses)) {
+            throw new \RuntimeException('Failed while copying templates/');
+        }
     }
     
     /**
-     * Setup PSR-4 autoload configuration in composer.json
-     * 
+     * Merge required App\* PSR-4 mappings into composer.json without replacing the file.
+     *
+     * Uses object-preserving JSON decode/encode so empty objects (`{}`) are not rewritten
+     * as arrays (`[]`). Unknown fields and nested custom metadata are retained.
+     * When no mappings need to be added, the file is left byte-identical.
+     *
      * @return void
      * @throws \RuntimeException
      */
     protected function setupPsr4Autoload(): void
     {
         $composerJsonPath = $this->basePath . '/composer.json';
-        $this->info("Configuring PSR-4 autoload...");
-        
-        // Read existing composer.json
-        /** @var array<string, mixed> $composerJson */
-        $composerJson = [];
+        $this->info('Configuring PSR-4 autoload...');
+
+        $createdNew = false;
+        /** @var \stdClass $composerJson */
+        $composerJson = new \stdClass();
+
+        if (is_link($composerJsonPath)) {
+            throw new \RuntimeException('composer.json is a symbolic link; refusing to modify it automatically');
+        }
+
         if (file_exists($composerJsonPath)) {
+            if (!is_readable($composerJsonPath)) {
+                throw new \RuntimeException("composer.json exists but is not readable: {$composerJsonPath}");
+            }
+            if (is_dir($composerJsonPath)) {
+                throw new \RuntimeException('composer.json path is a directory; refusing to modify it');
+            }
             $content = file_get_contents($composerJsonPath);
-            if ($content !== false) {
-                $decoded = json_decode($content, true);
-                if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-                    $composerJson = $decoded;
-                } else {
-                    $this->warning("Failed to parse existing composer.json, will create new one");
-                    $composerJson = [];
+            if ($content === false) {
+                throw new \RuntimeException("Failed to read composer.json: {$composerJsonPath}");
+            }
+            $decoded = json_decode($content, false);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                throw new \RuntimeException(
+                    'composer.json is malformed (' . json_last_error_msg() . '); refusing to replace it. Fix the file and re-run init.'
+                );
+            }
+            if (!$decoded instanceof \stdClass) {
+                throw new \RuntimeException('composer.json root must be a JSON object; refusing to replace it.');
+            }
+            $this->assertComposerManifestStructure($decoded);
+            $composerJson = $decoded;
+        } else {
+            $createdNew = true;
+            $composerJson = (object) [
+                'name' => 'app/gemvc-project',
+                'description' => 'GEMVC application',
+                'type' => 'project',
+                'require' => (object) [
+                    'php' => '^8.2',
+                    'gemvc/library' => '^5.0',
+                ],
+                'autoload' => (object) [
+                    'psr-4' => new \stdClass(),
+                ],
+            ];
+        }
+
+        if (!isset($composerJson->autoload)) {
+            $composerJson->autoload = new \stdClass();
+        } elseif (!$composerJson->autoload instanceof \stdClass) {
+            throw new \RuntimeException('composer.json "autoload" must be a JSON object when present');
+        }
+
+        if (!isset($composerJson->autoload->{'psr-4'})) {
+            $composerJson->autoload->{'psr-4'} = new \stdClass();
+        } elseif (!$composerJson->autoload->{'psr-4'} instanceof \stdClass) {
+            // Empty JSON array [] decodes to array — reject non-object map shapes.
+            throw new \RuntimeException('composer.json "autoload.psr-4" must be a JSON object when present');
+        }
+
+        $psr4 = $composerJson->autoload->{'psr-4'};
+        $changed = $createdNew;
+        foreach (self::BASE_PSR4_AUTOLOAD as $namespace => $path) {
+            if (!property_exists($psr4, $namespace)) {
+                $psr4->{$namespace} = $path;
+                $changed = true;
+                continue;
+            }
+            $existing = $psr4->{$namespace};
+            if (is_string($existing)) {
+                if ($existing !== $path) {
+                    throw new \RuntimeException(
+                        "Conflicting PSR-4 mapping for {$namespace}: existing '{$existing}' is incompatible with "
+                        . "required '{$path}'. Generated App classes would not autoload. Fix composer.json and re-run init."
+                    );
+                }
+                continue;
+            }
+            if (is_array($existing)) {
+                $paths = [];
+                foreach ($existing as $entry) {
+                    if (!is_string($entry)) {
+                        throw new \RuntimeException(
+                            "composer.json autoload.psr-4.{$namespace} has an unsupported multi-path shape; refusing to continue."
+                        );
+                    }
+                    $paths[] = $entry;
+                }
+                if (!in_array($path, $paths, true)) {
+                    throw new \RuntimeException(
+                        "Conflicting PSR-4 mapping for {$namespace}: existing multi-directory list does not include "
+                        . "required '{$path}'. Refusing to silently modify the mapping."
+                    );
+                }
+                // Compatible multi-directory mapping — leave untouched.
+                continue;
+            }
+            throw new \RuntimeException(
+                "composer.json autoload.psr-4.{$namespace} has an unsupported shape; refusing to continue."
+            );
+        }
+        $composerJson->autoload->{'psr-4'} = $psr4;
+
+        if (!$createdNew && !$changed) {
+            $this->info('✓ PSR-4 autoload unchanged');
+            return;
+        }
+
+        $updatedJson = json_encode($composerJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if ($updatedJson === false) {
+            throw new \RuntimeException('Failed to encode composer.json');
+        }
+        $updatedJson .= "\n";
+
+        if (!$createdNew) {
+            $existingRaw = file_get_contents($composerJsonPath);
+            if ($existingRaw === false) {
+                throw new \RuntimeException("Failed to re-read composer.json before write: {$composerJsonPath}");
+            }
+            if (hash('sha256', $existingRaw) === hash('sha256', $updatedJson)) {
+                $this->info('✓ PSR-4 autoload unchanged');
+                return;
+            }
+        }
+
+        if (!is_writable($this->basePath) || (file_exists($composerJsonPath) && !is_writable($composerJsonPath))) {
+            throw new \RuntimeException("composer.json is not writable: {$composerJsonPath}");
+        }
+
+        $status = $this->initFiles->replaceFile($composerJsonPath, $updatedJson, 'composer.json');
+        if ($status === InitFileOperations::FAILED) {
+            throw new \RuntimeException('Failed to update composer.json atomically');
+        }
+
+        $this->info($createdNew ? '✓ Created composer.json with PSR-4 autoload' : '✓ PSR-4 autoload configured');
+    }
+
+    /**
+     * Validate Composer object/map shapes beyond JSON syntax (object-preserving decode).
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertComposerManifestStructure(\stdClass $composerJson): void
+    {
+        if (property_exists($composerJson, 'name') && !is_string($composerJson->name)) {
+            throw new \RuntimeException('composer.json "name" must be a string when present');
+        }
+        foreach (['require', 'require-dev', 'conflict', 'replace', 'provide'] as $depKey) {
+            if (!property_exists($composerJson, $depKey)) {
+                continue;
+            }
+            $section = $composerJson->{$depKey};
+            if (!$section instanceof \stdClass) {
+                throw new \RuntimeException("composer.json \"{$depKey}\" must be a JSON object/map when present");
+            }
+            foreach (get_object_vars($section) as $package => $constraint) {
+                if (!is_string($package) || !is_string($constraint)) {
+                    throw new \RuntimeException("composer.json \"{$depKey}\" entries must be string => string");
                 }
             }
         }
-        
-        // Validate nested sections before accessing their offsets.
-        if (!isset($composerJson['autoload']) || !is_array($composerJson['autoload'])) {
-            $composerJson['autoload'] = [];
-        }
-        if (!isset($composerJson['autoload']['psr-4']) || !is_array($composerJson['autoload']['psr-4'])) {
-            $composerJson['autoload']['psr-4'] = [];
-        }
-
-        // Add PSR-4 mappings if they don't exist
-        foreach (self::BASE_PSR4_AUTOLOAD as $namespace => $path) {
-            if (!isset($composerJson['autoload']['psr-4'][$namespace])) {
-                $composerJson['autoload']['psr-4'][$namespace] = $path;
+        if (property_exists($composerJson, 'autoload')) {
+            if (!$composerJson->autoload instanceof \stdClass) {
+                throw new \RuntimeException('composer.json "autoload" must be a JSON object when present');
+            }
+            if (property_exists($composerJson->autoload, 'psr-4')
+                && !$composerJson->autoload->{'psr-4'} instanceof \stdClass) {
+                throw new \RuntimeException('composer.json "autoload.psr-4" must be a JSON object when present');
             }
         }
-        
-        // Write the updated composer.json
-        $updatedJson = json_encode($composerJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        if (!file_put_contents($composerJsonPath, $updatedJson)) {
-            throw new \RuntimeException("Failed to update composer.json with PSR-4 autoload");
+        if (property_exists($composerJson, 'scripts') && !$composerJson->scripts instanceof \stdClass) {
+            throw new \RuntimeException('composer.json "scripts" must be a JSON object when present');
         }
-        
-        $this->info("✓ PSR-4 autoload configured");
+        if (property_exists($composerJson, 'config') && !$composerJson->config instanceof \stdClass) {
+            throw new \RuntimeException('composer.json "config" must be a JSON object when present');
+        }
+        if (property_exists($composerJson, 'extra') && !$composerJson->extra instanceof \stdClass) {
+            throw new \RuntimeException('composer.json "extra" must be a JSON object when present');
+        }
+        // repositories may be a list (array) or object map in Composer — allow both.
+        if (property_exists($composerJson, 'repositories')
+            && !($composerJson->repositories instanceof \stdClass || is_array($composerJson->repositories))) {
+            throw new \RuntimeException('composer.json "repositories" must be an array or object when present');
+        }
     }
     
     // createEnvFile(), applyDatabaseDriverToEnv(), createSqliteDirectory() live in EnvAndDatabaseInitTrait.
@@ -647,8 +1005,7 @@ abstract class AbstractInit extends Command
             $destPath = $this->basePath . '/' . $specialMappings[$fileName];
             
             // Ensure the target directory exists
-            $targetDir = dirname($destPath);
-            $this->fileSystem->ensureDirectoryExists($targetDir);
+            $this->ensureProjectDirectory(dirname($destPath));
             
             return $destPath;
         }
@@ -672,7 +1029,11 @@ abstract class AbstractInit extends Command
         $webserverType = ucfirst($this->getWebserverType());
         $this->info("Using {$webserverType} startup template");
         
-        $files = array_diff(scandir($templateDir), ['.', '..']);
+        $scanned = scandir($templateDir);
+        if ($scanned === false) {
+            throw new \RuntimeException("Failed to list template directory: {$templateDir}");
+        }
+        $files = array_diff($scanned, ['.', '..']);
         
         foreach ($files as $file) {
             $sourcePath = $templateDir . '/' . $file;
@@ -683,7 +1044,9 @@ abstract class AbstractInit extends Command
             }
             
             $destPath = $this->getDestinationPath($file);
-            $this->fileSystem->copyFileWithConfirmation($sourcePath, $destPath, $file);
+            // Legacy helper path: treat as optional to avoid surprising required-file failures.
+            $required = ($file === 'index.php');
+            $this->copyScaffoldFile($sourcePath, $destPath, $file, $required);
         }
     }
     
@@ -708,10 +1071,12 @@ abstract class AbstractInit extends Command
         }
         
         // Ensure target directory exists
-        $this->fileSystem->createDirectoryIfNotExists($targetPath);
+        $this->ensureProjectDirectory($targetPath);
         
-        // Copy all contents
-        $this->fileSystem->copyDirectoryContents($sourcePath, $targetPath);
+        $statuses = $this->initFiles->copyDirectoryContents($sourcePath, $targetPath);
+        if ($this->initFiles->hasFailure($statuses)) {
+            throw new \RuntimeException("Failed while copying {$dirName} to: {$targetPath}");
+        }
         
         $this->info("Copied {$dirName} to: {$targetPath}");
     }

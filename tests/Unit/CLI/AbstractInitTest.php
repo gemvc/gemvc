@@ -22,29 +22,282 @@ use ReflectionMethod;
  */
 class AbstractInitTest extends TestCase
 {
-    public function testPsr4SetupRepairsMalformedNestedSections(): void
+    public function testPsr4SetupMergesIntoValidNestedAutoload(): void
     {
         $directory = sys_get_temp_dir() . '/gemvc-psr4-' . bin2hex(random_bytes(6));
         mkdir($directory);
         $this->expectOutputRegex('/PSR-4 autoload configured/s');
         try {
+            ob_start();
             $init = new InitFrankenPHP(['--non-interactive']);
             $reflection = new ReflectionClass($init);
+            $reflection->getMethod('initializeProject')->invoke($init);
+            ob_end_clean();
             $reflection->getProperty('basePath')->setValue($init, $directory);
-            foreach (['invalid', ['psr-4' => 'invalid'], ['psr-4' => ['Existing\\' => 'existing/']]] as $autoload) {
-                file_put_contents($directory . '/composer.json', json_encode(['name' => 'test/app', 'autoload' => $autoload]));
-                $reflection->getMethod('setupPsr4Autoload')->invoke($init);
-                $composer = json_decode(file_get_contents($directory . '/composer.json'), true);
-                $this->assertSame('test/app', $composer['name']);
-                $this->assertSame('app/api/', $composer['autoload']['psr-4']['App\\Api\\']);
-                if (is_array($autoload) && is_array($autoload['psr-4'])) {
-                    $this->assertSame('existing/', $composer['autoload']['psr-4']['Existing\\']);
-                }
-            }
+            $reflection->getProperty('initFiles')->setValue(
+                $init,
+                new \Gemvc\CLI\InitComponents\InitFileOperations(
+                    true,
+                    static function (string $m): void {},
+                    static function (string $m): void {},
+                    $directory,
+                )
+            );
+            file_put_contents(
+                $directory . '/composer.json',
+                json_encode(['name' => 'test/app', 'autoload' => ['psr-4' => ['Existing\\' => 'existing/']]])
+            );
+            $reflection->getMethod('setupPsr4Autoload')->invoke($init);
+            $composer = json_decode((string) file_get_contents($directory . '/composer.json'), true);
+            $this->assertSame('test/app', $composer['name']);
+            $this->assertSame('app/api/', $composer['autoload']['psr-4']['App\\Api\\']);
+            $this->assertSame('existing/', $composer['autoload']['psr-4']['Existing\\']);
         } finally {
-            unlink($directory . '/composer.json');
-            rmdir($directory);
+            @unlink($directory . '/composer.json');
+            @rmdir($directory);
         }
+    }
+
+    public function testPsr4SetupFailsOnStructurallyInvalidAutoload(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-struct-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        file_put_contents($directory . '/composer.json', json_encode(['name' => 'test/app', 'autoload' => 'invalid']));
+        ob_start();
+        $init = new InitFrankenPHP(['--non-interactive']);
+        $reflection = new ReflectionClass($init);
+        $reflection->getMethod('initializeProject')->invoke($init);
+        ob_end_clean();
+        $reflection->getProperty('basePath')->setValue($init, $directory);
+        $reflection->getProperty('initFiles')->setValue(
+            $init,
+            new \Gemvc\CLI\InitComponents\InitFileOperations(
+                true,
+                static function (string $m): void {},
+                static function (string $m): void {},
+                $directory,
+            )
+        );
+        $this->expectOutputRegex('/Configuring PSR-4/');
+        try {
+            $reflection->getMethod('setupPsr4Autoload')->invoke($init);
+            $this->fail('Expected RuntimeException');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('autoload', $e->getMessage());
+            $this->assertSame(
+                json_encode(['name' => 'test/app', 'autoload' => 'invalid']),
+                (string) file_get_contents($directory . '/composer.json')
+            );
+        } finally {
+            @unlink($directory . '/composer.json');
+            @rmdir($directory);
+        }
+    }
+
+    public function testPsr4SetupFailsOnMalformedJson(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-bad-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        file_put_contents($directory . '/composer.json', '{not-json');
+        ob_start();
+        $init = new InitApache(['--non-interactive']);
+        $reflection = new ReflectionClass($init);
+        $reflection->getMethod('initializeProject')->invoke($init);
+        ob_end_clean();
+        $reflection->getProperty('basePath')->setValue($init, $directory);
+        $reflection->getProperty('initFiles')->setValue(
+            $init,
+            new \Gemvc\CLI\InitComponents\InitFileOperations(
+                true,
+                static function (string $m): void {},
+                static function (string $m): void {},
+                $directory,
+            )
+        );
+
+        $this->expectOutputRegex('/Configuring PSR-4/');
+        try {
+            $reflection->getMethod('setupPsr4Autoload')->invoke($init);
+            $this->fail('Expected RuntimeException for malformed composer.json');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('malformed', $e->getMessage());
+        } finally {
+            @unlink($directory . '/composer.json');
+            @rmdir($directory);
+        }
+    }
+
+    public function testPsr4PreservesEmptyObjectsAndUnknownMetadataOnNoOp(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-noop-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $raw = <<<'JSON'
+{
+    "name": "acme/app",
+    "extra": {},
+    "config": {},
+    "custom": {
+        "nested": {}
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": "app/api/",
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/"
+        }
+    }
+}
+JSON;
+        file_put_contents($directory . '/composer.json', $raw);
+        $init = $this->bootPsr4Init($directory, InitFrankenPHP::class);
+        ob_start();
+        (new ReflectionClass($init))->getMethod('setupPsr4Autoload')->invoke($init);
+        ob_end_clean();
+        $this->assertSame($raw, (string) file_get_contents($directory . '/composer.json'));
+        $this->removeDir($directory);
+    }
+
+    public function testPsr4RejectsEmptyArrayObjectShapes(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-empty-arr-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $raw = '{"name":"acme/app","autoload":{"psr-4":[]},"extra":{}}';
+        file_put_contents($directory . '/composer.json', $raw);
+        $init = $this->bootPsr4Init($directory, InitApache::class);
+        $this->expectOutputRegex('/Configuring PSR-4/');
+        try {
+            (new ReflectionClass($init))->getMethod('setupPsr4Autoload')->invoke($init);
+            $this->fail('Expected rejection of empty array psr-4');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('autoload.psr-4', $e->getMessage());
+        }
+        $this->assertSame($raw, (string) file_get_contents($directory . '/composer.json'));
+        $this->removeDir($directory);
+    }
+
+    public function testPsr4AcceptsCompatibleMultiDirectoryMapping(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-multi-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $raw = <<<'JSON'
+{
+    "name": "acme/app",
+    "extra": {},
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": [
+                "app/api/",
+                "app/api-legacy/"
+            ],
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/"
+        }
+    }
+}
+JSON;
+        file_put_contents($directory . '/composer.json', $raw);
+        $init = $this->bootPsr4Init($directory, InitNginx::class);
+        ob_start();
+        (new ReflectionClass($init))->getMethod('setupPsr4Autoload')->invoke($init);
+        ob_end_clean();
+        $this->assertSame($raw, (string) file_get_contents($directory . '/composer.json'));
+        $this->removeDir($directory);
+    }
+
+    public function testPsr4RejectsIncompatibleMultiDirectoryMapping(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-multi-bad-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $raw = <<<'JSON'
+{
+    "name": "acme/app",
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": [
+                "src/api/"
+            ],
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/"
+        }
+    }
+}
+JSON;
+        file_put_contents($directory . '/composer.json', $raw);
+        $init = $this->bootPsr4Init($directory, InitNginx::class);
+        $this->expectOutputRegex('/Configuring PSR-4/');
+        try {
+            (new ReflectionClass($init))->getMethod('setupPsr4Autoload')->invoke($init);
+            $this->fail('Expected incompatible multi-dir failure');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('multi-directory', $e->getMessage());
+        }
+        $this->assertSame($raw, (string) file_get_contents($directory . '/composer.json'));
+        $this->removeDir($directory);
+    }
+
+    public function testPsr4PreservesEmptyObjectsWhenAddingMappings(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-empty-obj-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        $raw = <<<'JSON'
+{
+    "name": "acme/app",
+    "extra": {},
+    "config": {},
+    "autoload": {
+        "psr-4": {}
+    }
+}
+JSON;
+        file_put_contents($directory . '/composer.json', $raw);
+        $init = $this->bootPsr4Init($directory, InitApache::class);
+        ob_start();
+        (new ReflectionClass($init))->getMethod('setupPsr4Autoload')->invoke($init);
+        $out = (string) ob_get_clean();
+        $this->assertStringContainsString('PSR-4 autoload configured', $out);
+        $after = (string) file_get_contents($directory . '/composer.json');
+        $decoded = json_decode($after);
+        $this->assertInstanceOf(\stdClass::class, $decoded);
+        $this->assertInstanceOf(\stdClass::class, $decoded->extra);
+        $this->assertInstanceOf(\stdClass::class, $decoded->config);
+        $this->assertSame('app/api/', $decoded->autoload->{'psr-4'}->{'App\\Api\\'});
+        // Ensure empty objects were not rewritten as arrays in the serialized form.
+        $this->assertStringContainsString('"extra": {}', $after);
+        $this->assertStringContainsString('"config": {}', $after);
+        $this->assertStringNotContainsString('"extra": []', $after);
+        $this->removeDir($directory);
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private function bootPsr4Init(string $directory, string $class): object
+    {
+        ob_start();
+        $init = new $class(['--non-interactive']);
+        $reflection = new ReflectionClass($init);
+        $reflection->getMethod('initializeProject')->invoke($init);
+        ob_end_clean();
+        $reflection->getProperty('basePath')->setValue($init, $directory);
+        $reflection->getProperty('initFiles')->setValue(
+            $init,
+            new \Gemvc\CLI\InitComponents\InitFileOperations(
+                true,
+                static function (string $m): void {},
+                static function (string $m): void {},
+                $directory,
+            )
+        );
+        return $init;
+    }
+
+    private function removeDir(string $directory): void
+    {
+        @unlink($directory . '/composer.json');
+        @rmdir($directory);
     }
 
     /**
