@@ -323,10 +323,10 @@ JSON;
         // Use reflection to access protected methods
         $reflection = new ReflectionClass($initSwoole);
         
-        // Initialize packagePath property if needed (via reflection)
+        // Ensure packagePath points at the library root for startup resolution.
         $packagePathProperty = $reflection->getProperty('packagePath');
-        if (!$packagePathProperty->isInitialized($initSwoole)) {
-            // Set a default package path for testing
+        $currentPackagePath = $packagePathProperty->getValue($initSwoole);
+        if (!is_string($currentPackagePath) || $currentPackagePath === '') {
             $packagePathProperty->setValue($initSwoole, dirname(__DIR__, 3));
         }
         
@@ -416,7 +416,8 @@ JSON;
         $init = new InitFrankenPHP(['--non-interactive']);
         $reflection = new ReflectionClass($init);
         $packagePathProperty = $reflection->getProperty('packagePath');
-        if (!$packagePathProperty->isInitialized($init)) {
+        $currentPackagePath = $packagePathProperty->getValue($init);
+        if (!is_string($currentPackagePath) || $currentPackagePath === '') {
             $packagePathProperty->setValue($init, dirname(__DIR__, 3));
         }
         $findStartupPathMethod = $reflection->getMethod('findStartupPath');
@@ -492,54 +493,44 @@ JSON;
     }
     
     /**
-     * Test that InitSwoole still has installSwooleDependencies()
+     * F-23: InitSwoole must not keep a constructor dependency installer.
      */
-    public function testInitSwooleHasInstallSwooleDependencies(): void
+    public function testInitSwooleDoesNotHaveInstallSwooleDependencies(): void
     {
         $reflection = new ReflectionClass(InitSwoole::class);
-        $this->assertTrue($reflection->hasMethod('installSwooleDependencies'), 'InitSwoole should have installSwooleDependencies method');
-        
-        $method = $reflection->getMethod('installSwooleDependencies');
-        $this->assertTrue($method->isPrivate(), 'installSwooleDependencies should be private');
-        
-        // Verify it's declared in InitSwoole, not inherited
-        $this->assertEquals(InitSwoole::class, $method->getDeclaringClass()->getName(), 'installSwooleDependencies should be declared in InitSwoole');
+        $this->assertFalse(
+            $reflection->hasMethod('installSwooleDependencies'),
+            'installSwooleDependencies must be removed (F-23)'
+        );
     }
     
     /**
-     * Test isPackageInstalled() with existing package
+     * Test isPackageInstalled() with a target-project fixture package
      */
     public function testIsPackageInstalledReturnsTrueForInstalledPackage(): void
     {
-        // Create InitSwoole instance
+        $root = sys_get_temp_dir() . '/gemvc-pkg-true-' . uniqid('', true);
+        $pkg = 'acme/fixture';
+        $pkgDir = $root . '/vendor/acme/fixture';
+        $vendorComposer = $root . '/vendor/composer';
+        mkdir($pkgDir, 0755, true);
+        mkdir($vendorComposer, 0755, true);
+        file_put_contents($pkgDir . '/composer.json', json_encode(['name' => $pkg], JSON_THROW_ON_ERROR));
+        file_put_contents($vendorComposer . '/installed.json', json_encode([
+            'packages' => [[
+                'name' => $pkg,
+                'version' => '1.0.0',
+                'install-path' => '../acme/fixture',
+            ]],
+        ], JSON_THROW_ON_ERROR));
+
         $initSwoole = new InitSwoole(['--non-interactive']);
-        
         $reflection = new ReflectionClass($initSwoole);
+        $reflection->getProperty('basePath')->setValue($initSwoole, $root);
         $method = $reflection->getMethod('isPackageInstalled');
-        
-        // Check if composer.lock exists
-        $composerLockFile = getcwd() . '/composer.lock';
-        if (!file_exists($composerLockFile)) {
-            $this->markTestSkipped('composer.lock not found, cannot test isPackageInstalled');
-            return;
-        }
-        
-        // Try to check for a package that should exist (like the framework itself)
-        // We'll check for a common package that might be installed
-        $lockContent = file_get_contents($composerLockFile);
-        if ($lockContent === false) {
-            $this->markTestSkipped('Could not read composer.lock');
-            return;
-        }
-        
-        // Extract first package name from composer.lock for testing
-        if (preg_match('/"name":\s*"([^"]+)"/', $lockContent, $matches)) {
-            $packageName = $matches[1];
-            $result = $method->invoke($initSwoole, $packageName);
-            $this->assertTrue($result, "isPackageInstalled should return true for installed package: {$packageName}");
-        } else {
-            $this->markTestSkipped('Could not find package name in composer.lock');
-        }
+        $this->assertTrue($method->invoke($initSwoole, $pkg));
+
+        $this->removeTreeIfExists($root);
     }
     
     /**
@@ -547,43 +538,57 @@ JSON;
      */
     public function testIsPackageInstalledReturnsFalseForNonExistentPackage(): void
     {
-        // Create InitSwoole instance
+        $root = sys_get_temp_dir() . '/gemvc-pkg-false-' . uniqid('', true);
+        mkdir($root, 0755, true);
+
         $initSwoole = new InitSwoole(['--non-interactive']);
-        
         $reflection = new ReflectionClass($initSwoole);
+        $reflection->getProperty('basePath')->setValue($initSwoole, $root);
         $method = $reflection->getMethod('isPackageInstalled');
         
-        // Check for a package that definitely doesn't exist
         $result = $method->invoke($initSwoole, 'non-existent/package-name-that-will-never-exist-12345');
         $this->assertFalse($result, 'isPackageInstalled should return false for non-existent package');
+
+        rmdir($root);
     }
     
     /**
-     * Test isPackageInstalled() when composer.lock doesn't exist
+     * Test isPackageInstalled() when target project has no vendor metadata
      */
     public function testIsPackageInstalledReturnsFalseWhenComposerLockMissing(): void
     {
-        // Create InitSwoole instance
-        $initSwoole = new InitSwoole(['--non-interactive']);
-        
-        $reflection = new ReflectionClass($initSwoole);
-        $method = $reflection->getMethod('isPackageInstalled');
-        
-        // Temporarily change directory to a location without composer.lock
-        $originalCwd = getcwd();
-        $tempDir = sys_get_temp_dir() . '/gemvc-test-' . uniqid();
+        $tempDir = sys_get_temp_dir() . '/gemvc-test-' . uniqid('', true);
         mkdir($tempDir, 0755, true);
-        chdir($tempDir);
-        
-        try {
-            $result = $method->invoke($initSwoole, 'any/package');
-            $this->assertFalse($result, 'isPackageInstalled should return false when composer.lock does not exist');
-        } finally {
-            chdir($originalCwd);
-            if (is_dir($tempDir)) {
-                rmdir($tempDir);
+
+        $initSwoole = new InitSwoole(['--non-interactive']);
+        $reflection = new ReflectionClass($initSwoole);
+        $reflection->getProperty('basePath')->setValue($initSwoole, $tempDir);
+        $method = $reflection->getMethod('isPackageInstalled');
+
+        $result = $method->invoke($initSwoole, 'any/package');
+        $this->assertFalse($result, 'isPackageInstalled should return false when vendor metadata is missing');
+
+        rmdir($tempDir);
+    }
+
+    private function removeTreeIfExists(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $file) {
+            $path = $file->getPathname();
+            if ($file->isDir()) {
+                @rmdir($path);
+            } else {
+                @unlink($path);
             }
         }
+        @rmdir($dir);
     }
     
     /**

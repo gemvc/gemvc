@@ -8,130 +8,101 @@ use Gemvc\CLI\AbstractInit;
 
 /**
  * Initialize a new GEMVC OpenSwoole project
- * 
+ *
  * This command sets up a new project specifically configured for OpenSwoole,
  * including Dockerfile, and OpenSwoole-specific configurations.
- * 
+ *
  * Extends AbstractInit to leverage shared initialization functionality while
  * providing OpenSwoole-specific implementations.
- * 
+ *
  * @package Gemvc\CLI\Commands
  */
 class InitSwoole extends AbstractInit
 {
-    
     /**
      * OpenSwoole-specific file mappings
      * Maps source files to destination paths
      * Note: appIndex.php is now handled centrally in AbstractInit::copyAppIndexFile()
      */
     private const SWOOLE_FILE_MAPPINGS = [];
-    
+
     /**
-     * Constructor - set OpenSwoole package name and install dependencies
+     * Constructor — object state only (F-23). No Composer or filesystem side effects.
      */
     public function __construct(array $args = [], array $options = [])
     {
         parent::__construct($args, $options);
         $this->setPackageName('swoole');
-        // OpenSwoole dependencies (including gemvc/connection-openswoole) are automatically
-        // installed via installSwooleDependencies() method when OpenSwoole is selected
-        $this->installSwooleDependencies();
     }
-    
+
     /**
      * Get the webserver type identifier
-     * 
+     *
      * @return string
      */
     protected function getWebserverType(): string
     {
         return 'OpenSwoole';
     }
-    
+
     /**
      * Get OpenSwoole-specific required directories
      * These directories are in addition to the base directories
-     * 
+     *
      * @return array<string>
      */
     protected function getWebserverSpecificDirectories(): array
     {
-        // server/handlers/ directory no longer needed (unused legacy code)
-        // return self::SWOOLE_DIRECTORIES;
         return [];
     }
-    
+
     /**
      * Copy OpenSwoole-specific files
-     * This includes:
-     * - index.php (OpenSwoole bootstrap)
-     * - Dockerfile (OpenSwoole container configuration)
-     * 
-     * Note: appIndex.php is now copied centrally in AbstractInit::copyAppIndexFile()
-     * Note: server/handlers/ directory copying is commented out (unused legacy code)
-     * 
+     *
      * @return void
      */
     protected function copyWebserverSpecificFiles(): void
     {
         $this->info("Copying OpenSwoole-specific files...");
-        
+
         $startupPath = $this->findStartupPath();
-        
-        // Copy OpenSwoole files to project root
+
         $filesToCopy = [
             'index.php',
             'Dockerfile',
             '.gitignore',
             '.dockerignore',
         ];
-        
+
         foreach ($filesToCopy as $file) {
             $sourceFile = $startupPath . DIRECTORY_SEPARATOR . $file;
             $destFile = $this->basePath . DIRECTORY_SEPARATOR . $file;
             $required = ($file === 'index.php');
             $this->copyScaffoldFile($sourceFile, $destFile, $file, $required);
         }
-        
+
         $this->info("✓ OpenSwoole files copied");
     }
-    
+
     /**
-     * Get OpenSwoole-specific file mappings
-     * 
-     * Note: appIndex.php is now handled centrally in AbstractInit::copyAppIndexFile()
-     * 
      * @return array<string, string>
      */
     protected function getWebserverSpecificFileMappings(): array
     {
         return self::SWOOLE_FILE_MAPPINGS;
     }
-    
-    /**
-     * Get the default port number for OpenSwoole
-     * 
-     * @return int
-     */
+
     protected function getDefaultPort(): int
     {
         return 9501;
     }
-    
-    /**
-     * Get the command to start OpenSwoole server
-     * 
-     * @return string
-     */
+
     protected function getStartCommand(): string
     {
         return 'php index.php';
     }
-    
+
     /**
-     * Get OpenSwoole-specific additional instructions
-     * 
      * @return array<string>
      */
     protected function getAdditionalInstructions(): array
@@ -146,32 +117,23 @@ class InitSwoole extends AbstractInit
             " • View logs: tail -f swoole.log"
         ];
     }
-    
+
     /**
-     * Install OpenSwoole-specific dependencies
-     * 
-     * Installs gemvc/connection-openswoole which automatically includes all required
-     * Hyperf dependencies via its own composer.json require section.
-     * 
-     * Uses inherited isPackageInstalled() and installPackage() methods from AbstractInit.
-     * 
-     * @return void
+     * gemvc/library already requires gemvc/connection-openswoole.
+     * Fail explicitly when the installed package graph is missing it (no auto-require).
+     *
+     * @throws \RuntimeException
      */
-    private function installSwooleDependencies(): void
+    protected function assertRuntimePrerequisites(): void
     {
-        // Only need to install gemvc/connection-openswoole
-        // Composer will automatically install all its dependencies (Hyperf packages, PSR packages, etc.)
+        parent::assertRuntimePrerequisites();
         $requiredPackage = 'gemvc/connection-openswoole';
-        
         if (!$this->isPackageInstalled($requiredPackage)) {
-            $this->info("Installing OpenSwoole dependencies (gemvc/connection-openswoole and all required packages)...");
-            if ($this->installPackage($requiredPackage)) {
-                $this->info("✅ OpenSwoole dependencies installed successfully!");
-            } else {
-                $this->error("Failed to install OpenSwoole dependencies. Please install manually:");
-                $this->info("composer require {$requiredPackage}");
-            }
+            throw new \RuntimeException(
+                "Required package {$requiredPackage} is not installed. "
+                . 'gemvc/library normally provides it; install or update dependencies with: '
+                . "composer require {$requiredPackage}"
+            );
         }
     }
-    
 }

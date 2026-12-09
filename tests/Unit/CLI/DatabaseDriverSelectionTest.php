@@ -89,12 +89,54 @@ class DatabaseDriverSelectionTest extends TestCase
         $this->assertSame('postgres', $driver);
     }
 
-    public function testResolveDatabaseDriverIgnoresInvalidDbFlagValue(): void
+    public function testResolveDatabaseDriverRejectsInvalidDbFlagValue(): void
     {
         $init = new InitSwoole(['--non-interactive', '--db=oracle']);
         $this->forceNonInteractive($init);
-        $driver = $this->invokeProtected($init, 'resolveDatabaseDriver');
-        $this->assertSame('mysql', $driver, 'Invalid --db value should fall back to the mysql default');
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unsupported --db value');
+        $this->invokeProtected($init, 'resolveDatabaseDriver');
+    }
+
+    public function testResolveDatabaseDriverAcceptsPgsqlAlias(): void
+    {
+        $init = new InitSwoole(['--non-interactive', '--db=pgsql']);
+        $this->forceNonInteractive($init);
+        $this->assertSame('postgres', $this->invokeProtected($init, 'resolveDatabaseDriver'));
+    }
+
+    public function testResolveDatabaseDriverAcceptsRepeatedEquivalentSelectors(): void
+    {
+        $init = new InitSwoole(['--non-interactive', '--postgres', '--db=pgsql']);
+        $this->forceNonInteractive($init);
+        $this->assertSame('postgres', $this->invokeProtected($init, 'resolveDatabaseDriver'));
+    }
+
+    public function testResolveDatabaseDriverRejectsConflictingSelectors(): void
+    {
+        $init = new InitSwoole(['--non-interactive', '--mysql', '--postgres']);
+        $this->forceNonInteractive($init);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Conflicting database selectors');
+        $this->invokeProtected($init, 'resolveDatabaseDriver');
+    }
+
+    public function testResolveDatabaseDriverRejectsEmptyDbValue(): void
+    {
+        $init = new InitSwoole(['--non-interactive', '--db=']);
+        $this->forceNonInteractive($init);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Empty --db value');
+        $this->invokeProtected($init, 'resolveDatabaseDriver');
+    }
+
+    public function testResolveDatabaseDriverRejectsValidCombinedWithInvalid(): void
+    {
+        $init = new InitSwoole(['--non-interactive', '--mysql', '--db=oracle']);
+        $this->forceNonInteractive($init);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unsupported --db value');
+        $this->invokeProtected($init, 'resolveDatabaseDriver');
     }
 
     // ------------------------------------------------------------------

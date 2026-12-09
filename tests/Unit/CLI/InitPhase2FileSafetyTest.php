@@ -51,11 +51,6 @@ final class InitPhase2FileSafetyTest extends TestCase
     #[DataProvider('runtimeProvider')]
     public function testDoesNotReplaceExistingComposerJson(string $initClass): void
     {
-        if ($initClass === InitSwoole::class) {
-            // Avoid F-23 composer require during construction in unit isolation.
-            $this->markTestSkipped('OpenSwoole ctor mutates Composer (F-23); covered via Apache/Nginx/FrankenPHP + merge tests');
-        }
-
         $custom = [
             'name' => 'acme/custom',
             'require' => ['acme/lib' => '^1.0', 'gemvc/library' => '^5.0'],
@@ -231,16 +226,29 @@ final class InitPhase2FileSafetyTest extends TestCase
 
     public function testReadmePreservedNonInteractive(): void
     {
+        // Self-contained fixture: production copyReadmeToRoot() resolves PROJECT_README.md
+        // via packagePath (third candidate). Do not depend on a workspace PROJECT_README.md.
+        $fixtureLibrary = $this->root . '/fixture-library';
+        mkdir($fixtureLibrary, 0777, true);
+        file_put_contents(
+            $fixtureLibrary . '/PROJECT_README.md',
+            "Framework README template — must not overwrite customizations\n"
+        );
         file_put_contents($this->root . '/README.md', "My app docs\n");
+
         $init = $this->bootInit(InitApache::class);
-        $readmeSrc = dirname(__DIR__, 3) . '/PROJECT_README.md';
-        if (!is_file($readmeSrc)) {
-            $this->markTestSkipped('PROJECT_README.md missing');
-        }
+        $ref = new ReflectionClass($init);
+        $ref->getProperty('packagePath')->setValue($init, $fixtureLibrary);
+
         ob_start();
-        (new ReflectionClass($init))->getMethod('copyReadmeToRoot')->invoke($init);
+        $ref->getMethod('copyReadmeToRoot')->invoke($init);
         ob_end_clean();
+
         $this->assertSame("My app docs\n", (string) file_get_contents($this->root . '/README.md'));
+        $this->assertSame(
+            "Framework README template — must not overwrite customizations\n",
+            (string) file_get_contents($fixtureLibrary . '/PROJECT_README.md')
+        );
     }
 
     public function testTemplatesPreservedNonInteractive(): void
@@ -299,6 +307,7 @@ final class InitPhase2FileSafetyTest extends TestCase
         $ref->getProperty('databaseDriver')->setValue($init, 'mysql');
         $ref->getProperty('databaseDriverExplicit')->setValue($init, false);
         ob_start();
+        $ref->getMethod('reconcileExistingEnvConfiguration')->invoke($init);
         $ref->getMethod('createEnvFile')->invoke($init);
         ob_end_clean();
         $this->assertSame('postgres', $ref->getProperty('databaseDriver')->getValue($init));
@@ -519,14 +528,16 @@ PHP;
         }
     }
 
-    public function testF23OpenSwooleConstructorCallsInstallDependencies(): void
+    public function testF23OpenSwooleConstructorHasNoComposerSideEffects(): void
     {
         $src = (string) file_get_contents((new ReflectionClass(InitSwoole::class))->getFileName() ?: '');
-        $this->assertStringContainsString('installSwooleDependencies()', $src);
-        $this->assertMatchesRegularExpression(
-            '/function __construct[\s\S]*installSwooleDependencies\(\)/',
+        $this->assertDoesNotMatchRegularExpression(
+            '/function __construct\s*\([^\)]*\)\s*\{[^}]*composer/is',
             $src
         );
+        $this->assertStringNotContainsString('installSwooleDependencies', $src);
+        $this->assertStringNotContainsString('installPackage(', $src);
+        $this->assertStringContainsString('assertRuntimePrerequisites', $src);
     }
 
     public function testMissingComposerJsonCreatesMinimalManifest(): void

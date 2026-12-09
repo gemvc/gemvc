@@ -25,8 +25,8 @@ php vendor/bin/gemvc <command> [arguments] [flags]
 Scaffolds a GEMVC application (`app/api`, `app/controller`, `app/model`, `app/table`, `app/graphql`, `app/mockResponse`, `app/response_example` (legacy), `bin/`, plus `public/` for Apache/Nginx/FrankenPHP, webserver entrypoints, `.env`, optional Docker Compose / PHPStan / PHPUnit).
 
 ```bash
-gemvc init                                          # interactive
-gemvc init --swoole --non-interactive               # OpenSwoole + MySQL
+gemvc init                                          # interactive runtime + DB menus
+gemvc init --swoole --non-interactive               # OpenSwoole + MySQL (default DB)
 gemvc init --apache --db=postgres --non-interactive # Apache + PostgreSQL
 gemvc init --nginx --mysql --non-interactive        # Nginx + MySQL
 gemvc init --frankenphp --sqlite --non-interactive  # FrankenPHP classic + SQLite
@@ -36,16 +36,28 @@ gemvc init --frankenphp --sqlite --non-interactive  # FrankenPHP classic + SQLit
 
 | Flag | Description |
 |---|---|
-| `--swoole` / `--apache` / `--nginx` / `--frankenphp` | Target webserver runtime |
-| `--server=<name>` | Equivalent webserver flag (`swoole`, `apache`, `nginx`, `frankenphp`) |
-| `--db=<driver>` | Database driver: `mysql` (default), `postgres`, `sqlite` |
+| `--swoole` / `--apache` / `--nginx` / `--frankenphp` | Target webserver runtime (required with `--non-interactive`) |
+| `--server=<name>` | Equivalent runtime flag (`swoole`/`openswoole`, `apache`, `nginx`, `frankenphp`) |
+| `--db=<driver>` | Database driver: `mysql`, `postgres`/`pgsql`/`postgresql`, `sqlite`/`sqlite3` |
 | `--mysql` / `--postgres` / `--sqlite` | Shorthand for `--db=<driver>` |
-| `--non-interactive`, `-n` | Skip prompts and apply defaults |
+| `--non-interactive`, `-n` | Skip prompts; **requires** an explicit runtime flag |
+
+**Validation (strict):**
+- Non-interactive without a runtime flag **fails** (no menu, no stdin).
+- Conflicting runtime or database selectors **fail** (no silent precedence).
+- Invalid / empty `--server=` or `--db=` values **fail** (no fallback to MySQL).
+- Malformed shorthand selectors such as `--mysql=invalid` or `--nginx=invalid` **fail**.
+- Repeated equivalent selectors (e.g. `--swoole --server=openswoole`) are accepted.
+- Existing `.env` credentials are preserved; an explicit DB flag that conflicts with preserved `DB_DRIVER` fails before scaffold mutations.
+- Non-regular `.env` destinations (symlink, directory, special file) fail during preflight.
+- Composer is resolved as an executable/PHAR path (`COMPOSER_BINARY` is never a shell command string) and run via argument-vector subprocess in the project root.
+- `composer dump-autoload` is mandatory; failure aborts init (no success banner).
 
 **Notes:**
-- `init` writes `.env` for the chosen `DB_DRIVER` (SQLite creates a local `database/` folder).
+- `init` writes `.env` for the chosen `DB_DRIVER` when missing (SQLite creates a local `database/` folder).
 - FrankenPHP uses **`Caddyfile`** (not `.htaccess`) for edge path security — see [frankenphp.md](frankenphp.md).
 - For codegen templates (`create:*`), install `gemvc/cli-dev` — see [templates.md](templates.md).
+- **Release-validation items:** Windows `.bat`/`.cmd` Composer launchers under shell-free `proc_open` (prefer `COMPOSER_BINARY` → real executable or project-local `composer.phar` via PHP); custom Composer vendor layouts beyond standard `vendor/composer/installed.json`; remaining executable-resolution edge cases (non-PATH absolute launchers, unusual PHAR wrappers).
 
 ---
 

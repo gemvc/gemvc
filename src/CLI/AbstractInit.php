@@ -32,8 +32,8 @@ abstract class AbstractInit extends Command
     use GlobalCommandInstallerTrait;
     use InitSummaryDisplayTrait;
 
-    protected string $basePath;
-    protected string $packagePath;
+    protected string $basePath = '';
+    protected string $packagePath = '';
     protected string $packageName = 'swoole';
     protected bool $nonInteractive = false;
     protected FileSystemManager $fileSystem;
@@ -75,36 +75,69 @@ abstract class AbstractInit extends Command
     ];
     
     /**
-     * Template Method - defines the skeleton of initialization process
-     * This method is final and cannot be overridden by subclasses
-     * 
+     * Resolved Composer argv prefix for mandatory operations (F-19 / F-30 / F-31).
+     * Examples: ['/usr/bin/composer'] or [PHP_BINARY, '/path/composer.phar']
+     *
+     * @var list<string>|null
+     */
+    protected ?array $composerInvocation = null;
+
+    /**
+     * Template Method — initialization order (Phase 3):
+     * validate inputs → reconcile env → prerequisites → mutations →
+     * mandatory Composer autoload → optional ops → success.
+     *
+     * Failures after mutations begin may leave partial scaffolds; re-run preserves
+     * divergent existing files (Phase 2). No transaction-wide rollback.
+     *
      * @return bool
      */
     final public function execute(): bool
     {
-        $this->initializeProject();
-        $this->databaseDriver = $this->resolveDatabaseDriver();
-        
         try {
+            // 4. Paths and non-mutating helpers
+            $this->initializeProject();
+            // 5–6. Database args + existing .env (fail before scaffold mutations)
+            $this->databaseDriver = $this->resolveDatabaseDriver();
+            $this->reconcileExistingEnvConfiguration();
+            // 7. Mandatory prerequisites (Composer availability, runtime packages)
+            $this->assertComposerAvailable();
+            $this->assertRuntimePrerequisites();
+            // 8. Protected scaffold / configuration mutations
             $this->setupProjectStructure();
             $this->copyCommonProjectFiles();
             $this->copyWebserverSpecificFiles();
             $this->assertRuntimeEntryCompatibility();
             $this->setupPsr4Autoload();
             $this->createEnvFile();
-            $this->createGlobalCommand();
+            // 9. Mandatory Composer autoload
             $this->finalizeAutoload();
-            $this->offerDockerServices(); // Interactive Docker services selection
+            // Global command after mandatory Composer (deferred path; not redesigned)
+            $this->createGlobalCommand();
+            // 10. Optional operations
+            $this->offerDockerServices();
             $this->displayNextSteps();
             $this->offerOptionalTools();
-            $this->offerContainerBuild(); // Offer to build Docker containers
+            $this->offerContainerBuild();
+            // 11. Success only after mandatory steps
             $this->displaySuccessGraphic();
-            
+
             return true;
         } catch (\Exception $e) {
-            $this->error("Project initialization failed: " . $e->getMessage());
+            // Prefer return false over Command::error() (which exits) so the dispatcher
+            // can report a non-zero status without bypassing execute(): bool.
+            $this->write('Project initialization failed: ' . $e->getMessage() . "\n", CliColor::Red);
             return false;
         }
+    }
+
+    /**
+     * Runtime-specific mandatory checks before mutations. Default: none.
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertRuntimePrerequisites(): void
+    {
     }
     
     // ========================================================================
@@ -876,36 +909,228 @@ abstract class AbstractInit extends Command
     // createGlobalCommand() and wrapper/symlink helpers live in GlobalCommandInstallerTrait.
     
     /**
-     * Finalize autoload by running composer dump-autoload
-     * 
-     * @return void
+     * Ensure a Composer executable is available before project mutations (F-19 / F-30 / F-31).
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertComposerAvailable(): void
+    {
+        $invocation = $this->resolveComposerInvocation();
+        if ($invocation === null) {
+            throw new \RuntimeException(
+                'Composer is not available. Install Composer and ensure a usable '
+                . '`composer` executable (or project-local composer.phar) is available, then re-run init. '
+                . 'COMPOSER_BINARY must be an executable or PHAR path (not a shell command).'
+            );
+        }
+        $this->composerInvocation = $invocation;
+        $this->info('✓ Composer available');
+    }
+
+    /**
+     * Finalize autoload by running composer dump-autoload in the project root (mandatory).
+     *
+     * @throws \RuntimeException
      */
     protected function finalizeAutoload(): void
     {
-        $this->info("Finalizing autoload...");
-        
-        $currentDir = getcwd();
-        if ($currentDir === false) {
-            $this->warning("Could not get current directory, skipping composer dump-autoload");
-            return;
-        }
-        chdir($this->basePath);
-        
-        $output = [];
-        $returnCode = 0;
-        exec('composer dump-autoload 2>&1', $output, $returnCode);
-        
-        chdir($currentDir);
-        
-        if ($returnCode !== 0) {
-            $this->warning("Failed to run composer dump-autoload. You may need to run it manually:");
-            $this->write("  composer dump-autoload\n", CliColor::Yellow);
-            foreach ($output as $line) {
-                $this->write("  {$line}\n", CliColor::Red);
+        $this->info('Finalizing autoload...');
+        $this->runComposerInProject(['dump-autoload']);
+        $this->info('✓ Autoload finalized');
+    }
+
+    /**
+     * Resolve Composer as an argv prefix (executable path, or PHP_BINARY + phar).
+     * COMPOSER_BINARY is treated strictly as a path — never as a shell command string.
+     *
+     * @return list<string>|null
+     */
+    protected function resolveComposerInvocation(): ?array
+    {
+        $envBinary = getenv('COMPOSER_BINARY');
+        if (is_string($envBinary) && $envBinary !== '') {
+            // Explicit override: do not silently fall back to PATH when unusable.
+            $fromEnv = $this->normalizeComposerPath($envBinary);
+            if ($fromEnv === null) {
+                return null;
             }
-        } else {
-            $this->info("✓ Autoload finalized");
+            return $this->isUsableComposerInvocation($fromEnv) ? $fromEnv : null;
         }
+
+        $candidates = PHP_OS_FAMILY === 'Windows'
+            ? ['composer.bat', 'composer.cmd', 'composer', 'composer.phar']
+            : ['composer', 'composer.phar'];
+
+        foreach ($candidates as $candidate) {
+            $invocation = $this->normalizeComposerPath($candidate);
+            if ($invocation !== null && $this->isUsableComposerInvocation($invocation)) {
+                return $invocation;
+            }
+        }
+
+        if ($this->basePath !== '') {
+            $projectPhar = $this->basePath . DIRECTORY_SEPARATOR . 'composer.phar';
+            $invocation = $this->normalizeComposerPath($projectPhar);
+            if ($invocation !== null && $this->isUsableComposerInvocation($invocation)) {
+                return $invocation;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Convert a user/env/PATH candidate into a safe argv prefix.
+     * Rejects shell-like values; supports paths with spaces; resolves relative paths.
+     *
+     * @return list<string>|null
+     */
+    protected function normalizeComposerPath(string $candidate): ?array
+    {
+        $trimmed = trim($candidate);
+        if ($trimmed === '') {
+            return null;
+        }
+        // Reject shell metacharacters / multi-token shell commands.
+        if (preg_match('/[;|&<>`$()\n\r]/', $trimmed) === 1) {
+            return null;
+        }
+        // Disallow unquoted multi-argument shell forms like "composer --version".
+        // Paths may contain spaces; they must still be a single path token from env.
+        if (preg_match('/(^|\s)--/', $trimmed) === 1) {
+            return null;
+        }
+
+        $path = $trimmed;
+        $knownLaunchers = ['composer', 'composer.bat', 'composer.cmd'];
+        if (!$this->isAbsolutePath($path)) {
+            // Bare known launcher names stay unresolved for PATH lookup.
+            if (in_array(strtolower($path), $knownLaunchers, true)) {
+                return [$path];
+            }
+            $base = $this->basePath !== '' ? $this->basePath : (getcwd() ?: '');
+            if ($base === '') {
+                return null;
+            }
+            $path = $base . DIRECTORY_SEPARATOR . $path;
+        }
+
+        if (str_ends_with(strtolower($path), '.phar')) {
+            if (!is_file($path) || !is_readable($path)) {
+                return null;
+            }
+            return [PHP_BINARY, $path];
+        }
+
+        // Filesystem executables must exist as readable files (supports paths with spaces).
+        if ((!is_file($path) && !is_link($path)) || !is_readable($path)) {
+            // Allow unresolved PATH launchers only for known Composer names.
+            if (in_array(strtolower(basename($path)), $knownLaunchers, true)
+                && !str_contains($trimmed, '/')
+                && !str_contains($trimmed, '\\')) {
+                return [$trimmed];
+            }
+            return null;
+        }
+
+        return [$path];
+    }
+
+    private function isAbsolutePath(string $path): bool
+    {
+        if (str_starts_with($path, '/') || str_starts_with($path, '\\')) {
+            return true;
+        }
+        return (bool) preg_match('#^[A-Za-z]:[\\\\/]#', $path);
+    }
+
+    /**
+     * @param list<string> $invocation
+     */
+    private function isUsableComposerInvocation(array $invocation): bool
+    {
+        return $this->runComposerProcess(
+            $invocation,
+            ['--no-interaction', '--version'],
+            $this->basePath !== '' ? $this->basePath : (getcwd() ?: sys_get_temp_dir())
+        ) === 0;
+    }
+
+    /**
+     * Run Composer in {@see $basePath} without changing the process CWD (proc_open cwd).
+     *
+     * @param list<string> $arguments e.g. ['dump-autoload']
+     * @throws \RuntimeException
+     */
+    protected function runComposerInProject(array $arguments): void
+    {
+        if ($this->composerInvocation === null || $this->composerInvocation === []) {
+            $this->assertComposerAvailable();
+        }
+        /** @var list<string> $invocation */
+        $invocation = $this->composerInvocation;
+        $cwd = $this->basePath;
+        if ($cwd === '' || !is_dir($cwd)) {
+            throw new \RuntimeException('Project root is not available for Composer execution');
+        }
+
+        $code = $this->runComposerProcess(
+            $invocation,
+            array_merge(['--no-interaction', '--no-ansi'], $arguments),
+            $cwd
+        );
+        // Successful exit with empty output is OK (F-19).
+        if ($code !== 0) {
+            throw new \RuntimeException(
+                'Mandatory Composer command failed (exit ' . $code . '). '
+                . 'Fix Composer issues in the project root and re-run init. '
+                . 'Composer diagnostics were not echoed to avoid leaking sensitive configuration.'
+            );
+        }
+    }
+
+    /**
+     * Shell-free Composer execution via argument vector (no process-wide chdir).
+     * stdin is closed immediately to prevent interactive prompts.
+     * stdout/stderr are redirected to the platform null device so large Composer
+     * output cannot fill pipe buffers and deadlock sequential draining (F-19).
+     *
+     * Windows note: `.bat` / `.cmd` PATH launchers under `bypass_shell` are best-effort
+     * and not verified on this development platform. Prefer a PHP-invoked `composer.phar`
+     * or a real executable path when targeting Windows.
+     *
+     * @param list<string> $invocation
+     * @param list<string> $arguments
+     */
+    private function runComposerProcess(array $invocation, array $arguments, string $cwd): int
+    {
+        if ($invocation === []) {
+            return 127;
+        }
+        $cmd = array_merge($invocation, $arguments);
+        // Discard output without pipes — avoids stdout/stderr buffer deadlock and
+        // keeps sensitive Composer diagnostics out of the installer process.
+        $nullDevice = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $descriptors = [
+            0 => ['pipe', 'r'], // closed immediately — never interactive
+            1 => ['file', $nullDevice, 'w'],
+            2 => ['file', $nullDevice, 'w'],
+        ];
+        $proc = @proc_open(
+            $cmd,
+            $descriptors,
+            $pipes,
+            $cwd,
+            null,
+            ['bypass_shell' => true]
+        );
+        if (!is_resource($proc)) {
+            return 127;
+        }
+        if (isset($pipes[0]) && is_resource($pipes[0])) {
+            fclose($pipes[0]);
+        }
+        return proc_close($proc);
     }
     
     /**
@@ -1082,49 +1307,136 @@ abstract class AbstractInit extends Command
     }
     
     /**
-     * Check if a package is installed
-     * 
-     * @param string $packageName
-     * @return bool
+     * Check whether {@see $packageName} is installed in the target project ({@see $basePath}).
+     *
+     * Uses only the target project's Composer metadata (installed.json) plus on-disk package
+     * evidence. Never consults process-wide InstalledVersions, never executes installed.php,
+     * and never treats composer.lock or an empty vendor directory as proof (F-32).
+     *
+     * @throws \RuntimeException when the vendor layout is present but unverifiable
      */
     protected function isPackageInstalled(string $packageName): bool
     {
-        $composerLockFile = getcwd() . '/composer.lock';
-        if (!file_exists($composerLockFile)) {
+        if ($this->basePath === '' || $packageName === '') {
             return false;
         }
-        
-        $lockContent = file_get_contents($composerLockFile);
-        if ($lockContent === false) {
+
+        $vendorComposer = $this->basePath . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'composer';
+        $installedJsonPath = $vendorComposer . DIRECTORY_SEPARATOR . 'installed.json';
+        $installedPhpPath = $vendorComposer . DIRECTORY_SEPARATOR . 'installed.php';
+
+        if (!is_file($installedJsonPath) || !is_readable($installedJsonPath)) {
+            if (is_file($installedPhpPath)) {
+                throw new \RuntimeException(
+                    'Composer vendor metadata is unverifiable: installed.php is present without a readable '
+                    . 'installed.json under the target project. Refusing to execute installed.php for package checks. '
+                    . 'Run `composer install` (or restore installed.json) in the project root and re-run init.'
+                );
+            }
             return false;
         }
-        
-        return strpos($lockContent, '"name": "' . $packageName . '"') !== false;
+
+        $raw = file_get_contents($installedJsonPath);
+        if ($raw === false) {
+            throw new \RuntimeException(
+                'Composer vendor metadata is unverifiable: failed to read installed.json in the target project.'
+            );
+        }
+
+        try {
+            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new \RuntimeException(
+                'Composer vendor metadata is unverifiable: installed.json is not valid JSON in the target project.'
+            );
+        }
+
+        $packages = $this->extractInstalledPackagesList($decoded);
+        if ($packages === null) {
+            throw new \RuntimeException(
+                'Composer vendor metadata is unverifiable: unsupported installed.json layout in the target project.'
+            );
+        }
+
+        $entry = null;
+        foreach ($packages as $package) {
+            if (!is_array($package)) {
+                continue;
+            }
+            $name = $package['name'] ?? null;
+            if (is_string($name) && $name === $packageName) {
+                $entry = $package;
+                break;
+            }
+        }
+        if ($entry === null) {
+            return false;
+        }
+
+        $installPath = $entry['install-path'] ?? null;
+        if (!is_string($installPath) || $installPath === '') {
+            // Fallback to conventional vendor/{name} when install-path is absent.
+            $packageDir = $this->basePath
+                . DIRECTORY_SEPARATOR . 'vendor'
+                . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $packageName);
+        } else {
+            $packageDir = $vendorComposer . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $installPath);
+        }
+
+        // Stale metadata / empty directories are not proof of installation.
+        $composerJson = $packageDir . DIRECTORY_SEPARATOR . 'composer.json';
+        if (!is_dir($packageDir) || !is_file($composerJson) || !is_readable($composerJson)) {
+            return false;
+        }
+
+        $pkgRaw = file_get_contents($composerJson);
+        if ($pkgRaw === false) {
+            return false;
+        }
+        try {
+            $pkgMeta = json_decode($pkgRaw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return false;
+        }
+        $declared = is_array($pkgMeta) ? ($pkgMeta['name'] ?? null) : null;
+        return is_string($declared) && $declared === $packageName;
     }
-    
+
     /**
-     * Install a package via composer
-     * 
+     * @return list<mixed>|null Null when the layout is unsupported
+     */
+    private function extractInstalledPackagesList(mixed $decoded): ?array
+    {
+        // Composer 2+: {"packages":[...], "dev": true, ...}
+        if (is_array($decoded) && array_key_exists('packages', $decoded) && is_array($decoded['packages'])) {
+            /** @var list<mixed> $packages */
+            $packages = array_values($decoded['packages']);
+            return $packages;
+        }
+        // Composer 1 / flat list: [ {...}, ... ]
+        if (is_array($decoded) && array_is_list($decoded)) {
+            /** @var list<mixed> $decoded */
+            return $decoded;
+        }
+        return null;
+    }
+
+    /**
+     * Install a package via composer (preserved for compatibility; not used by InitSwoole ctor).
+     *
      * @param string $packageName
      * @return bool True if installation succeeded, false otherwise
      */
     protected function installPackage(string $packageName): bool
     {
         $this->info("Installing {$packageName}...");
-        
-        $command = "composer require {$packageName}";
-        $output = [];
-        $returnCode = 0;
-        
-        exec($command . ' 2>&1', $output, $returnCode);
-        
-        if ($returnCode === 0) {
+        try {
+            $this->runComposerInProject(['require', $packageName]);
             $this->info("✓ {$packageName} installed successfully!");
             return true;
-        } else {
-            $this->error("Failed to install {$packageName}:");
-            $this->error(implode("\n", $output));
-            $this->info("Please install manually: composer require {$packageName}");
+        } catch (\RuntimeException $e) {
+            $this->error('Failed to install ' . $packageName);
+            $this->info('Please install manually: composer require ' . $packageName);
             return false;
         }
     }

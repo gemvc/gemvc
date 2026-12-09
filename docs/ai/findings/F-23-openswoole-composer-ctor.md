@@ -1,27 +1,18 @@
 # F-23 — Composer mutation during OpenSwoole installer construction
 
-**Status:** Deferred (not fixed in Phase 2)
+**Status:** Resolved in Phase 3
 
-## Source
+## Correction
 
-`src/CLI/commands/InitSwoole.php`
+`InitSwoole::__construct()` initializes object state only (`setPackageName('swoole')`).
 
-- Constructor calls `$this->installSwooleDependencies()` before `execute()`.
-- `installSwooleDependencies()` may run `composer require gemvc/connection-openswoole`, mutating the **current working directory** `composer.json` / lock / vendor.
+- Removed `installSwooleDependencies()` and all constructor Composer / filesystem side effects.
+- `gemvc/library` already requires `gemvc/connection-openswoole ^2.0`.
+- Missing installed package is reported during `assertRuntimePrerequisites()` with remediation instructions (no auto-`composer require`).
 
-## Side effect
-
-Constructing `InitSwoole` (including `--non-interactive` / tests / `InitProject` dispatch) can modify Composer state even if later init steps fail or are aborted.
-
-## Phase 2 limitation
-
-Installation file-safety for F-03/F-04/F-16 does **not** cover this path. Complete installer filesystem safety still requires moving dependency installation into `execute()` after explicit consent / dry-run-safe planning.
-
-## Related deferred hardening
+## Residual related hardening (out of Phase 3 scope)
 
 - Docker filesystem writes (`DockerComposeInit`, `DockerContainerBuilder`)
 - Generated `bin/gemvc` / `.bat` writes (`GlobalCommandInstallerTrait`)
 - Optional-tools filesystem operations (`OptionalToolsInstaller` in cli-dev)
-- Dead `AbstractInit::copyCommonFiles()` helper
-- F-18 non-interactive runtime selection
-- F-19 mandatory autoload failure handling
+- FrankenPHP classic vs worker CLI mode selection

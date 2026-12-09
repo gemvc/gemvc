@@ -33,12 +33,13 @@ composer require --dev gemvc/cli-dev
 # Interactive (prompts for webserver, DB driver, Docker, PHPStan, PHPUnit)
 php vendor/bin/gemvc init
 
-# Or non-interactive
+# Non-interactive requires an explicit runtime flag
 php vendor/bin/gemvc init --swoole --db=mysql --non-interactive
 php vendor/bin/gemvc init --apache --db=postgres --non-interactive
 php vendor/bin/gemvc init --nginx --db=mysql --non-interactive
 php vendor/bin/gemvc init --frankenphp --db=sqlite --non-interactive
 ```
+
 
 This creates:
 - `app/api/`, `app/controller/`, `app/model/`, `app/table/`, `app/graphql/`, `app/mockResponse/`, `app/response_example/` (legacy), `bin/` (plus `public/` for Apache/Nginx/FrankenPHP)
