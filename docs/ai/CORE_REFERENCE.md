@@ -2,7 +2,7 @@
 
 Source of truth for signatures, `@throws`, and env contracts is **inline PHPDoc in `src/`** (shipped in every Composer install, including `prefer-dist` where `docs/` is omitted). Open the target file below instead of guessing from training data.
 
-**Ecosystem packages:** see [guides/ecosystem.md](../guides/ecosystem.md) and `vendor/gemvc/*/README.md` (`gemvc/helper`, `gemvc/http-client`, `gemvc/connection-*`, `gemvc/apm-*`, `gemvc/cli-base`, `gemvc/cli-dev`, `gemvc/dev-ui`).
+**Ecosystem packages:** see [guides/ecosystem.md](../guides/ecosystem.md) and `vendor/gemvc/*/README.md` (`gemvc/helper`, `gemvc/http-client`, `gemvc/connection-*`, `gemvc/response-contracts`, `gemvc/response-json`, opt-in `gemvc/response-{html,toon,file,csv,xml,ai,grpc}`, `gemvc/documentation`, `gemvc/apm-*`, `gemvc/cli-base`, `gemvc/cli-dev`, `gemvc/dev-ui`).
 
 ---
 
@@ -20,7 +20,7 @@ Source of truth for signatures, `@throws`, and env contracts is **inline PHPDoc 
 | **HTTP Inbound** | `Request` | `src/http/Request.php` | `define*Schema()`, `validateStringPosts()`, `auth()` (401/403), `findable/filterable/sortable`, `map*ToObject()`, `*ValuePost/Get()` |
 | **HTTP Kernel & Routing** | `HttpKernel`, `RouteResolver`, `ApiRequestDispatcher` | `src/core/HttpKernel.php`, `src/core/RouteResolver.php`, `src/core/ApiRequestDispatcher.php` | Unified `die()`-free boot/dispatch (`MODE_API_PREFIX` vs `MODE_DIRECT`) shared by `Bootstrap`, `FrankenPhpBootstrap`, `SwooleBootstrap` |
 | **HTTP Adapters** | `StandardHttpRequest`, `SwooleRequest` | `src/http/StandardHttpRequest.php`, `src/http/SwooleRequest.php` | Populate & normalize `Request` (JSON/form for POST/PUT/PATCH, CRLF/NUL stripped, no superglobal mutation or HTML-encoding) |
-| **HTTP Outbound & Emitters** | `Response`, `JsonResponse`, `HtmlResponse`, `ResponseEmitterInterface` | `src/http/Response.php`, `src/http/JsonResponse.php`, `src/http/Emitter/` | Static factories (`200`, `201`, `209` updated, `210` deleted, `429`, …); compact JSON in prod (`JSON_PRETTY_PRINT` in dev); `ClassicResponseEmitter` / `SwooleResponseEmitter` |
+| **HTTP Outbound & Emitters** | `Response`, `JsonResponse`, `ResponseEmitterInterface` | `src/http/Response.php`, `src/http/JsonResponse.php`, `src/http/Emitter/` | Static factories (`200`, `201`, `209` updated, `210` deleted, `429`, …); `JsonResponse` extends `gemvc/response-json`; legacy `HtmlResponse` is `@deprecated since 5.21.1` in favor of opt-in `gemvc/response-html`; `ClassicResponseEmitter` / `SwooleResponseEmitter` |
 | **Auth / JWT** | `JWTToken`, `TokenVerifierInterface`, `TokenVerifierFactory` | `src/http/JWTToken.php`, `src/http/Auth/` | HS256 (default) + RS256 mint/verify (`TOKEN_VERIFY_ALG=HS256\|RS256`), pluggable `TokenVerifierInterface` (JWKS/OIDC) |
 | **Rate Limiting** | `RateLimiter`, `RateLimitStoreInterface` | `src/core/RateLimiter.php`, `src/core/RateLimit/` | `enforceFromEnv()` / `enforce()`, `setCustomStore(?RateLimitStoreInterface)`; drivers `apcu\|redis\|both\|none` (no auto-fallback) |
 | **Family Trust** | `InternalTrust` | `src/core/InternalTrust.php` | HMAC-SHA256 machine-to-machine gate (`GEMVC_INTERNAL_SECRET`) |

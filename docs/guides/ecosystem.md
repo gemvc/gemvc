@@ -67,7 +67,7 @@
 |--|--|
 | **Role** | REST microservice framework: HttpKernel / Bootstrap / FrankenPhpBootstrap / SwooleBootstrap, ApiService, Controller, Table/ViewTable ORM, Request/Response, JWT, dialects, `bin/gemvc` entry |
 | **Pulls in** | helper, connection-*, response-contracts, response-json, apm-*, http-client, cli-base (see `composer.json` `require`) |
-| **Optional** | `gemvc/cli-dev` (`^1.3`), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{toon,file,csv,xml,ai,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
+| **Optional** | `gemvc/cli-dev` (`^1.3`), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{html,toon,file,csv,xml,ai,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
 | **Docs** | [docs/README.md](../README.md), [ai/CANONICAL.md](../ai/CANONICAL.md) |
 
 ---
@@ -233,6 +233,10 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 | Need | Package / place |
 |------|------------------|
 | 4-layer API, Table/ViewTable ORM, JWT Request, Bootstrap, GraphQL | `gemvc/library` |
+| Default JSON API response (`JsonResponse`) | `gemvc/response-json` (+ `gemvc/response-contracts`) |
+| HTML web pages, XSS-safe templates, layouts & data injection | `gemvc/response-html` (opt-in) |
+| TOON, File streaming, CSV, XML, AI SSE/NDJSON, gRPC responses | `gemvc/response-{toon,file,csv,xml,ai,grpc}` (opt-in) |
+| Standalone Auto-Docs, OpenAPI 3.1 & Postman 2.1 | `gemvc/documentation` (opt-in) |
 | Schema type check (`decimal`, `uuid`, …) | `gemvc/helper` → `TypeChecker` |
 | Password hash | `gemvc/helper` → `CryptHelper` |
 | Apache/Nginx/FrankenPHP DB connection | `gemvc/connection-pdo` |
