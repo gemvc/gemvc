@@ -166,9 +166,10 @@ ENV;
         $result = $this->invokeProtected($init, 'applyDatabaseDriverToEnv', [$this->sampleEnvTemplate()]);
 
         $this->assertMatchesRegularExpression('/^DB_DRIVER="mysql"$/m', $result);
-        // Existing MySQL defaults must remain untouched (only DB_DRIVER is newly inserted)
+        // Fresh MySQL defaults are Docker-compatible application credentials (F-89).
         $this->assertStringContainsString('DB_PORT=3306', $result);
-        $this->assertStringContainsString('DB_USER="root"', $result);
+        $this->assertMatchesRegularExpression('/^DB_USER="gemvc"$/m', $result);
+        $this->assertMatchesRegularExpression('/^DB_PASSWORD=$/m', $result);
         $this->assertStringContainsString('DB_NAME="gemvc_db"', $result);
     }
 

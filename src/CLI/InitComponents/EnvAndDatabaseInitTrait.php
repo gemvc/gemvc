@@ -268,6 +268,11 @@ trait EnvAndDatabaseInitTrait
             default => throw new \RuntimeException('Unexpected .env write status: ' . $status),
         };
 
+        // F-89: mark installer-owned .env created in this run for optional Docker credential init.
+        if ($status === InitFileOperations::CREATED) {
+            $this->envCreatedThisRun = true;
+        }
+
         if ($this->databaseDriver === 'sqlite') {
             $this->createSqliteDirectory();
         }
@@ -373,11 +378,14 @@ trait EnvAndDatabaseInitTrait
      */
     protected function applyDatabaseDriverToEnv(string $envContent): string
     {
+        // F-89: fresh MySQL defaults must be Docker-compatible (app user ≠ root; empty password
+        // filled only when this .env is installer-owned during optional Docker setup).
         $replacements = match ($this->databaseDriver) {
             'postgres' => [
                 'DB_DRIVER' => 'pgsql',
                 'DB_PORT' => '5432',
                 'DB_USER' => 'postgres',
+                'DB_PASSWORD' => '',
                 'DB_CHARSET' => 'UTF8',
             ],
             'sqlite' => [
@@ -389,7 +397,11 @@ trait EnvAndDatabaseInitTrait
                 'DB_CHARSET' => '',
                 'DB_NAME' => 'database/gemvc.sqlite',
             ],
-            default => ['DB_DRIVER' => 'mysql'],
+            default => [
+                'DB_DRIVER' => 'mysql',
+                'DB_USER' => 'gemvc',
+                'DB_PASSWORD' => '',
+            ],
         };
 
         if (!preg_match('/^DB_DRIVER=/m', $envContent)) {

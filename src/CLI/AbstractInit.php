@@ -41,6 +41,13 @@ abstract class AbstractInit extends Command
     protected string $databaseDriver = 'mysql';
     /** True when driver came from --mysql/--postgres/--sqlite/--db= (not prompt/default). */
     protected bool $databaseDriverExplicit = false;
+    /**
+     * Phase 7b F-80: optional Docker automation may build/start only when true.
+     * Never inferred from Compose file existence alone.
+     */
+    protected bool $dockerAutomationReady = false;
+    /** True when createEnvFile() created .env during this init run (F-89). */
+    protected bool $envCreatedThisRun = false;
     
     // Base PSR-4 autoload configuration (common for all webservers)
     protected const BASE_PSR4_AUTOLOAD = [
@@ -1140,6 +1147,7 @@ abstract class AbstractInit extends Command
      */
     protected function offerDockerServices(): void
     {
+        $this->dockerAutomationReady = false;
         $webserverType = strtolower($this->getWebserverType());
         $port = $this->getDefaultPort();
         
@@ -1148,17 +1156,31 @@ abstract class AbstractInit extends Command
             $this->nonInteractive, 
             $webserverType, 
             $port,
-            $this->databaseDriver
+            $this->databaseDriver,
+            $this->envCreatedThisRun
         );
         $dockerInit->offerDockerServices();
-        
-        // Set initial APP_ENV_SERVER_PORT after docker-compose.yml is created
-        // Only if docker-compose.yml exists (user selected services)
-        $dockerComposeFile = $this->basePath . '/docker-compose.yml';
-        if (file_exists($dockerComposeFile)) {
-            $containerBuilder = new DockerContainerBuilder($this->basePath, $this->nonInteractive, $port, $webserverType);
-            $containerBuilder->setInitialServerPort();
+
+        if (!$dockerInit->isConfigurationReady()) {
+            return;
         }
+
+        $containerBuilder = new DockerContainerBuilder(
+            $this->basePath,
+            $this->nonInteractive,
+            $port,
+            $webserverType
+        );
+        $containerBuilder->requireAutomationReady(true);
+        $containerBuilder->setValidatedSnapshot($dockerInit->getReadinessSnapshot());
+        $containerBuilder->setInitialServerPort();
+        if (!$containerBuilder->isServerPortConfigReady()) {
+            $this->warning('Docker automation incomplete: APP_ENV_* reconciliation failed.');
+            $this->dockerAutomationReady = false;
+
+            return;
+        }
+        $this->dockerAutomationReady = true;
     }
     
     // displayNextSteps(), displayWebserverSpecificInstructions(), offerOptionalTools(), offerContainerBuild(),

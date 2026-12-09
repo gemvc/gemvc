@@ -7,16 +7,14 @@ use Gemvc\CLI\CliColor;
 
 use Gemvc\CLI\Command;
 use Gemvc\CLI\Commands\CliBoxShow;
+use Gemvc\CLI\InitComponents\InitFileOperations;
 
 /**
  * Docker Container Builder
- * 
- * Handles automatic Docker container building with pre-flight checks:
- * - Docker Desktop status
- * - Port availability
- * - Existing container conflicts
- * - Automatic port suggestions
- * 
+ *
+ * Handles optional Docker container building with pre-flight checks.
+ * Phase 7b: readiness-gated; never rewrites existing Compose; fail-closed env updates.
+ *
  * Works for all webservers (OpenSwoole, Apache, Nginx, FrankenPHP)
  */
 class DockerContainerBuilder extends Command
@@ -26,16 +24,24 @@ class DockerContainerBuilder extends Command
     private int $appPort;
     private string $webserverType;
     private ?string $customProjectName = null;
-    private ?string $customImageName = null;
     private bool $forceNameSelection = false;
-    
+    /** F-80: must be explicitly armed by AbstractInit after ComposeInit readiness. */
+    private bool $automationReady = false;
+    /** Bound Compose path for this build attempt (F-85). */
+    private ?string $boundComposeFile = null;
+    private ?string $boundEnvFile = null;
+    /** F-91: verified outcome of setInitialServerPort(); unset/failed must not arm automation. */
+    private bool $serverPortConfigReady = false;
+    /** @var array{compose_path: string, compose_sha256: string, env_sha256: string, expected: array<string, string>}|null */
+    private ?array $validatedSnapshot = null;
+
     // Default ports that need to be checked
     private const DEFAULT_PORTS = [
         'mysql' => 3306,
         'web' => 80,
         'phpmyadmin' => 8080
     ];
-    
+
     public function __construct(string $basePath, bool $nonInteractive = false, int $appPort = 9501, string $webserverType = 'openswoole')
     {
         $this->basePath = $basePath;
@@ -43,604 +49,492 @@ class DockerContainerBuilder extends Command
         $this->appPort = $appPort;
         $this->webserverType = strtolower($webserverType);
     }
-    
+
+    /**
+     * Arm (or disarm) Docker automation. Existence of Compose alone must never imply readiness.
+     */
+    public function requireAutomationReady(bool $ready): void
+    {
+        $this->automationReady = $ready;
+        if (!$ready) {
+            $this->boundComposeFile = null;
+            $this->boundEnvFile = null;
+            $this->serverPortConfigReady = false;
+            $this->validatedSnapshot = null;
+        }
+    }
+
+    /**
+     * Installer may pass the ComposeInit readiness snapshot for F-90 revalidation.
+     *
+     * @param array{compose_path: string, compose_sha256: string, env_sha256: string, expected: array<string, string>}|null $snapshot
+     */
+    public function setValidatedSnapshot(?array $snapshot): void
+    {
+        $this->validatedSnapshot = $snapshot;
+    }
+
+    public function isServerPortConfigReady(): bool
+    {
+        return $this->serverPortConfigReady;
+    }
+
     /**
      * Required by Command abstract class
      */
     public function execute(): bool
     {
-        $this->error("DockerContainerBuilder should not be executed directly. Use offerContainerBuild() method instead.");
+        $this->warning(
+            'DockerContainerBuilder should not be executed directly. Use offerContainerBuild() instead.'
+        );
+
         return false;
     }
-    
+
     /**
-     * Offer to build Docker containers with all checks
-     * 
+     * Offer to build Docker containers with all checks (F-05 / F-40 / F-80 / F-85).
+     *
      * @return void
      */
     public function offerContainerBuild(): void
     {
-        // Check if docker-compose.yml exists
-        $dockerComposeFile = $this->basePath . '/docker-compose.yml';
-        if (!file_exists($dockerComposeFile)) {
-            $this->info("docker-compose.yml not found. Skipping container build.");
+        if (!$this->automationReady) {
+            // F-80: do not infer readiness from Compose file existence.
             return;
         }
-        
+
         if ($this->nonInteractive) {
-            $this->info("Skipped Docker container build (non-interactive mode)");
+            $this->info('Skipped Docker container build (non-interactive mode)');
+
             return;
         }
-        
+
+        if (!$this->bindUniqueComposeContext()) {
+            $this->warning('Docker build skipped: Compose selection is missing, ambiguous, or unsafe.');
+            $this->automationReady = false;
+
+            return;
+        }
+
         $this->displayBuildPrompt();
-        
-        // Get user confirmation
+
         $this->write("\nBuild Docker containers now? (y/N): ", CliColor::Blue);
-        $handle = fopen("php://stdin", "r");
+        $handle = fopen('php://stdin', 'r');
         if ($handle === false) {
-            $this->info("Docker container build skipped (stdin error)");
+            $this->info('Docker container build skipped (stdin error)');
+
             return;
         }
         $choice = fgets($handle);
         fclose($handle);
-        $choice = $choice !== false ? trim($choice) : '';
-        
-        if (strtolower($choice) !== 'y') {
-            $this->info("Docker container build skipped");
+        if ($choice === false) {
+            $this->info('Docker container build skipped (no input)');
+
             return;
         }
-        
-        // Run all checks and build
-        $this->runPreFlightChecks();
-        $this->buildContainers();
+        $choice = trim($choice);
+
+        if (strtolower($choice) !== 'y') {
+            $this->info('Docker container build skipped');
+
+            return;
+        }
+
+        try {
+            if (!DockerInitSupport::dockerAvailable()) {
+                $this->warning('Docker is not available. Skipping container build.');
+
+                return;
+            }
+            if (!DockerInitSupport::composeAvailable($this->basePath)) {
+                $this->warning('Docker Compose is not available. Skipping container build.');
+
+                return;
+            }
+            // Re-validate readiness immediately before Docker execution (F-80 / F-85 / F-90).
+            if (!$this->revalidateBeforeDockerExecution()) {
+                $this->warning('Docker readiness verification failed immediately before build; skipping.');
+                $this->automationReady = false;
+
+                return;
+            }
+            if (!$this->runPreFlightChecks()) {
+                $this->warning('Docker pre-flight checks failed; skipping automatic build/start.');
+                $this->info('Resolve conflicts manually, then run: docker compose -f <compose> --env-file .env up -d --build');
+
+                return;
+            }
+            $this->buildContainers();
+        } catch (\Throwable $e) {
+            $this->warning('Docker container build aborted: ' . $e->getMessage());
+        }
     }
-    
+
+    /**
+     * Bind the single Compose file + .env that will be used for all Docker invocations.
+     */
+    private function bindUniqueComposeContext(): bool
+    {
+        $envFile = $this->basePath . DIRECTORY_SEPARATOR . '.env';
+        if (is_link($envFile) || !is_file($envFile)) {
+            $this->boundComposeFile = null;
+            $this->boundEnvFile = null;
+
+            return false;
+        }
+        $envContent = file_get_contents($envFile);
+        if ($envContent === false) {
+            return false;
+        }
+        $resolved = DockerInitSupport::resolveUniqueComposeFile($this->basePath, $envContent);
+        if (!$resolved['ok'] || !isset($resolved['path'])) {
+            $this->boundComposeFile = null;
+            $this->boundEnvFile = null;
+
+            return false;
+        }
+        $this->boundComposeFile = $resolved['path'];
+        $this->boundEnvFile = $envFile;
+
+        return true;
+    }
+
+    /**
+     * F-90: re-check Compose/env identity and compatibility before docker compose up.
+     */
+    private function revalidateBeforeDockerExecution(): bool
+    {
+        if (!$this->automationReady || !$this->serverPortConfigReady) {
+            return false;
+        }
+        if (!$this->bindUniqueComposeContext() || $this->boundComposeFile === null || $this->boundEnvFile === null) {
+            return false;
+        }
+        if ($this->validatedSnapshot === null) {
+            return false;
+        }
+        if ($this->validatedSnapshot['compose_path'] !== $this->boundComposeFile) {
+            return false;
+        }
+        if (!DockerInitSupport::verifyReadinessSnapshot($this->validatedSnapshot, $this->basePath)) {
+            return false;
+        }
+        $env = DockerInitSupport::buildControlledComposeEnv($this->boundEnvFile);
+        if (!$env['ok']) {
+            return false;
+        }
+
+        return true;
+    }
+
     /**
      * Display build prompt with information
-     * 
+     *
      * @return void
      */
     private function displayBuildPrompt(): void
     {
         $boxShow = new CliBoxShow();
-        
-        // Build port list for display
+
         $portList = [3306, 8080, $this->appPort];
         if ($this->webserverType === 'apache' || $this->webserverType === 'nginx' || $this->webserverType === 'frankenphp') {
             $portList[] = 80;
         }
         $portListStr = implode(', ', $portList);
-        
+        $composeName = $this->boundComposeFile !== null ? basename($this->boundComposeFile) : 'compose file';
+
         $lines = [
-            "Would you like to build and start your Docker containers now?",
-            "",
-            "This will:",
-            "  • Check Docker Desktop status",
+            'Would you like to build and start your Docker containers now?',
+            '',
+            'This will:',
+            '  • Check Docker Desktop status',
             "  • Verify port availability ({$portListStr})",
-            "  • Check for existing containers",
-            "  • Build and start containers with docker compose up -d --build",
-            "",
-            "Note: If ports are in use, we'll suggest alternatives."
+            "  • Use {$composeName} with project .env explicitly (-f / --env-file)",
+            '  • Build and start containers with docker compose up -d --build',
+            '',
+            'Note: Existing Compose files are never rewritten. Port conflicts stop automation.',
         ];
-        
-        $boxShow->displayBox("Docker Container Build", $lines);
+
+        $boxShow->displayBox('Docker Container Build', $lines);
     }
-    
+
     /**
-     * Run all pre-flight checks before building
-     * 
-     * @return void
-     * @throws \RuntimeException If critical checks fail
+     * Run pre-flight checks before building.
+     *
+     * @return bool true when it is safe to proceed with build/start
      */
-    private function runPreFlightChecks(): void
+    private function runPreFlightChecks(): bool
     {
-        $this->info("Running pre-flight checks...");
-        
-        // Check Docker Desktop
+        $this->info('Running pre-flight checks...');
+
         if (!$this->checkDockerDesktop()) {
-            throw new \RuntimeException("Docker Desktop is not running. Please start Docker Desktop and try again.");
+            $this->warning('Docker Desktop is not running. Please start Docker Desktop and try again.');
+
+            return false;
         }
-        
-        // Step 1: Check ports first
+
         $portsToCheck = [
-            self::DEFAULT_PORTS['mysql'],      // 3306 - always check
-            self::DEFAULT_PORTS['phpmyadmin']   // 8080 - always check
+            self::DEFAULT_PORTS['mysql'],
+            self::DEFAULT_PORTS['phpmyadmin'],
+            $this->appPort,
         ];
-        
-        // For Apache and Nginx, port 80 is the app port, so we check it as app port
-        // For OpenSwoole, app port is 9501 (different from port 80)
-        // Always check application port (will be 80 for Apache/Nginx, 9501 for OpenSwoole)
-        $portsToCheck[] = $this->appPort;
-        
-        $blockedPorts = $this->checkPorts($portsToCheck);
-        
-        // Step 2: Separate Docker container conflicts from system process conflicts
-        if (!empty($blockedPorts)) {
-            $containerBlockedPorts = [];
-            $systemBlockedPorts = [];
-            
-            foreach ($blockedPorts as $portInfo) {
-                if ($portInfo['container'] !== null) {
-                    // Port blocked by Docker container
-                    $containerBlockedPorts[] = $portInfo;
-                } else {
-                    // Port blocked by system process
-                    $systemBlockedPorts[] = $portInfo;
-                }
-            }
-            
-            // Step 2a: If ports are blocked by Docker containers, handle container/name conflicts first
-            if (!empty($containerBlockedPorts)) {
-                $this->handleContainerConflictsFirst($containerBlockedPorts);
-                
-                // Step 2b: Check existing containers (if not already handled)
-                $this->checkExistingContainers();
-                
-                // Step 3: Re-check ports after handling containers/names
-                $portsToCheck = [
-                    self::DEFAULT_PORTS['mysql'],
-                    self::DEFAULT_PORTS['phpmyadmin']
-                ];
-                
-                // Add port 80 only for Apache/Nginx
-                if (in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true)) {
-                    if (!in_array(80, $portsToCheck)) {
-                        $portsToCheck[] = 80;
-                    }
-                }
-                
-                // Add appPort if it's not already in the list
-                if (!in_array($this->appPort, $portsToCheck)) {
-                    $portsToCheck[] = $this->appPort;
-                }
-                
-                $blockedPorts = $this->checkPorts(array_unique($portsToCheck));
-                
-                // Step 4: If ports are still blocked after container handling, suggest new ports
-                if (!empty($blockedPorts)) {
-                    $this->suggestNewPorts($blockedPorts);
-                }
-            } else {
-                // Only system process conflicts - skip container conflict handling, go straight to port suggestions
-                // Step 2b: Check existing containers (for name conflicts, not port conflicts)
-                $this->checkExistingContainers();
-                
-                // Step 3: Re-check ports (they might be available now, or still blocked)
-                $portsToCheck = [
-                    self::DEFAULT_PORTS['mysql'],
-                    self::DEFAULT_PORTS['phpmyadmin']
-                ];
-                
-                // Add port 80 only for Apache/Nginx
-                if (in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true)) {
-                    if (!in_array(80, $portsToCheck)) {
-                        $portsToCheck[] = 80;
-                    }
-                }
-                
-                // Add appPort if it's not already in the list
-                if (!in_array($this->appPort, $portsToCheck)) {
-                    $portsToCheck[] = $this->appPort;
-                }
-                
-                $blockedPorts = $this->checkPorts(array_unique($portsToCheck));
-                
-                // Step 4: If ports are still blocked by system processes, suggest new ports
-                if (!empty($blockedPorts)) {
-                    $this->suggestNewPorts($blockedPorts);
-                }
-            }
-        } else {
-            // No port conflicts, just check existing containers
-            $this->checkExistingContainers();
+        if (in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true)
+            && !in_array(80, $portsToCheck, true)) {
+            $portsToCheck[] = 80;
         }
-        
-        $this->info("✓ All pre-flight checks passed");
+
+        $blockedPorts = $this->checkPorts($portsToCheck);
+        if ($blockedPorts !== []) {
+            // F-83: never rewrite Compose ports; never stop unrelated containers.
+            $this->reportPortConflictsAndStop($blockedPorts);
+
+            return false;
+        }
+
+        if (!$this->checkExistingContainers()) {
+            return false;
+        }
+
+        $this->info('✓ All pre-flight checks passed');
+
+        return true;
     }
-    
+
+    /**
+     * @param array<array{port: int, container: string|null, suggested: int}> $blockedPorts
+     */
+    private function reportPortConflictsAndStop(array $blockedPorts): void
+    {
+        $boxShow = new CliBoxShow();
+        $lines = [
+            'Port conflicts detected. Automatic Docker build/start is skipped.',
+            'Existing Compose files will not be rewritten. Unrelated containers will not be stopped.',
+            '',
+        ];
+        foreach ($blockedPorts as $portInfo) {
+            $port = $portInfo['port'];
+            $container = $portInfo['container'];
+            $suggested = $portInfo['suggested'];
+            $portName = $this->getPortName($port);
+            if ($container !== null) {
+                $lines[] = "  • Port {$port} ({$portName}) is used by: {$container}";
+            } else {
+                $lines[] = "  • Port {$port} ({$portName}) is in use by a system process";
+            }
+            $lines[] = "    Manual alternative suggestion: {$suggested}";
+            $lines[] = '';
+        }
+        $lines[] = 'Resolve conflicts manually, then run from the project root:';
+        $lines[] = '  docker compose -f <compose> --env-file .env up -d --build';
+        $boxShow->displayWarningBox('Port Conflicts', $lines);
+
+        $containers = [];
+        foreach ($blockedPorts as $portInfo) {
+            if ($portInfo['container'] !== null) {
+                $containers[] = $portInfo['container'];
+            }
+        }
+        if ($containers !== []) {
+            // Hard policy: refuse stop/remove (throws). Caller treats this as a soft skip.
+            $this->stopContainers(array_values(array_unique($containers)));
+        }
+    }
+
     /**
      * Check if Docker Desktop is running
-     * 
+     *
      * @return bool
      */
     private function checkDockerDesktop(): bool
     {
-        $this->info("Checking Docker Desktop status...");
-        
-        // Try to run docker command
-        $output = [];
-        $returnCode = 0;
-        exec('docker info 2>&1', $output, $returnCode);
-        
-        if ($returnCode === 0) {
-            $this->info("✓ Docker Desktop is running");
+        $this->info('Checking Docker Desktop status...');
+        if (DockerInitSupport::dockerAvailable()) {
+            $this->info('✓ Docker Desktop is running');
+
             return true;
         }
-        
-        $this->warning("✗ Docker Desktop is not running or not accessible");
-        $this->info("Please start Docker Desktop and ensure it's fully loaded.");
+        $this->warning('✗ Docker Desktop is not running or not accessible');
+        $this->info('Please start Docker Desktop and ensure it is fully loaded.');
+
         return false;
     }
-    
+
     /**
      * Check if ports are available
-     * 
+     *
      * @param array<int> $ports
      * @return array<array{port: int, container: string|null, suggested: int}> List of blocked ports with container info
      */
     private function checkPorts(array $ports): array
     {
-        $this->info("Checking port availability...");
+        $this->info('Checking port availability...');
         $blockedPorts = [];
-        
+
         foreach ($ports as $port) {
             $portInfo = $this->checkPortWithContainer($port);
             if ($portInfo !== null) {
                 $blockedPorts[] = $portInfo;
-                $containerInfo = $portInfo['container'] ? " (used by: {$portInfo['container']})" : "";
+                $containerInfo = $portInfo['container'] ? " (used by: {$portInfo['container']})" : '';
                 $this->warning("Port {$port} is already in use{$containerInfo}");
             } else {
                 $this->info("✓ Port {$port} is available");
             }
         }
-        
+
         return $blockedPorts;
     }
-    
+
     /**
-     * Check port and return container using it
-     * 
-     * @param int $port
+     * Check port and return container using it (argv-based docker ps; no shell interpolation of secrets).
+     *
      * @return array{port: int, container: string|null, suggested: int}|null
      */
     private function checkPortWithContainer(int $port): ?array
     {
-        // First check Docker containers
-        $output = [];
-        $returnCode = 0;
-        exec("docker ps --format '{{.Names}}|{{.Ports}}' 2>&1", $output, $returnCode);
-        
-        if ($returnCode === 0) {
-            foreach ($output as $line) {
-                $parts = explode('|', $line, 2);
-                if (count($parts) === 2) {
+        $nullDevice = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['file', $nullDevice, 'w'],
+        ];
+        $proc = @proc_open(
+            ['docker', 'ps', '--format', '{{.Names}}|{{.Ports}}'],
+            $descriptors,
+            $pipes,
+            $this->basePath,
+            null,
+            ['bypass_shell' => true]
+        );
+        if (is_resource($proc)) {
+            if (isset($pipes[0]) && is_resource($pipes[0])) {
+                fclose($pipes[0]);
+            }
+            $output = '';
+            if (isset($pipes[1]) && is_resource($pipes[1])) {
+                $output = (string) stream_get_contents($pipes[1]);
+                fclose($pipes[1]);
+            }
+            $code = proc_close($proc);
+            if ($code === 0) {
+                foreach (preg_split('/\r\n|\r|\n/', $output) ?: [] as $line) {
+                    $line = trim($line);
+                    if ($line === '') {
+                        continue;
+                    }
+                    $parts = explode('|', $line, 2);
+                    if (count($parts) !== 2) {
+                        continue;
+                    }
                     $containerName = trim($parts[0]);
                     $portsInfo = $parts[1];
-                    
-                    // Check if port appears in container ports
-                    // Format: "0.0.0.0:3306->3306/tcp" or "3306/tcp"
-                    if (preg_match("/:{$port}->|:{$port}\/|{$port}\/tcp/", $portsInfo)) {
-                        $suggested = $this->suggestAlternativePort($port);
+                    if (preg_match('/:' . preg_quote((string) $port, '/') . '->|:' . preg_quote((string) $port, '/') . '\/|' . preg_quote((string) $port, '/') . '\/tcp/', $portsInfo) === 1) {
                         return [
                             'port' => $port,
                             'container' => $containerName,
-                            'suggested' => $suggested
+                            'suggested' => $this->suggestAlternativePort($port),
                         ];
                     }
                 }
             }
         }
-        
-        // Also check system-level port binding
+
         $systemPortInUse = false;
         if (DIRECTORY_SEPARATOR === '\\') {
-            // Windows
-            $output = [];
-            exec("netstat -ano | findstr :{$port}", $output, $returnCode);
-            $systemPortInUse = !empty($output);
+            $descriptors = [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['file', $nullDevice, 'w'],
+            ];
+            $proc = @proc_open(
+                ['cmd', '/c', 'netstat', '-ano'],
+                $descriptors,
+                $pipes,
+                $this->basePath,
+                null,
+                ['bypass_shell' => true]
+            );
+            if (is_resource($proc)) {
+                if (isset($pipes[0]) && is_resource($pipes[0])) {
+                    fclose($pipes[0]);
+                }
+                $out = '';
+                if (isset($pipes[1]) && is_resource($pipes[1])) {
+                    $out = (string) stream_get_contents($pipes[1]);
+                    fclose($pipes[1]);
+                }
+                proc_close($proc);
+                $systemPortInUse = str_contains($out, ':' . $port);
+            }
         } else {
-            // Linux/Mac
-            $output = [];
-            exec("lsof -i :{$port} 2>&1", $output, $returnCode);
-            $systemPortInUse = !empty($output);
+            $descriptors = [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['file', $nullDevice, 'w'],
+            ];
+            $proc = @proc_open(
+                ['lsof', '-i', ':' . $port],
+                $descriptors,
+                $pipes,
+                $this->basePath,
+                null,
+                ['bypass_shell' => true]
+            );
+            if (is_resource($proc)) {
+                if (isset($pipes[0]) && is_resource($pipes[0])) {
+                    fclose($pipes[0]);
+                }
+                $out = '';
+                if (isset($pipes[1]) && is_resource($pipes[1])) {
+                    $out = (string) stream_get_contents($pipes[1]);
+                    fclose($pipes[1]);
+                }
+                $code = proc_close($proc);
+                $systemPortInUse = $code === 0 && trim($out) !== '';
+            }
         }
-        
+
         if ($systemPortInUse) {
-            $suggested = $this->suggestAlternativePort($port);
             return [
                 'port' => $port,
-                'container' => null, // System process, not Docker container
-                'suggested' => $suggested
+                'container' => null,
+                'suggested' => $this->suggestAlternativePort($port),
             ];
         }
-        
+
         return null;
     }
-    
-    
+
     /**
-     * Handle container conflicts first (before port suggestions)
-     * This is step 1: stop containers or choose different name
-     * 
-     * @param array<array{port: int, container: string|null, suggested: int}> $blockedPorts
-     * @return void
-     */
-    private function handleContainerConflictsFirst(array $blockedPorts): void
-    {
-        $boxShow = new CliBoxShow();
-        
-        $lines = [
-            "Port Conflicts Detected:",
-            ""
-        ];
-        
-        $containersToStop = [];
-        
-        foreach ($blockedPorts as $portInfo) {
-            $port = $portInfo['port'];
-            $container = $portInfo['container'];
-            $suggested = $portInfo['suggested'];
-            $portName = $this->getPortName($port);
-            
-            if ($container !== null) {
-                $lines[] = "  • Port {$port} ({$portName}) is used by: {$container}";
-                $containersToStop[] = $container;
-            } else {
-                $lines[] = "  • Port {$port} ({$portName}) is in use by system process";
-            }
-            $lines[] = "    Suggested alternative port: {$suggested}";
-            $lines[] = "";
-        }
-        
-        $lines[] = "Step 1: Handle Container Conflicts";
-        $lines[] = "";
-        $lines[] = "First, let's resolve container conflicts. Choose an option:";
-        $lines[] = "";
-        
-        // Option 1: Use different project/container name (swapped to be option 1)
-        $defaultProjectName = strtolower(str_replace([' ', '_'], ['', '-'], basename($this->basePath)));
-        $lines[] = "Option 1: Choose Different Name and Port";
-        $lines[] = "  This will create containers with a different name prefix";
-        $lines[] = "  Example: Instead of '{$defaultProjectName}-*', use 'myproject-*'";
-        $lines[] = "";
-        
-        // Option 2: Stop conflicting containers (swapped to be option 2)
-        if (!empty($containersToStop)) {
-            $uniqueContainers = array_unique($containersToStop);
-            $lines[] = "Option 2: Stop running container";
-            $lines[] = "  This will stop the following containers:";
-            foreach ($uniqueContainers as $container) {
-                $lines[] = "    • {$container}";
-            }
-            $lines[] = "";
-        }
-        
-        $lines[] = "Note: After resolving container conflicts, we'll check ports again";
-        $lines[] = "      and suggest new ports if they're still in use.";
-        
-        $boxShow->displayWarningBox("Port Conflicts - Step 1", $lines);
-        
-        $this->write("\nChoose option (1=Different Name and Port, 2=Stop container) [1]: ", CliColor::Blue);
-        $handle = fopen("php://stdin", "r");
-        if ($handle === false) {
-            throw new \RuntimeException("Failed to read user input");
-        }
-        $choice = fgets($handle);
-        fclose($handle);
-        $choice = $choice !== false ? trim($choice) : '';
-        
-        // Default to option 1 if empty
-        if ($choice === '') {
-            $choice = '1';
-        }
-        
-        if (strtolower($choice) === '1') {
-            // Use different project name - force name selection
-            $this->forceNameSelection = true;
-            $this->info("Proceeding to container name selection...");
-        } elseif (strtolower($choice) === '2' && !empty($containersToStop)) {
-            // Stop containers
-            $uniqueContainers = array_unique($containersToStop);
-            $this->stopContainers($uniqueContainers);
-        } else {
-            // Invalid choice or option 2 selected but no containers to stop - default to option 1
-            $this->forceNameSelection = true;
-            $this->info("Proceeding to container name selection...");
-        }
-    }
-    
-    /**
-     * Suggest new ports after container conflicts are resolved
-     * This is step 2: if ports are still blocked, suggest alternative ports
-     * 
-     * @param array<array{port: int, container: string|null, suggested: int}> $blockedPorts
-     * @return void
-     */
-    private function suggestNewPorts(array $blockedPorts): void
-    {
-        $boxShow = new CliBoxShow();
-        
-        $lines = [
-            "Port Conflicts Still Detected:",
-            ""
-        ];
-        
-        // Build port mapping summary
-        $portMappings = [];
-        foreach ($blockedPorts as $portInfo) {
-            $port = $portInfo['port'];
-            $suggested = $portInfo['suggested'];
-            $portName = $this->getPortName($port);
-            $portMappings[] = [
-                'service' => $portName,
-                'old' => $port,
-                'new' => $suggested
-            ];
-        }
-        
-        foreach ($blockedPorts as $portInfo) {
-            $port = $portInfo['port'];
-            $container = $portInfo['container'];
-            $suggested = $portInfo['suggested'];
-            $portName = $this->getPortName($port);
-            
-            if ($container !== null) {
-                $lines[] = "  • Port {$port} ({$portName}) is used by: {$container}";
-            } else {
-                $lines[] = "  • Port {$port} ({$portName}) is in use by system process";
-            }
-            $lines[] = "    Suggested alternative port: {$suggested}";
-            $lines[] = "";
-        }
-        
-        $lines[] = "Step 2: Use Different Ports";
-        $lines[] = "";
-        $lines[] = "Ports are still in use. Choose an option:";
-        $lines[] = "";
-        $lines[] = "Option 1: Accept suggested alternative ports";
-        $lines[] = "  I will automatically update docker-compose.yml with these ports:";
-        $lines[] = "";
-        foreach ($portMappings as $mapping) {
-            $lines[] = "    • {$mapping['service']}: Port {$mapping['new']} (was {$mapping['old']})";
-        }
-        $lines[] = "";
-        $lines[] = "Option 2: Continue anyway";
-        $lines[] = "  Build may fail if ports are still in use";
-        
-        $boxShow->displayWarningBox("Port Conflicts - Step 2", $lines);
-        
-        $this->write("\nChoose option (1=Accept suggested ports, 2=Continue anyway, N=Cancel): ", CliColor::Blue);
-        $handle = fopen("php://stdin", "r");
-        if ($handle === false) {
-            throw new \RuntimeException("Failed to read user input");
-        }
-        $choice = fgets($handle);
-        fclose($handle);
-        $choice = $choice !== false ? trim($choice) : '';
-        
-        if (strtolower($choice) === '1') {
-            // Automatically update docker-compose.yml with suggested ports
-            $this->updateDockerComposePorts($portMappings);
-            $this->info("✓ Updated docker-compose.yml with alternative ports");
-            
-            // Update APP_ENV_SERVER_PORT if app port was changed
-            $this->updateEnvFileWithServerPort($portMappings);
-        } elseif (strtolower($choice) === '2') {
-            // Continue anyway
-            $this->warning("Continuing with port conflicts. Build may fail.");
-        } else {
-            throw new \RuntimeException("Container build cancelled. Please resolve port conflicts and try again.");
-        }
-    }
-    
-    /**
-     * Update docker-compose.yml with alternative ports
-     * 
-     * @param array<array{service: string, old: int, new: int}> $portMappings
-     * @return void
-     */
-    private function updateDockerComposePorts(array $portMappings): void
-    {
-        $dockerComposeFile = $this->basePath . '/docker-compose.yml';
-        $content = file_get_contents($dockerComposeFile);
-        
-        if ($content === false) {
-            throw new \RuntimeException("Could not read docker-compose.yml to update ports");
-        }
-        
-        // Create a mapping of old port -> new port for easy lookup
-        $portMap = [];
-        foreach ($portMappings as $mapping) {
-            $portMap[$mapping['old']] = $mapping['new'];
-        }
-        
-        // Update port mappings in docker-compose.yml
-        // Use robust callback approach to handle all port mappings correctly
-        // This works for: "3306:3306", "9501:9501", "8080:80", etc.
-        foreach ($portMap as $oldPort => $newPort) {
-            // Get the service name for this port to ensure we update the correct service
-            $targetServiceName = $this->getServiceNameForPort($content, $oldPort);
-            
-            // Use callback to find and update port mappings
-            // This approach correctly handles Apache's "8080:80" mapping
-            $updatedContent = preg_replace_callback(
-                '/(\s+-\s*")(\d+):(\d+)(")/',
-                function($matches) use ($oldPort, $newPort, $targetServiceName) {
-                    $hostPort = (int)$matches[2];
-                    $containerPort = (int)$matches[3];
-                    
-                    // If this port mapping uses the old port as host port, update it
-                    if ($hostPort === $oldPort) {
-                        // For Apache/Nginx, ensure container port is 80 when updating web service
-                        if (in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true) && 
-                            $targetServiceName === 'web' && 
-                            $containerPort === 80) {
-                            return $matches[1] . $newPort . ':80' . $matches[4];
-                        }
-                        // For OpenSwoole, keep container port same as host port
-                        if ($this->webserverType === 'openswoole' && $hostPort === $containerPort) {
-                            return $matches[1] . $newPort . ':' . $newPort . $matches[4];
-                        }
-                        // Default: keep container port unchanged
-                        return $matches[1] . $newPort . ':' . $containerPort . $matches[4];
-                    }
-                    return $matches[0];
-                },
-                $content
-            );
-            $content = $updatedContent ?? $content;
-        }
-        
-        file_put_contents($dockerComposeFile, $content);
-        
-        // Show what was changed
-        foreach ($portMappings as $mapping) {
-            $this->info("  • {$mapping['service']}: Changed port {$mapping['old']} → {$mapping['new']}");
-        }
-    }
-    
-    /**
-     * Stop conflicting containers
-     * 
+     * Refuse automatic container stop/remove during init (F-36 / F-83).
+     *
      * @param array<string> $containerNames
      * @return void
      */
     private function stopContainers(array $containerNames): void
     {
-        $this->info("Stopping conflicting containers...");
-        
+        $this->warning('Conflicting containers detected; refusing automatic stop/remove during gemvc init:');
         foreach ($containerNames as $containerName) {
-            $output = [];
-            $returnCode = 0;
-            exec("docker stop {$containerName} 2>&1", $output, $returnCode);
-            
-            if ($returnCode === 0) {
-                $this->info("✓ Stopped container: {$containerName}");
-            } else {
-                $this->warning("Could not stop container: {$containerName}");
-                $this->warning(implode("\n", $output));
-            }
+            $this->warning('  - ' . $containerName);
         }
-        
-        $this->info("✓ Containers stopped");
+        $this->info('Resolve port/container conflicts manually, then retry with an explicit compose file.');
+        throw new \RuntimeException('Docker build blocked by existing container conflicts');
     }
-    
+
     /**
-     * Suggest an alternative port
-     * 
-     * @param int $port
-     * @return int
+     * Suggest an alternative port (advisory only; never applied automatically).
      */
     private function suggestAlternativePort(int $port): int
     {
-        // Try next 10 ports
         for ($i = 1; $i <= 10; $i++) {
             $suggested = $port + $i;
             if ($this->checkPortWithContainer($suggested) === null) {
                 return $suggested;
             }
         }
-        
-        // If no port found in range, return original + 100
+
         return $port + 100;
     }
-    
-    /**
-     * Get friendly name for port
-     * 
-     * @param int $port
-     * @return string
-     */
+
     private function getPortName(int $port): string
     {
         $portNames = [
@@ -648,585 +542,502 @@ class DockerContainerBuilder extends Command
             80 => 'Web Server',
             8080 => 'phpMyAdmin',
         ];
-        
-        // Application port name depends on webserver type
+
         if ($port === $this->appPort) {
-            if ($this->webserverType === 'openswoole') {
-                return 'OpenSwoole';
-            } elseif ($this->webserverType === 'apache') {
-                return 'Apache';
-            } elseif ($this->webserverType === 'nginx') {
-                return 'Nginx';
-            } elseif ($this->webserverType === 'frankenphp') {
-                return 'FrankenPHP';
-            }
-            return 'Application Server';
+            return match ($this->webserverType) {
+                'openswoole' => 'OpenSwoole',
+                'apache' => 'Apache',
+                'nginx' => 'Nginx',
+                'frankenphp' => 'FrankenPHP',
+                default => 'Application Server',
+            };
         }
-        
+
         return $portNames[$port] ?? 'Application';
     }
-    
+
     /**
-     * Check for existing containers and images with same names
-     * 
-     * @return void
+     * Check for existing containers/images. Does not rewrite Compose.
+     *
+     * @return bool false when conflicts block automation
      */
-    private function checkExistingContainers(): void
+    private function checkExistingContainers(): bool
     {
-        $this->info("Checking for existing containers and images...");
-        
-        // Read docker-compose.yml to get service names
-        $dockerComposeFile = $this->basePath . '/docker-compose.yml';
-        $content = file_get_contents($dockerComposeFile);
-        
+        $this->info('Checking for existing containers and images...');
+        if ($this->boundComposeFile === null || !is_file($this->boundComposeFile)) {
+            $this->warning('Compose file unavailable during conflict check.');
+
+            return false;
+        }
+        $content = file_get_contents($this->boundComposeFile);
         if ($content === false) {
-            $this->warning("Could not read docker-compose.yml");
-            return;
+            $this->warning('Could not read Compose file');
+
+            return false;
         }
-        
-        // Get project name from directory (default)
+
         $defaultProjectName = strtolower(str_replace([' ', '_'], ['', '-'], basename($this->basePath)));
-        
-        // Extract service names
-        preg_match_all('/^\s*([a-zA-Z0-9_-]+):\s*$/m', $content, $matches);
-        
-        if (empty($matches[1])) {
-            return;
-        }
-        
-        $serviceNames = $matches[1];
-        $existingContainers = [];
+        $existingContainers = $this->listDockerNames(['docker', 'ps', '-a', '--format', '{{.Names}}'], $defaultProjectName . '-');
         $existingImages = [];
-        
-        // Check for running containers with project name pattern
-        $output = [];
-        $returnCode = 0;
-        exec("docker ps --format '{{.Names}}' 2>&1", $output, $returnCode);
-        
-        if ($returnCode === 0) {
-            foreach ($output as $containerName) {
-                $containerName = trim($containerName);
-                // Check if container name starts with project name (with or without -1 suffix)
-                if (strpos($containerName, $defaultProjectName . '-') === 0) {
-                    $existingContainers[] = $containerName;
-                }
-            }
-        }
-        
-        // Also check stopped containers
-        $output = [];
-        exec("docker ps -a --format '{{.Names}}' 2>&1", $output, $returnCode);
-        
-        if ($returnCode === 0) {
-            foreach ($output as $containerName) {
-                $containerName = trim($containerName);
-                // Check if container name starts with project name and not already in list
-                if (strpos($containerName, $defaultProjectName . '-') === 0 && !in_array($containerName, $existingContainers, true)) {
-                    $existingContainers[] = $containerName;
-                }
-            }
-        }
-        
-        // Check for existing images (from build context)
-        // Get the main app service name (usually openswoole, web, or nginx)
         $appServiceName = $this->getAppServiceName($content);
-        if ($appServiceName) {
-            // Check if service uses build (not just image)
-            if (preg_match("/^\s*{$appServiceName}:\s*$/m", $content)) {
-                // Check for images with project name pattern
-                $imagePattern = $defaultProjectName;
-                $output = [];
-                exec("docker images --format '{{.Repository}}:{{.Tag}}' 2>&1", $output, $returnCode);
-                
-                if ($returnCode === 0) {
-                    foreach ($output as $imageName) {
-                        $imageName = trim($imageName);
-                        // Check if image name contains project name
-                        if (strpos($imageName, $defaultProjectName) !== false && $imageName !== '<none>:<none>') {
-                            $existingImages[] = $imageName;
-                        }
-                    }
-                }
+        if ($appServiceName !== null && preg_match('/^\s*' . preg_quote($appServiceName, '/') . ':\s*$/m', $content) === 1) {
+            $existingImages = $this->listDockerNames(
+                ['docker', 'images', '--format', '{{.Repository}}:{{.Tag}}'],
+                $defaultProjectName
+            );
+        }
+
+        if ($existingContainers !== [] || $existingImages !== [] || $this->forceNameSelection) {
+            return $this->handleContainerAndImageConflicts($existingContainers, $existingImages, $defaultProjectName);
+        }
+
+        $this->info('✓ No conflicting containers or images found');
+
+        return true;
+    }
+
+    /**
+     * @param list<string> $command
+     * @return list<string>
+     */
+    private function listDockerNames(array $command, string $needle): array
+    {
+        $nullDevice = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['file', $nullDevice, 'w'],
+        ];
+        $proc = @proc_open($command, $descriptors, $pipes, $this->basePath, null, ['bypass_shell' => true]);
+        if (!is_resource($proc)) {
+            return [];
+        }
+        if (isset($pipes[0]) && is_resource($pipes[0])) {
+            fclose($pipes[0]);
+        }
+        $output = '';
+        if (isset($pipes[1]) && is_resource($pipes[1])) {
+            $output = (string) stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+        }
+        $code = proc_close($proc);
+        if ($code !== 0) {
+            return [];
+        }
+        $found = [];
+        foreach (preg_split('/\r\n|\r|\n/', $output) ?: [] as $line) {
+            $name = trim($line);
+            if ($name !== '' && $name !== '<none>:<none>' && str_contains($name, $needle)) {
+                $found[] = $name;
             }
         }
-        
-        if (!empty($existingContainers) || !empty($existingImages) || $this->forceNameSelection) {
-            $this->handleContainerAndImageConflicts($existingContainers, $existingImages, $defaultProjectName);
-        } else {
-            $this->info("✓ No conflicting containers or images found");
-        }
+
+        return $found;
     }
-    
-    /**
-     * Get the main application service name from docker-compose.yml
-     * 
-     * @param string $content
-     * @return string|null
-     */
+
     private function getAppServiceName(string $content): ?string
     {
-        // Common app service names - prioritize based on webserver type
-        $possibleNames = [];
-        
-        if ($this->webserverType === 'apache' || $this->webserverType === 'nginx' || $this->webserverType === 'frankenphp') {
-            // For Apache/Nginx/FrankenPHP, 'web' is the standard service name
-            $possibleNames = ['web', 'nginx', 'apache', 'frankenphp', 'app'];
-        } else {
-            // For OpenSwoole, 'openswoole' is the standard service name
-            $possibleNames = ['openswoole', 'web', 'app'];
-        }
-        
+        $possibleNames = in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true)
+            ? ['web', 'nginx', 'apache', 'frankenphp', 'app']
+            : ['openswoole', 'web', 'app'];
+
         foreach ($possibleNames as $name) {
-            if (preg_match("/^\s*{$name}:\s*$/m", $content)) {
+            if (preg_match('/^\s*' . preg_quote($name, '/') . ':\s*$/m', $content) === 1) {
                 return $name;
             }
         }
-        
+
         return null;
     }
-    
+
     /**
-     * Get service name that uses a specific port
-     * 
-     * @param string $content docker-compose.yml content
-     * @param int $port Port number to find
-     * @return string|null Service name or null if not found
-     */
-    private function getServiceNameForPort(string $content, int $port): ?string
-    {
-        // Extract all services and their port mappings
-        preg_match_all('/^\s*([a-zA-Z0-9_-]+):\s*$/m', $content, $serviceMatches);
-        
-        if (empty($serviceMatches[1])) {
-            return null;
-        }
-        
-        foreach ($serviceMatches[1] as $serviceName) {
-            // Find the service block
-            $servicePattern = '/^\s*' . preg_quote($serviceName, '/') . ':\s*\n(.*?)(?=^\s*[a-z]|\Z)/ms';
-            if (preg_match($servicePattern, $content, $serviceBlock)) {
-                // Check if this service has the port mapping (host port matches)
-                // Pattern: ports: - "PORT:CONTAINER" or ports: - PORT:CONTAINER
-                if (preg_match('/ports:\s*\n\s+-\s*["\']?' . preg_quote((string)$port, '/') . ':\d+["\']?/m', $serviceBlock[1])) {
-                    return $serviceName;
-                }
-            }
-        }
-        
-        // If not found by service block, try to identify by webserver type
-        // For Apache/Nginx, the 'web' service typically uses the app port
-        if (in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true) && $port === $this->appPort) {
-            if (preg_match('/^\s*web:\s*$/m', $content)) {
-                return 'web';
-            }
-        }
-        
-        return null;
-    }
-    
-    /**
-     * Handle existing containers and images - ask user for custom names
-     * 
+     * Ask for custom COMPOSE_PROJECT_NAME only. Never rewrite Compose image names (F-83).
+     *
      * @param array<string> $containerNames
      * @param array<string> $imageNames
-     * @param string $defaultProjectName
-     * @return void
      */
-    private function handleContainerAndImageConflicts(array $containerNames, array $imageNames, string $defaultProjectName): void
+    private function handleContainerAndImageConflicts(array $containerNames, array $imageNames, string $defaultProjectName): bool
     {
         $boxShow = new CliBoxShow();
-        
-        if ($this->forceNameSelection && empty($containerNames) && empty($imageNames)) {
-            // User chose option 2 but no conflicts found - just ask for custom name
+
+        if ($this->forceNameSelection && $containerNames === [] && $imageNames === []) {
             $lines = [
-                "Custom Container Name Selection",
-                "",
-                "You chose to use a different container/project name.",
-                "",
+                'Custom Container Name Selection',
+                '',
+                'You chose to use a different container/project name.',
+                '',
                 "Current Project Name: {$defaultProjectName}",
-                "",
-                "Please provide a custom project name:"
+                '',
+                'Please provide a custom project name:',
             ];
-            $boxShow->displayBox("Container Name Selection", $lines);
+            $boxShow->displayBox('Container Name Selection', $lines);
         } else {
-            // Normal conflict detection
-            $lines = [
-                "Conflicts Detected:",
-                ""
-            ];
-            
-            if (!empty($containerNames)) {
-                $lines[] = "Running Containers:";
+            $lines = ['Conflicts Detected:', ''];
+            if ($containerNames !== []) {
+                $lines[] = 'Running/Existing Containers:';
                 foreach ($containerNames as $containerName) {
                     $lines[] = "  • {$containerName}";
                 }
-                $lines[] = "";
+                $lines[] = '';
             }
-            
-            if (!empty($imageNames)) {
-                $lines[] = "Existing Images:";
+            if ($imageNames !== []) {
+                $lines[] = 'Existing Images:';
                 foreach ($imageNames as $imageName) {
                     $lines[] = "  • {$imageName}";
                 }
-                $lines[] = "";
+                $lines[] = '';
             }
-            
             $lines[] = "Current Project Name: {$defaultProjectName}";
-            $lines[] = "";
-            $lines[] = "Please provide custom names to avoid conflicts:";
-            
-            $boxShow->displayWarningBox("Container & Image Conflicts", $lines);
+            $lines[] = '';
+            $lines[] = 'Compose files will not be rewritten. You may set COMPOSE_PROJECT_NAME in .env,';
+            $lines[] = 'or cancel and resolve conflicts manually.';
+            $boxShow->displayWarningBox('Container & Image Conflicts', $lines);
         }
-        
-        // Ask for custom project name
-        $this->write("\nEnter custom project name for containers [{$defaultProjectName}]: ", CliColor::Blue);
-        $handle = fopen("php://stdin", "r");
+
+        $this->write("\nEnter custom project name for containers [{$defaultProjectName}] (or N to cancel): ", CliColor::Blue);
+        $handle = fopen('php://stdin', 'r');
         if ($handle === false) {
-            throw new \RuntimeException("Failed to read user input");
+            $this->warning('Failed to read user input; skipping Docker build.');
+
+            return false;
         }
         $projectNameInput = fgets($handle);
         fclose($handle);
-        $projectNameInput = $projectNameInput !== false ? trim($projectNameInput) : '';
-        
-        if (!empty($projectNameInput)) {
-            // Validate project name (Docker Compose requirements: lowercase, alphanumeric, hyphens, underscores)
-            $sanitized = preg_replace('/[^a-z0-9_-]/', '', $projectNameInput);
-            $projectNameInput = strtolower($sanitized ?? '');
-            if (!empty($projectNameInput)) {
-                $this->customProjectName = $projectNameInput;
-                $this->info("Using custom project name: {$this->customProjectName}");
-            } else {
+        if ($projectNameInput === false) {
+            $this->info('Docker build skipped (no input)');
+
+            return false;
+        }
+        $projectNameInput = trim($projectNameInput);
+        if (strtolower($projectNameInput) === 'n') {
+            $this->info('Docker build cancelled due to container/image conflicts.');
+
+            return false;
+        }
+
+        if ($projectNameInput !== '') {
+            $sanitized = preg_replace('/[^a-z0-9_-]/', '', strtolower($projectNameInput));
+            $projectNameInput = is_string($sanitized) ? $sanitized : '';
+            if ($projectNameInput === '') {
                 $this->warning("Invalid project name, using default: {$defaultProjectName}");
                 $this->customProjectName = $defaultProjectName;
+            } else {
+                $this->customProjectName = $projectNameInput;
+                $this->info("Using custom project name: {$this->customProjectName}");
             }
         } else {
             $this->customProjectName = $defaultProjectName;
         }
-        
-        // Ask for custom image name (optional, only if images exist)
-        if (!empty($imageNames)) {
-            $this->write("Enter custom image name for application container [{$defaultProjectName}-app:latest]: ", CliColor::Blue);
-            $handle = fopen("php://stdin", "r");
-            if ($handle === false) {
-                throw new \RuntimeException("Failed to read user input");
-            }
-            $imageNameInput = fgets($handle);
-            fclose($handle);
-            $imageNameInput = $imageNameInput !== false ? trim($imageNameInput) : '';
-            
-            if (!empty($imageNameInput)) {
-                // Validate image name
-                $sanitized = preg_replace('/[^a-z0-9._-]/', '', $imageNameInput);
-                $imageNameInput = strtolower($sanitized ?? '');
-                if (!empty($imageNameInput)) {
-                    // Ensure it has a tag
-                    if (strpos($imageNameInput, ':') === false) {
-                        $imageNameInput .= ':latest';
-                    }
-                    $this->customImageName = $imageNameInput;
-                    $this->info("Using custom image name: {$this->customImageName}");
-                } else {
-                    $this->warning("Invalid image name, will use default");
-                }
-            }
+
+        // F-84: required env update failure blocks build.
+        if (!$this->updateEnvFile()) {
+            $this->warning('COMPOSE_PROJECT_NAME reconciliation failed; Docker build blocked.');
+
+            return false;
         }
-        
-        // Update .env file with COMPOSE_PROJECT_NAME
-        $this->updateEnvFile();
-        
-        // Update docker-compose.yml with custom image name if provided
-        if ($this->customImageName !== null) {
-            $this->updateDockerComposeImage();
-        }
+
+        return true;
     }
-    
+
     /**
-     * Update .env file with COMPOSE_PROJECT_NAME
-     * 
-     * @return void
+     * Update .env with COMPOSE_PROJECT_NAME (append-only / preserve existing).
+     *
+     * @return bool false on skipped/failed write when a change was required
      */
-    private function updateEnvFile(): void
+    private function updateEnvFile(): bool
     {
         $envFile = $this->basePath . '/.env';
-        $composeProjectName = "COMPOSE_PROJECT_NAME={$this->customProjectName}";
-        
-        if (file_exists($envFile)) {
-            $content = file_get_contents($envFile);
-            if ($content === false) {
-                $content = '';
-            }
-            
-            // Check if COMPOSE_PROJECT_NAME already exists
-            if (preg_match('/^COMPOSE_PROJECT_NAME=.*$/m', $content)) {
-                // Update existing
-                $content = preg_replace('/^COMPOSE_PROJECT_NAME=.*$/m', $composeProjectName, $content);
-            } else {
-                // Add new
-                $content .= "\n" . $composeProjectName . "\n";
-            }
-            
-            file_put_contents($envFile, $content);
-        } else {
-            // Create new .env file
-            file_put_contents($envFile, $composeProjectName . "\n");
+        if ($this->customProjectName === null || $this->customProjectName === '') {
+            return true;
         }
-        
-        $this->info("✓ Updated .env with COMPOSE_PROJECT_NAME={$this->customProjectName}");
+        $result = DockerInitSupport::reconcileEnvAppendMissing(
+            $envFile,
+            ['COMPOSE_PROJECT_NAME' => $this->customProjectName],
+            []
+        );
+        if (!$result['ok']) {
+            $this->warning('Skipped COMPOSE_PROJECT_NAME update: ' . ($result['reason'] ?? 'unsafe .env'));
+
+            return false;
+        }
+        if (!$result['changed']) {
+            $effective = $result['effective']['COMPOSE_PROJECT_NAME'] ?? '';
+            if (trim((string) $effective) === '') {
+                return false;
+            }
+
+            return true;
+        }
+        $files = new InitFileOperations(
+            $this->nonInteractive,
+            fn (string $m) => $this->info($m),
+            fn (string $m) => $this->warning($m),
+            $this->basePath
+        );
+        $status = DockerInitSupport::writeEnvContent($files, $envFile, $result['content']);
+        if ($status === InitFileOperations::FAILED || $status === InitFileOperations::SKIPPED) {
+            $this->warning('Failed to update COMPOSE_PROJECT_NAME in .env');
+
+            return false;
+        }
+        $parsed = DockerInitSupport::parseEnvFile($envFile);
+        if ($parsed === null || trim((string) ($parsed['COMPOSE_PROJECT_NAME'] ?? '')) === '') {
+            $this->warning('Post-write COMPOSE_PROJECT_NAME verification failed.');
+
+            return false;
+        }
+        $this->info('Updated .env with COMPOSE_PROJECT_NAME (no secrets printed).');
+
+        return true;
     }
-    
+
     /**
-     * Update .env file with APP_ENV_SERVER_PORT
-     * 
-     * @param array<array{service: string, old: int, new: int}> $portMappings
-     * @return void
-     */
-    private function updateEnvFileWithServerPort(array $portMappings): void
-    {
-        // Find the app port mapping (the one that matches appPort)
-        $appPortMapping = null;
-        foreach ($portMappings as $mapping) {
-            if ($mapping['old'] === $this->appPort) {
-                $appPortMapping = $mapping;
-                break;
-            }
-        }
-        
-        // Only update if app port was changed
-        if ($appPortMapping === null) {
-            return;
-        }
-        
-        $envFile = $this->basePath . '/.env';
-        $portLine = "APP_ENV_SERVER_PORT={$appPortMapping['new']}";
-        
-        if (!file_exists($envFile)) {
-            return;
-        }
-        
-        $content = file_get_contents($envFile);
-        if ($content === false) {
-            return;
-        }
-        
-        // Check if APP_ENV_SERVER_PORT already exists
-        if (preg_match('/^APP_ENV_SERVER_PORT=.*$/m', $content)) {
-            // Update existing
-            $content = preg_replace('/^APP_ENV_SERVER_PORT=.*$/m', $portLine, $content);
-        } else {
-            // Add new line after APP_ENV_SERVER if found, otherwise after APP_ENV_SERVER or append to end
-            if (preg_match('/^APP_ENV_SERVER\s*=.*$/m', $content, $matches, PREG_OFFSET_CAPTURE)) {
-                $pos = $matches[0][1] + strlen($matches[0][0]);
-                $content = substr_replace($content, "\n{$portLine}", $pos, 0);
-            } else {
-                $content .= "\n{$portLine}\n";
-            }
-        }
-        
-        file_put_contents($envFile, $content);
-        $this->info("✓ Updated .env with APP_ENV_SERVER_PORT={$appPortMapping['new']}");
-    }
-    
-    /**
-     * Set initial APP_ENV_PUBLIC_SERVER_PORT and APP_ENV_API_DEFAULT_SUB_URL
-     * Called when docker-compose.yml is created
-     * Reads the public port from docker-compose.yml and updates .env
-     * 
-     * @return void
+     * Set initial APP_ENV_PUBLIC_SERVER_PORT and APP_ENV_API_DEFAULT_SUB_URL (F-91 / F-92).
+     * Outcome is exposed via isServerPortConfigReady(); failed/unset must not arm automation.
      */
     public function setInitialServerPort(): void
     {
+        $this->serverPortConfigReady = false;
+
+        if (!$this->automationReady) {
+            return;
+        }
+
         $envFile = $this->basePath . '/.env';
-        $dockerComposeFile = $this->basePath . '/docker-compose.yml';
-        
-        if (!file_exists($envFile)) {
+        if (is_link($envFile) || !is_file($envFile)) {
             return;
         }
-        
-        // Read port from docker-compose.yml (public port - first number in port mapping)
-        // For Apache, we need to find the 'web' service port mapping
-        $publicPort = $this->appPort; // Default to appPort
-        if (file_exists($dockerComposeFile)) {
-            $composeContent = file_get_contents($dockerComposeFile);
-            if ($composeContent !== false) {
-                // Get the app service name (web for Apache/Nginx, openswoole for OpenSwoole)
-                $appServiceName = $this->getAppServiceName($composeContent);
-                
-                if ($appServiceName !== null) {
-                    // Find the service block and extract its port mapping
-                    $servicePattern = '/^\s*' . preg_quote($appServiceName, '/') . ':\s*\n(.*?)(?=^\s*[a-z]|\Z)/ms';
-                    if (preg_match($servicePattern, $composeContent, $serviceMatches)) {
-                        // Extract port mapping from the service block
-                        // Pattern: ports: - "HOST:CONTAINER" or ports: - HOST:CONTAINER
-                        if (preg_match('/ports:\s*\n\s+-\s*["\']?(\d+):(\d+)["\']?/m', $serviceMatches[1], $portMatches)) {
-                            $publicPort = (int) $portMatches[1];
-                        }
-                    }
-                } else {
-                    // Fallback: try to match first port mapping (for backward compatibility)
-                    if (preg_match('/ports:\s*\n\s+-\s*["\']?(\d+):\d+["\']?/m', $composeContent, $matches)) {
-                        $publicPort = (int) $matches[1];
-                    }
-                }
-            }
-        }
-        
-        $content = file_get_contents($envFile);
-        if ($content === false) {
+
+        if (!$this->bindUniqueComposeContext() || $this->boundComposeFile === null) {
+            $this->warning('Cannot reconcile APP_ENV_* without a unique Compose file.');
+
             return;
         }
-        
-        // Update APP_ENV_PUBLIC_SERVER_PORT
-        $portLine = "APP_ENV_PUBLIC_SERVER_PORT={$publicPort}";
-        if (preg_match('/^APP_ENV_PUBLIC_SERVER_PORT=.*$/m', $content)) {
-            // Update existing
-            $replaced = preg_replace('/^APP_ENV_PUBLIC_SERVER_PORT=.*$/m', $portLine, $content);
-            $content = is_string($replaced) ? $replaced : $content;
-        } else {
-            // Add new line after APP_ENV_SERVER if found, otherwise append to end
-            if (preg_match('/^APP_ENV_SERVER\s*=.*$/m', $content, $matches, PREG_OFFSET_CAPTURE)) {
-                $pos = $matches[0][1] + strlen($matches[0][0]);
-                $content = substr_replace($content, "\n{$portLine}", $pos, 0);
-            } else {
-                $content .= "\n{$portLine}\n";
-            }
+
+        $publicPort = $this->resolveApplicationPublicPort($this->boundComposeFile);
+        if ($publicPort === null) {
+            $this->warning('Could not determine application public port from the app Compose service; skipping Docker automation.');
+
+            return;
         }
-        
-        // Update APP_ENV_API_DEFAULT_SUB_URL
-        // If server is NOT swoole (nginx/apache/frankenphp), set to '/api'
-        // If server IS swoole, set to empty string
+
         $apiSubUrl = ($this->webserverType === 'swoole' || $this->webserverType === 'openswoole') ? '' : 'api';
-        $apiSubUrlLine = "APP_ENV_API_DEFAULT_SUB_URL='{$apiSubUrl}'";
-        if (preg_match('/^APP_ENV_API_DEFAULT_SUB_URL=.*$/m', $content)) {
-            // Update existing
-            $replaced = preg_replace('/^APP_ENV_API_DEFAULT_SUB_URL=.*$/m', $apiSubUrlLine, $content);
-            $content = is_string($replaced) ? $replaced : $content;
-        } else {
-            // Add new line after APP_ENV_PUBLIC_SERVER_PORT if found, otherwise append to end
-            if (preg_match('/^APP_ENV_PUBLIC_SERVER_PORT\s*=.*$/m', $content, $matches, PREG_OFFSET_CAPTURE)) {
-                $pos = $matches[0][1] + strlen($matches[0][0]);
-                $content = substr_replace($content, "\n{$apiSubUrlLine}", $pos, 0);
-            } else {
-                $content .= "\n{$apiSubUrlLine}\n";
+
+        $result = DockerInitSupport::reconcileEnvAppendMissing(
+            $envFile,
+            [
+                'APP_ENV_PUBLIC_SERVER_PORT' => (string) $publicPort,
+                'APP_ENV_API_DEFAULT_SUB_URL' => $apiSubUrl,
+            ],
+            [],
+            false,
+            ['APP_ENV_PUBLIC_SERVER_PORT', 'APP_ENV_API_DEFAULT_SUB_URL']
+        );
+        if (!$result['ok']) {
+            $this->warning('Skipped Docker port env reconciliation: ' . ($result['reason'] ?? 'unsafe .env'));
+
+            return;
+        }
+        if ($result['changed']) {
+            $files = new InitFileOperations(
+                $this->nonInteractive,
+                fn (string $m) => $this->info($m),
+                fn (string $m) => $this->warning($m),
+                $this->basePath
+            );
+            $status = DockerInitSupport::writeEnvContent($files, $envFile, $result['content']);
+            if ($status === InitFileOperations::FAILED || $status === InitFileOperations::SKIPPED) {
+                $this->warning('Failed to reconcile Docker-related APP_ENV_* keys in .env');
+
+                return;
             }
         }
-        
-        file_put_contents($envFile, $content);
+
+        if (!$this->verifyExactApplicationPortSettings($envFile, $publicPort, $apiSubUrl)) {
+            $this->warning('APP_ENV_* values are incompatible with the generated Compose application service; preserving .env and skipping automation.');
+
+            return;
+        }
+
+        if ($this->validatedSnapshot !== null && $this->boundComposeFile !== null) {
+            $expected = $this->validatedSnapshot['expected'];
+            $expected['APP_ENV_PUBLIC_SERVER_PORT'] = (string) $publicPort;
+            $expected['APP_ENV_API_DEFAULT_SUB_URL'] = $apiSubUrl;
+            $refreshed = DockerInitSupport::buildReadinessSnapshot(
+                $this->boundComposeFile,
+                $envFile,
+                $expected
+            );
+            if ($refreshed === null) {
+                return;
+            }
+            $this->validatedSnapshot = $refreshed;
+        }
+
+        $this->serverPortConfigReady = true;
     }
-    
+
     /**
-     * Update docker-compose.yml with custom image name
-     * 
-     * @return void
+     * Resolve host port from the application service only (never unrelated service blocks).
      */
-    private function updateDockerComposeImage(): void
+    private function resolveApplicationPublicPort(string $composePath): ?int
     {
-        $dockerComposeFile = $this->basePath . '/docker-compose.yml';
-        $content = file_get_contents($dockerComposeFile);
-        
-        if ($content === false) {
-            $this->warning("Could not read docker-compose.yml to update image name");
-            return;
+        $composeContent = file_get_contents($composePath);
+        if ($composeContent === false) {
+            return null;
         }
-        
-        $appServiceName = $this->getAppServiceName($content);
-        if (!$appServiceName) {
-            $this->warning("Could not find app service name in docker-compose.yml");
-            return;
+        $appServiceName = $this->getAppServiceName($composeContent);
+        if ($appServiceName === null) {
+            return null;
         }
-        
-        // Find the app service section and add/update image name
-        // Pattern: service_name: ... build: ... -> service_name: ... image: custom_name ... build: ...
-        $servicePattern = '/^(\s*' . preg_quote($appServiceName, '/') . ':\s*\n)(.*?)(?=^\s*[a-z]|\Z)/ms';
-        
-        if (preg_match($servicePattern, $content, $matches)) {
-            $serviceContent = $matches[2];
-            
-            // Check if image already exists
-            if (preg_match('/^\s*image:\s*.*$/m', $serviceContent)) {
-                // Update existing image
-                $serviceContent = preg_replace('/^\s*image:\s*.*$/m', "    image: {$this->customImageName}", $serviceContent);
-            } else {
-                // Add image before build section
-                if (preg_match('/^\s*build:/m', $serviceContent)) {
-                    $serviceContent = preg_replace('/^\s*build:/m', "    image: {$this->customImageName}\n    build:", $serviceContent);
-                } else {
-                    // Add at the beginning of service content
-                    $serviceContent = "    image: {$this->customImageName}\n" . $serviceContent;
-                }
-            }
-            
-            $content = str_replace($matches[0], $matches[1] . $serviceContent, $content);
-            file_put_contents($dockerComposeFile, $content);
-            $this->info("✓ Updated docker-compose.yml with custom image name: {$this->customImageName}");
+        $block = $this->extractTopLevelServiceBlock($composeContent, $appServiceName);
+        if ($block === null) {
+            return null;
         }
+        if (preg_match('/^\s*ports:\s*$/m', $block) !== 1) {
+            return null;
+        }
+        if (preg_match('/^\s*-\s*["\']?(?:\d+\.\d+\.\d+\.\d+:)?(\d+):(\d+)["\']?\s*$/m', $block, $portMatches) !== 1) {
+            return null;
+        }
+        $port = (int) $portMatches[1];
+        if ($port < 1 || $port > 65535) {
+            return null;
+        }
+
+        return $port;
     }
-    
+
     /**
-     * Build and start Docker containers
-     * 
+     * Extract a Compose service body for a top-level `services:` child (2-space indent).
+     */
+    private function extractTopLevelServiceBlock(string $composeContent, string $serviceName): ?string
+    {
+        $lines = preg_split('/\r\n|\n|\r/', $composeContent);
+        if ($lines === false) {
+            return null;
+        }
+        $start = null;
+        foreach ($lines as $idx => $line) {
+            if (preg_match('/^  ' . preg_quote($serviceName, '/') . ':\s*$/', $line) === 1) {
+                $start = $idx + 1;
+                break;
+            }
+        }
+        if ($start === null) {
+            return null;
+        }
+        $body = [];
+        for ($i = $start, $n = count($lines); $i < $n; $i++) {
+            $line = $lines[$i];
+            if ($line === '') {
+                $body[] = $line;
+                continue;
+            }
+            // Next top-level services child or top-level key (volumes/networks).
+            if (preg_match('/^  [A-Za-z0-9_-]+:\s*$/', $line) === 1 || preg_match('/^[A-Za-z0-9_-]+:\s*$/', $line) === 1) {
+                break;
+            }
+            if (preg_match('/^    /', $line) !== 1 && preg_match('/^\t/', $line) !== 1) {
+                break;
+            }
+            $body[] = $line;
+        }
+
+        return $body === [] ? null : implode("\n", $body);
+    }
+
+    private function verifyExactApplicationPortSettings(string $envFile, int $publicPort, string $apiSubUrl): bool
+    {
+        $parsed = DockerInitSupport::parseEnvFile($envFile);
+        if ($parsed === null) {
+            return false;
+        }
+        if (!array_key_exists('APP_ENV_PUBLIC_SERVER_PORT', $parsed)) {
+            return false;
+        }
+        $portRaw = trim((string) $parsed['APP_ENV_PUBLIC_SERVER_PORT']);
+        if ($portRaw === '' || preg_match('/^\d+$/', $portRaw) !== 1) {
+            return false;
+        }
+        $portVal = (int) $portRaw;
+        if ($portVal < 1 || $portVal > 65535 || $portVal !== $publicPort) {
+            return false;
+        }
+        if (!array_key_exists('APP_ENV_API_DEFAULT_SUB_URL', $parsed)) {
+            return false;
+        }
+        if ((string) $parsed['APP_ENV_API_DEFAULT_SUB_URL'] !== $apiSubUrl) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Build and start Docker containers using the bound Compose file (F-85).
+     *
      * @return void
      */
     private function buildContainers(): void
     {
-        $this->info("Building Docker containers...");
-        
-        $command = "docker compose up -d --build";
-        $output = [];
-        $returnCode = 0;
-        
-        // Change to project directory
-        $originalDir = getcwd();
-        if ($originalDir === false) {
-            throw new \RuntimeException("Could not get current working directory");
+        if ($this->boundComposeFile === null || $this->boundEnvFile === null) {
+            $this->warning('Docker build blocked: Compose context was not bound.');
+
+            return;
         }
-        chdir($this->basePath);
-        
-        exec($command . ' 2>&1', $output, $returnCode);
-        
-        // Restore original directory
-        chdir($originalDir);
-        
+
+        $this->info('Building Docker containers...');
+        $controlled = DockerInitSupport::buildControlledComposeEnv($this->boundEnvFile);
+        if (!$controlled['ok'] || !isset($controlled['env'])) {
+            $this->warning('Docker build blocked: controlled Compose environment could not be established.');
+
+            return;
+        }
+        $argv = DockerInitSupport::composeArgv(
+            $this->boundComposeFile,
+            $this->boundEnvFile,
+            ['up', '-d', '--build']
+        );
+        $returnCode = DockerInitSupport::runArgvProcess($argv, $this->basePath, $controlled['env']);
+
         if ($returnCode === 0) {
-            $this->info("✓ Docker containers built and started successfully!");
+            $this->info('Docker containers built and started successfully.');
             $this->displayContainerStatus();
-        } else {
-            $this->error("Failed to build Docker containers:");
-            $this->error(implode("\n", $output));
-            $this->info("Please check the errors above and try again manually: {$command}");
+
+            return;
         }
+
+        $this->warning('Failed to build Docker containers (exit ' . $returnCode . ').');
+        $this->info('Docker diagnostics were not echoed to avoid leaking sensitive configuration.');
+        $this->info('Retry manually from the project root with the same Compose file and .env.');
     }
-    
+
     /**
-     * Display container status after build
-     * 
+     * Display container status after build (same Compose binding).
+     *
      * @return void
      */
     private function displayContainerStatus(): void
     {
-        $this->info("Checking container status...");
-        
-        $output = [];
-        $returnCode = 0;
-        
-        // Change to project directory
-        $originalDir = getcwd();
-        if ($originalDir === false) {
-            throw new \RuntimeException("Could not get current working directory");
+        if ($this->boundComposeFile === null || $this->boundEnvFile === null) {
+            return;
         }
-        chdir($this->basePath);
-        
-        exec("docker compose ps 2>&1", $output, $returnCode);
-        
-        // Restore original directory
-        chdir($originalDir);
-        
-        if ($returnCode === 0 && !empty($output)) {
-            $this->write("\n", CliColor::White);
-            foreach ($output as $line) {
-                $this->write($line . "\n", CliColor::White);
-            }
-            $this->write("\n", CliColor::White);
+        $this->info('Checking container status...');
+        $controlled = DockerInitSupport::buildControlledComposeEnv($this->boundEnvFile);
+        if (!$controlled['ok'] || !isset($controlled['env'])) {
+            $this->warning('Could not query container status (controlled env unavailable).');
+
+            return;
+        }
+        $argv = DockerInitSupport::composeArgv(
+            $this->boundComposeFile,
+            $this->boundEnvFile,
+            ['ps']
+        );
+        $returnCode = DockerInitSupport::runArgvProcess($argv, $this->basePath, $controlled['env']);
+        if ($returnCode !== 0) {
+            $this->warning('Could not query container status (exit ' . $returnCode . ').');
         }
     }
 }
-

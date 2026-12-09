@@ -3,15 +3,16 @@
 declare(strict_types=1);
 
 namespace Gemvc\CLI;
-use Gemvc\CLI\CliColor;
 
+use Gemvc\CLI\CliColor;
 use Gemvc\CLI\Command;
+use Gemvc\CLI\InitComponents\InitFileOperations;
 
 /**
- * Docker Compose Initialization Manager
- * 
- * Handles creation and management of docker-compose.yml files with optional services.
- * Allows users to choose which services to include in their development environment.
+ * Docker Compose Initialization Manager (Phase 7b).
+ *
+ * Creates optional docker-compose.yml with secure credentials, loopback publishes,
+ * and preserve-first compose/env handling. Non-interactive mode skips entirely (F-05).
  */
 class DockerComposeInit extends Command
 {
@@ -25,28 +26,46 @@ class DockerComposeInit extends Command
     private int $cpuLimit = 2;
     private string $memoryLimit = '2g';
     private string $databaseDriver = 'mysql';
-    
+
+    /** @var array<string, string> Planned effective values (exact expected after reconcile). */
+    private array $runtimeSecrets = [];
+
+    /** @var list<string> Keys that must match planned values exactly (service compatibility). */
+    private array $exactCompatKeys = [];
+
+    /**
+     * True when project .env was created by the current gemvc init run (F-89).
+     * Enables safe rewrite of empty / template placeholder assignments only.
+     */
+    private bool $installerOwnedEnv = false;
+
+    private bool $configurationReady = false;
+
+    /** @var array{compose_path: string, compose_sha256: string, env_sha256: string, expected: array<string, string>}|null */
+    private ?array $readinessSnapshot = null;
+
     public function __construct(
-        string $basePath, 
-        bool $nonInteractive = false, 
-        string $webserverType = 'openswoole', 
+        string $basePath,
+        bool $nonInteractive = false,
+        string $webserverType = 'openswoole',
         int $webserverPort = 9501,
-        string $databaseDriver = 'mysql'
+        string $databaseDriver = 'mysql',
+        bool $installerOwnedEnv = false
     ) {
         $this->basePath = $basePath;
         $this->nonInteractive = $nonInteractive;
         $this->webserverType = $webserverType;
         $this->webserverPort = $webserverPort;
         $this->databaseDriver = $databaseDriver;
+        $this->installerOwnedEnv = $installerOwnedEnv;
     }
-    
+
+    public function setInstallerOwnedEnv(bool $installerOwnedEnv): void
+    {
+        $this->installerOwnedEnv = $installerOwnedEnv;
+    }
+
     /**
-     * Get the available services configuration, driver-aware.
-     * 
-     * `redis` is always offered (independent axis from the DB choice). The database
-     * service + its admin UI vary by driver: MySQL+phpMyAdmin, PostgreSQL+pgAdmin,
-     * or neither for SQLite (embedded file database, no container needed).
-     * 
      * @return array<string, array{name: string, description: string, default: bool, image: string, ports?: array<string>, volumes?: array<string>, environment?: array<string, string>, depends_on?: array<string>}>
      */
     private function getAvailableServices(): array
@@ -57,36 +76,36 @@ class DockerComposeInit extends Command
                 'description' => 'Redis cache and session storage',
                 'default' => true,
                 'image' => 'redis:latest',
-                'ports' => ['6379:6379'],
-                'volumes' => ['redis-data:/data']
+                'ports' => [DockerInitSupport::loopbackPublish(6379, 6379)],
+                'volumes' => ['redis-data:/data'],
             ],
         ];
-        
+
         if ($this->databaseDriver === 'postgres') {
             $services['pgadmin'] = [
                 'name' => 'pgAdmin',
                 'description' => 'Web-based PostgreSQL administration tool',
                 'default' => true,
                 'image' => 'dpage/pgadmin4',
-                'ports' => ['8080:80'],
+                'ports' => [DockerInitSupport::loopbackPublish(8080, 80)],
                 'environment' => [
-                    'PGADMIN_DEFAULT_EMAIL' => 'admin@example.com',
-                    'PGADMIN_DEFAULT_PASSWORD' => 'rootpassword'
+                    'PGADMIN_DEFAULT_EMAIL' => '${PGADMIN_DEFAULT_EMAIL}',
+                    'PGADMIN_DEFAULT_PASSWORD' => '${PGADMIN_DEFAULT_PASSWORD}',
                 ],
-                'depends_on' => ['db']
+                'depends_on' => ['db'],
             ];
             $services['db'] = [
                 'name' => 'PostgreSQL Database',
                 'description' => 'PostgreSQL 16 database server',
                 'default' => true,
                 'image' => 'postgres:16-alpine',
-                'ports' => ['5432:5432'],
+                'ports' => [DockerInitSupport::loopbackPublish(5432, 5432)],
                 'volumes' => ['postgres-data:/var/lib/postgresql/data'],
                 'environment' => [
-                    'POSTGRES_DB' => 'gemvc',
-                    'POSTGRES_USER' => 'postgres',
-                    'POSTGRES_PASSWORD' => 'rootpassword'
-                ]
+                    'POSTGRES_DB' => '${DB_NAME}',
+                    'POSTGRES_USER' => '${DB_USER}',
+                    'POSTGRES_PASSWORD' => '${DB_PASSWORD}',
+                ],
             ];
         } elseif ($this->databaseDriver === 'mysql') {
             $services['phpmyadmin'] = [
@@ -94,420 +113,741 @@ class DockerComposeInit extends Command
                 'description' => 'Web-based MySQL administration tool',
                 'default' => true,
                 'image' => 'phpmyadmin/phpmyadmin',
-                'ports' => ['8080:80'],
+                'ports' => [DockerInitSupport::loopbackPublish(8080, 80)],
                 'environment' => [
                     'PMA_HOST' => 'db',
                     'PMA_PORT' => '3306',
-                    'MYSQL_ROOT_PASSWORD' => 'rootpassword'
+                    'MYSQL_ROOT_PASSWORD' => '${MYSQL_ROOT_PASSWORD}',
                 ],
-                'depends_on' => ['db']
+                'depends_on' => ['db'],
             ];
             $services['db'] = [
                 'name' => 'MySQL Database',
                 'description' => 'MySQL 8.0 database server',
                 'default' => true,
                 'image' => 'mysql:8.0',
-                'ports' => ['3306:3306'],
+                'ports' => [DockerInitSupport::loopbackPublish(3306, 3306)],
                 'volumes' => ['mysql-data:/var/lib/mysql'],
                 'environment' => [
-                    'MYSQL_ROOT_PASSWORD' => 'rootpassword',
-                    'MYSQL_ALLOW_EMPTY_PASSWORD' => 'no'
-                ]
+                    'MYSQL_ROOT_PASSWORD' => '${MYSQL_ROOT_PASSWORD}',
+                    'MYSQL_DATABASE' => '${DB_NAME}',
+                    'MYSQL_USER' => '${DB_USER}',
+                    'MYSQL_PASSWORD' => '${DB_PASSWORD}',
+                ],
             ];
         }
-        // sqlite: no db/admin service - embedded file database needs no container
-        
+
         return $services;
     }
-    
-    /**
-     * Required by Command abstract class
-     */
+
     public function execute(): bool
     {
-        $this->error("DockerComposeInit should not be executed directly. Use offerDockerServices() method instead.");
+        $this->warning(
+            'DockerComposeInit should not be executed directly. Use offerDockerServices() instead.'
+        );
+
         return false;
     }
-    
+
     /**
-     * Offer Docker services installation
+     * Offer Docker services installation (F-05: skipped under non-interactive).
      */
     public function offerDockerServices(): void
     {
         if ($this->nonInteractive) {
-            $this->info("Skipped Docker services installation (non-interactive mode)");
+            $this->info('Skipped Docker services installation (non-interactive mode)');
+
             return;
         }
-        
-        $this->displayDockerServicesPrompt();
-        $this->getUserServiceSelection();
-        $this->askForResourceLimits();
-        $this->createDockerComposeFile();
+
+        try {
+            $this->displayDockerServicesPrompt();
+            $this->getUserServiceSelection();
+            if ($this->selectedServices === []) {
+                return;
+            }
+            $this->askForResourceLimits();
+            $this->createDockerComposeFile();
+        } catch (\Throwable $e) {
+            $this->warning('Docker services setup aborted: ' . $e->getMessage());
+            $this->configurationReady = false;
+        }
     }
-    
+
+    public function isConfigurationReady(): bool
+    {
+        return $this->configurationReady;
+    }
+
     /**
-     * Display Docker services installation prompt
+     * @return array{compose_path: string, compose_sha256: string, env_sha256: string, expected: array<string, string>}|null
      */
+    public function getReadinessSnapshot(): ?array
+    {
+        return $this->readinessSnapshot;
+    }
+
     private function displayDockerServicesPrompt(): void
     {
         $boxShow = new \Gemvc\CLI\Commands\CliBoxShow();
-        
+
         $lines = [
-            "Would you like to set up Docker services for development?",
-            "This will create a docker-compose.yml with optional services:",
-            "",
-            "Available Services:"
+            'Would you like to set up Docker services for development?',
+            'This may create docker-compose.yml with optional services:',
+            '',
+            'Available Services:',
         ];
-        
-        foreach ($this->getAvailableServices() as $key => $service) {
+
+        foreach ($this->getAvailableServices() as $service) {
             $default = $service['default'] ? ' (default)' : '';
             $lines[] = "  {$service['name']} - {$service['description']}{$default}";
         }
-        
-        $lines[] = "";
-        $lines[] = "This will create:";
-        $lines[] = "  • docker-compose.yml - Docker services configuration";
-        $lines[] = "  • Dockerfile - OpenSwoole container configuration";
-        $lines[] = "  • Dev environment - Ready to use with docker compose up";
-        
-        $boxShow->displayBox("Docker Services Setup", $lines);
+
+        $lines[] = '';
+        $lines[] = 'Safety notes:';
+        $lines[] = '  • Existing Compose files are preserved (never overwritten)';
+        $lines[] = '  • Database/Redis/admin ports bind to 127.0.0.1 by default';
+        $lines[] = '  • Credentials use .env variables (not embedded in Compose YAML)';
+        $lines[] = '  • Development only — not production-grade container security';
+
+        $boxShow->displayBox('Docker Services Setup', $lines);
     }
-    
-    /**
-     * Get user service selection
-     */
+
     private function getUserServiceSelection(): void
     {
-        // Automatically proceed with Docker services setup
-        // User will be asked to select specific services (Redis, phpMyAdmin, MySQL)
         $this->selectServices();
         $this->askForDevelopmentMode();
     }
-    
-    /**
-     * Let user select which services to include
-     */
+
     private function selectServices(): void
     {
-        $this->info("Select services to include (press Enter for defaults):");
-        
+        $this->info('Select services to include (press Enter for defaults):');
+
         $availableServices = $this->getAvailableServices();
         foreach ($availableServices as $key => $service) {
             $default = $service['default'] ? ' [Y/n]' : ' [y/N]';
             $this->write("  {$service['name']} - {$service['description']}{$default}: ", CliColor::White);
-            
-            $handle = fopen("php://stdin", "r");
-            if ($handle === false) {
-                continue;
+
+            $choice = $this->readStdinTrimmed();
+            if ($choice === null) {
+                $this->info('Docker services setup skipped (no input)');
+                $this->selectedServices = [];
+
+                return;
             }
-            $choice = fgets($handle);
-            fclose($handle);
-            $choice = $choice !== false ? trim($choice) : '';
-            
-            $include = $service['default'] ? 
-                (empty($choice) || strtolower($choice) === 'y') :
-                (strtolower($choice) === 'y');
-                
+
+            $include = $service['default']
+                ? ($choice === '' || strtolower($choice) === 'y')
+                : (strtolower($choice) === 'y');
+
             if ($include) {
                 $this->selectedServices[] = $key;
             }
         }
-        
-        if (empty($this->selectedServices)) {
-            $this->info("No services selected. Docker services setup skipped.");
+
+        if ($this->selectedServices === []) {
+            $this->info('No services selected. Docker services setup skipped.');
+
             return;
         }
-        
-        $this->info("Selected services: " . implode(', ', array_map(function($key) use ($availableServices) {
-            return $availableServices[$key]['name'];
-        }, $this->selectedServices)));
+
+        $this->info('Selected services: ' . implode(', ', array_map(
+            static fn (string $key) => $availableServices[$key]['name'],
+            $this->selectedServices
+        )));
     }
-    
-    /**
-     * Ask user for development mode preference
-     */
+
     private function askForDevelopmentMode(): void
     {
-        if ($this->nonInteractive) {
-            $this->info("Using development mode (non-interactive mode)");
+        if ($this->nonInteractive || $this->databaseDriver !== 'mysql' || $this->selectedServices === []) {
             return;
         }
-        
-        // Postgres/SQLite need no equivalent dev/prod tuning flags for v1 - keep default and skip the prompt
-        if ($this->databaseDriver !== 'mysql') {
-            return;
-        }
-        
+
         $this->write("\nDatabase Configuration Mode:\n", CliColor::Blue);
         $this->write("  [1] Development Mode - Clean logs, optimized for development\n", CliColor::White);
         $this->write("  [2] Production Mode - Verbose logs, full security warnings\n", CliColor::White);
         $this->write("\nEnter choice (1-2) [1]: ", CliColor::Blue);
-        
-        $handle = fopen("php://stdin", "r");
-        if ($handle === false) {
-            $this->info("Using development mode (stdin error)");
+
+        $choice = $this->readStdinTrimmed();
+        if ($choice === null) {
+            $this->info('Using development mode (no input)');
+            $this->developmentMode = true;
+
             return;
         }
-        $choice = fgets($handle);
-        fclose($handle);
-        $choice = $choice !== false ? trim($choice) : '';
-        
+
         if ($choice === '2') {
             $this->developmentMode = false;
-            $this->info("Selected: Production Mode (verbose logs)");
+            $this->info('Selected: Production Mode (verbose logs)');
         } else {
             $this->developmentMode = true;
-            $this->info("Selected: Development Mode (clean logs)");
+            $this->info('Selected: Development Mode (clean logs)');
         }
     }
-    
-    /**
-     * Ask user for resource limits (CPU and RAM)
-     */
+
     private function askForResourceLimits(): void
     {
-        if ($this->nonInteractive) {
-            $this->info("Using default resource limits: {$this->cpuLimit} CPUs, {$this->memoryLimit} RAM (non-interactive mode)");
+        if ($this->nonInteractive || $this->selectedServices === []) {
             return;
         }
-        
+
         $this->write("\nResource Limits Configuration:\n", CliColor::Blue);
         $this->write("Configure CPU and RAM limits for the application service\n", CliColor::White);
         $this->write("\nHow many CPUs do you want to dedicate for this service?\n", CliColor::White);
         $this->write("Enter number of CPUs [{$this->cpuLimit}]: ", CliColor::Blue);
-        
-        $handle = fopen("php://stdin", "r");
-        if ($handle === false) {
-            $this->info("Using default CPU limit: {$this->cpuLimit} (stdin error)");
+
+        $cpuInput = $this->readStdinTrimmed();
+        if ($cpuInput !== null && $cpuInput !== '' && is_numeric($cpuInput) && (int) $cpuInput > 0) {
+            $this->cpuLimit = (int) $cpuInput;
+            $this->info("Selected: {$this->cpuLimit} CPUs");
         } else {
-            $cpuInput = fgets($handle);
-            fclose($handle);
-            $cpuInput = $cpuInput !== false ? trim($cpuInput) : '';
-            
-            if (!empty($cpuInput) && is_numeric($cpuInput)) {
-                $cpuValue = (int)$cpuInput;
-                if ($cpuValue > 0) {
-                    $this->cpuLimit = $cpuValue;
-                    $this->info("Selected: {$this->cpuLimit} CPUs");
-                } else {
-                    $this->warning("Invalid CPU value, using default: {$this->cpuLimit}");
-                }
-            } else {
-                $this->info("Using default CPU limit: {$this->cpuLimit}");
-            }
+            $this->info("Using default CPU limit: {$this->cpuLimit}");
         }
-        
+
         $this->write("\nHow much RAM do you want to allocate for this service?\n", CliColor::White);
         $this->write("Enter RAM amount (e.g., 2g, 512m, 4g) [{$this->memoryLimit}]: ", CliColor::Blue);
-        
-        $handle = fopen("php://stdin", "r");
-        if ($handle === false) {
-            $this->info("Using default RAM limit: {$this->memoryLimit} (stdin error)");
-        } else {
-            $ramInput = fgets($handle);
-            fclose($handle);
-            $ramInput = $ramInput !== false ? trim($ramInput) : '';
-            
-            if (!empty($ramInput) && preg_match('/^\d+[kmgKMG]?$/', $ramInput)) {
-                $this->memoryLimit = strtolower($ramInput);
-                // Ensure it ends with a unit
-                if (preg_match('/^\d+$/', $this->memoryLimit)) {
-                    $this->memoryLimit .= 'g';
-                }
-                $this->info("Selected: {$this->memoryLimit} RAM");
-            } else {
-                $this->info("Using default RAM limit: {$this->memoryLimit}");
+
+        $ramInput = $this->readStdinTrimmed();
+        if ($ramInput !== null && $ramInput !== '' && preg_match('/^\d+[kmgKMG]?$/', $ramInput) === 1) {
+            $this->memoryLimit = strtolower($ramInput);
+            if (preg_match('/^\d+$/', $this->memoryLimit) === 1) {
+                $this->memoryLimit .= 'g';
             }
+            $this->info("Selected: {$this->memoryLimit} RAM");
+        } else {
+            $this->info("Using default RAM limit: {$this->memoryLimit}");
         }
     }
-    
+
     /**
-     * Create docker-compose.yml file
+     * Create compose + reconcile env as one coordinated optional operation (F-36 / F-10 / F-37 / F-80).
+     * Env is reconciled before Compose write. configurationReady stays false unless both succeed.
      */
     private function createDockerComposeFile(): void
     {
-        if (empty($this->selectedServices)) {
+        $this->configurationReady = false;
+        $this->readinessSnapshot = null;
+        if ($this->selectedServices === []) {
             return;
         }
-        
+
+        $existing = DockerInitSupport::existingComposePaths($this->basePath);
+        $overrides = DockerInitSupport::existingComposeOverridePaths($this->basePath);
+        if ($existing !== [] || $overrides !== []) {
+            $this->warning('Existing Compose configuration detected; preserving without modification:');
+            foreach (array_merge($existing, $overrides) as $path) {
+                $this->warning('  - ' . $path);
+            }
+            $this->info('Skipping automatic Docker Compose generation and build.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
+        if (in_array('phpmyadmin', $this->selectedServices, true) && !in_array('db', $this->selectedServices, true)) {
+            $this->warning('phpMyAdmin requires the MySQL db service; Docker automation skipped.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+        if (in_array('pgadmin', $this->selectedServices, true) && !in_array('db', $this->selectedServices, true)) {
+            $this->warning('pgAdmin requires the PostgreSQL db service; Docker automation skipped.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
+        $envPath = $this->basePath . DIRECTORY_SEPARATOR . '.env';
+        if (!$this->prepareCredentials($envPath)) {
+            $this->warning('Docker automation skipped: safe credential reconciliation could not be established.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
+        $composePath = DockerInitSupport::composeCreateTarget($this->basePath);
+        if ($composePath === null) {
+            $this->warning('Docker Compose generation skipped due to existing Compose candidates.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
+        $files = new InitFileOperations(
+            $this->nonInteractive,
+            fn (string $m) => $this->info($m),
+            fn (string $m) => $this->warning($m),
+            $this->basePath
+        );
+
+        // Reconcile .env first so a Compose file is never left as the only artifact of a failed sync.
+        if (!$this->persistCredentialAssignments($files, $envPath)) {
+            $this->warning('Docker automation skipped: .env credential reconciliation failed.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
         $composeContent = $this->generateDockerComposeContent();
-        $composePath = $this->basePath . '/docker-compose.yml';
-        
-        if (file_put_contents($composePath, $composeContent)) {
-            $this->info("Created docker-compose.yml with selected services");
-            $this->cleanupDockerVolumes();
-            $this->displayDockerInstructions();
-        } else {
-            $this->warning("Failed to create docker-compose.yml file");
+        if ($this->composeContainsForbiddenSecrets($composeContent)) {
+            $this->warning('Refusing to write Compose file: generated content unexpectedly contains plaintext secrets.');
+            $this->emitManualGuidance();
+
+            return;
         }
+
+        $status = $files->writePreserveExisting($composePath, $composeContent, 'docker-compose.yml');
+        if ($status !== InitFileOperations::CREATED && $status !== InitFileOperations::UNCHANGED) {
+            $this->warning('Failed to create docker-compose.yml safely; Docker automation incomplete.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
+        // Independent readiness check (F-80): env + unique compose must still be consistent.
+        if (!$this->assertDockerReadyState($envPath, $composePath)) {
+            $this->warning('Docker readiness verification failed after file writes; automatic build will not run.');
+            $this->emitManualGuidance();
+
+            return;
+        }
+
+        $this->configurationReady = true;
+        $this->info('Created docker-compose.yml with selected services (loopback binds; secrets via .env)');
+        $this->displayDockerInstructions();
     }
-    
-    /**
-     * Clean up Docker volumes and containers
-     */
-    private function cleanupDockerVolumes(): void
+
+    private function prepareCredentials(string $envPath): bool
     {
-        if (!$this->nonInteractive) {
-            $this->write("\nClean up existing Docker containers and volumes? (y/N): ", CliColor::Blue);
-            $handle = fopen("php://stdin", "r");
-            if ($handle === false) {
-                return;
-            }
-            $choice = fgets($handle);
-            fclose($handle);
-            $choice = $choice !== false ? trim($choice) : '';
-            
-            if (strtolower($choice) !== 'y') {
-                return;
-            }
-        }
-        
-        $this->info("Cleaning up Docker resources...");
-        
-        $this->runDockerCommand(['compose', 'down']);
-        
-        // Clean up volumes for selected services
-        if (in_array('db', $this->selectedServices)) {
-            $volumeSuffix = $this->databaseDriver === 'postgres' ? '_postgres-data' : '_mysql-data';
-            $this->runDockerCommand(['volume', 'rm', '-f', basename($this->basePath) . $volumeSuffix]);
-        }
-        
-        if (in_array('redis', $this->selectedServices)) {
-            $this->runDockerCommand(['volume', 'rm', '-f', basename($this->basePath) . '_redis-data']);
-        }
-        
-        $this->info("Docker cleanup completed");
-    }
-    
-    /**
-     * Run Docker command
-     */
-    /**
-     * @param array<string> $args
-     */
-    private function runDockerCommand(array $args): bool
-    {
-        $command = 'docker ' . implode(' ', array_map('escapeshellarg', $args));
-        
-        $output = [];
-        $returnCode = 0;
-        exec($command . ' 2>&1', $output, $returnCode);
-        
-        if ($returnCode !== 0) {
-            $this->warning("Failed to run: {$command}");
-            foreach ($output as $line) {
-                $this->write("  {$line}\n", CliColor::Red);
-            }
+        if (is_link($envPath) || !is_file($envPath)) {
+            $this->warning('Project .env must be an existing regular file before Docker automation.');
+
             return false;
         }
-        
+        $content = file_get_contents($envPath);
+        if ($content === false) {
+            return false;
+        }
+        $parsed = DockerInitSupport::parseEnvContent($content);
+        if ($parsed === null) {
+            $this->warning('Project .env could not be parsed by Symfony Dotenv.');
+
+            return false;
+        }
+
+        $needsDb = in_array('db', $this->selectedServices, true);
+        $needsRedis = in_array('redis', $this->selectedServices, true);
+        $needsPgAdmin = in_array('pgadmin', $this->selectedServices, true);
+        $this->runtimeSecrets = [];
+        $this->exactCompatKeys = [];
+
+        if ($needsDb) {
+            $expectedDriver = $this->databaseDriver === 'postgres' ? 'pgsql' : 'mysql';
+            $expectedPort = $this->databaseDriver === 'postgres' ? '5432' : '3306';
+            if (!$this->planExactOrPreserve($parsed, 'DB_DRIVER', $expectedDriver, true)) {
+                return false;
+            }
+            if (!$this->planExactOrPreserve($parsed, 'DB_HOST', 'db', true)) {
+                return false;
+            }
+            if (!$this->planExactOrPreserve($parsed, 'DB_PORT', $expectedPort, true)) {
+                return false;
+            }
+
+            $dbName = $this->planNameOrDefault($parsed, 'DB_NAME', 'gemvc');
+            if ($dbName === null) {
+                return false;
+            }
+            $this->runtimeSecrets['DB_NAME'] = $dbName;
+
+            $defaultUser = $this->databaseDriver === 'postgres' ? 'postgres' : 'gemvc';
+            $dbUser = $this->planCredential(
+                $parsed,
+                'DB_USER',
+                $defaultUser,
+                $this->databaseDriver === 'mysql' ? ['root'] : []
+            );
+            if ($dbUser === null) {
+                return false;
+            }
+            if ($this->databaseDriver === 'mysql' && strtolower($dbUser) === 'root') {
+                $this->warning('Refusing Docker automation: DB_USER=root is incompatible with MYSQL_USER application contract.');
+
+                return false;
+            }
+            $this->runtimeSecrets['DB_USER'] = $dbUser;
+
+            $dbPassword = $this->planCredential($parsed, 'DB_PASSWORD', DockerInitSupport::generateSecret(), ['rootpassword']);
+            if ($dbPassword === null) {
+                return false;
+            }
+            $this->runtimeSecrets['DB_PASSWORD'] = $dbPassword;
+
+            if ($this->databaseDriver === 'mysql') {
+                $mysqlRoot = $this->planCredential($parsed, 'MYSQL_ROOT_PASSWORD', DockerInitSupport::generateSecret(), ['rootpassword']);
+                if ($mysqlRoot === null) {
+                    return false;
+                }
+                if ($mysqlRoot === $dbPassword) {
+                    $this->warning('Refusing Docker automation: MYSQL_ROOT_PASSWORD must differ from application DB_PASSWORD.');
+
+                    return false;
+                }
+                $this->runtimeSecrets['MYSQL_ROOT_PASSWORD'] = $mysqlRoot;
+            }
+        }
+
+        if ($needsRedis) {
+            if (!$this->planExactOrPreserve($parsed, 'REDIS_HOST', 'redis', true)) {
+                return false;
+            }
+            if (!$this->planExactOrPreserve($parsed, 'REDIS_PORT', '6379', true)) {
+                return false;
+            }
+            $redisPassword = $this->planCredential($parsed, 'REDIS_PASSWORD', DockerInitSupport::generateSecret(), []);
+            if ($redisPassword === null) {
+                return false;
+            }
+            $this->runtimeSecrets['REDIS_PASSWORD'] = $redisPassword;
+        }
+
+        if ($needsPgAdmin) {
+            $email = $this->planNameOrDefault($parsed, 'PGADMIN_DEFAULT_EMAIL', 'admin@example.com');
+            if ($email === null) {
+                return false;
+            }
+            $this->runtimeSecrets['PGADMIN_DEFAULT_EMAIL'] = $email;
+            $pgPass = $this->planCredential($parsed, 'PGADMIN_DEFAULT_PASSWORD', DockerInitSupport::generateSecret(), []);
+            if ($pgPass === null) {
+                return false;
+            }
+            $this->runtimeSecrets['PGADMIN_DEFAULT_PASSWORD'] = $pgPass;
+        }
+
         return true;
     }
-    
+
     /**
-     * Generate Docker Compose content
+     * Plan an exact compatibility setting. Existing incompatible non-empty values refuse automation.
+     *
+     * @param array<string, string> $parsed
      */
+    private function planExactOrPreserve(array $parsed, string $key, string $required, bool $exact): bool
+    {
+        if (array_key_exists($key, $parsed)) {
+            $current = trim((string) $parsed[$key]);
+            if ($current === '') {
+                if (!$this->installerOwnedEnv) {
+                    $this->warning('Refusing Docker automation: empty ' . $key . ' cannot be safely rewritten.');
+
+                    return false;
+                }
+                $this->runtimeSecrets[$key] = $required;
+                if ($exact) {
+                    $this->exactCompatKeys[] = $key;
+                }
+
+                return true;
+            }
+            if ($exact && $current !== $required) {
+                $this->warning('Refusing Docker automation: existing ' . $key . ' is incompatible with selected Docker services.');
+
+                return false;
+            }
+            $this->runtimeSecrets[$key] = $exact ? $required : (string) $parsed[$key];
+            if ($exact) {
+                $this->exactCompatKeys[] = $key;
+            }
+
+            return true;
+        }
+        $this->runtimeSecrets[$key] = $required;
+        if ($exact) {
+            $this->exactCompatKeys[] = $key;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<string, string> $parsed
+     */
+    private function planNameOrDefault(array $parsed, string $key, string $default): ?string
+    {
+        if (array_key_exists($key, $parsed)) {
+            $current = trim((string) $parsed[$key]);
+            if ($current === '') {
+                if (!$this->installerOwnedEnv) {
+                    $this->warning('Refusing Docker automation: empty ' . $key . ' cannot be safely rewritten.');
+
+                    return null;
+                }
+
+                return $default;
+            }
+
+            return (string) $parsed[$key];
+        }
+
+        return $default;
+    }
+
+    /**
+     * @param array<string, string> $parsed
+     * @param list<string> $installerPlaceholders
+     */
+    private function planCredential(array $parsed, string $key, string $generatedOrDefault, array $installerPlaceholders): ?string
+    {
+        if (!array_key_exists($key, $parsed)) {
+            return $generatedOrDefault;
+        }
+        $current = trim((string) $parsed[$key]);
+        if ($current === '') {
+            if (!$this->installerOwnedEnv) {
+                $this->warning('Refusing Docker automation: empty ' . $key . ' cannot be safely rewritten.');
+
+                return null;
+            }
+
+            return $generatedOrDefault;
+        }
+        if ($this->installerOwnedEnv && $installerPlaceholders !== [] && in_array($current, $installerPlaceholders, true)) {
+            return $generatedOrDefault;
+        }
+
+        return (string) $parsed[$key];
+    }
+
+    private function persistCredentialAssignments(InitFileOperations $files, string $envPath): bool
+    {
+        $required = $this->runtimeSecrets;
+        $placeholders = [];
+        if ($this->installerOwnedEnv) {
+            $placeholders = [
+                'DB_USER' => ['root'],
+                'DB_PASSWORD' => ['rootpassword'],
+                'MYSQL_ROOT_PASSWORD' => ['rootpassword'],
+            ];
+        }
+
+        $beforeHash = hash_file('sha256', $envPath);
+        $result = DockerInitSupport::reconcileEnvAppendMissing(
+            $envPath,
+            $required,
+            [],
+            $this->installerOwnedEnv,
+            $this->exactCompatKeys,
+            $placeholders
+        );
+        if (!$result['ok']) {
+            $this->warning('Environment reconciliation failed: ' . ($result['reason'] ?? 'unknown'));
+
+            return false;
+        }
+        if (!$result['changed']) {
+            return $this->verifyPersistedSecrets($envPath);
+        }
+
+        $status = DockerInitSupport::writeEnvContent($files, $envPath, $result['content']);
+        if ($status === InitFileOperations::FAILED || $status === InitFileOperations::SKIPPED) {
+            $this->warning('Failed to persist Docker credential assignments to .env');
+
+            return false;
+        }
+        clearstatcache(true, $envPath);
+        $afterHash = hash_file('sha256', $envPath);
+        if ($beforeHash === $afterHash) {
+            $this->warning('Unexpected: .env content unchanged after reconciliation write.');
+
+            return false;
+        }
+        if (!$this->verifyPersistedSecrets($envPath)) {
+            return false;
+        }
+        $this->info('Updated .env with Docker credential references (existing non-empty secrets preserved).');
+
+        return true;
+    }
+
+    private function verifyPersistedSecrets(string $envPath): bool
+    {
+        $parsed = DockerInitSupport::parseEnvFile($envPath);
+        if ($parsed === null) {
+            $this->warning('Post-write Dotenv parse failed.');
+
+            return false;
+        }
+        foreach ($this->runtimeSecrets as $key => $expected) {
+            if (!array_key_exists($key, $parsed) || trim((string) $parsed[$key]) === '') {
+                $this->warning('Post-write verification failed for ' . $key);
+
+                return false;
+            }
+            if ((string) $parsed[$key] !== $expected) {
+                $this->warning('Post-write exact value mismatch for ' . $key);
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function assertDockerReadyState(string $envPath, string $composePath): bool
+    {
+        if (!is_file($composePath) || is_link($composePath)) {
+            return false;
+        }
+        $envContent = file_get_contents($envPath);
+        if ($envContent === false) {
+            return false;
+        }
+        $unique = DockerInitSupport::resolveUniqueComposeFile($this->basePath, $envContent);
+        if (!$unique['ok'] || ($unique['path'] ?? null) !== $composePath) {
+            return false;
+        }
+        if (!$this->verifyPersistedSecrets($envPath)) {
+            return false;
+        }
+        $compose = file_get_contents($composePath);
+        if ($compose === false || $this->composeContainsForbiddenSecrets($compose)) {
+            return false;
+        }
+
+        $expected = [];
+        foreach ($this->exactCompatKeys as $key) {
+            $expected[$key] = $this->runtimeSecrets[$key];
+        }
+        foreach (['DB_NAME', 'DB_USER', 'APP_ENV_PUBLIC_SERVER_PORT', 'APP_ENV_API_DEFAULT_SUB_URL'] as $key) {
+            if (isset($this->runtimeSecrets[$key])) {
+                $expected[$key] = $this->runtimeSecrets[$key];
+            }
+        }
+        foreach (['DB_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'REDIS_PASSWORD', 'PGADMIN_DEFAULT_PASSWORD'] as $secretKey) {
+            if (isset($this->runtimeSecrets[$secretKey])) {
+                $expected['hash:' . $secretKey] = hash('sha256', $this->runtimeSecrets[$secretKey]);
+            }
+        }
+        $this->readinessSnapshot = DockerInitSupport::buildReadinessSnapshot($composePath, $envPath, $expected);
+
+        return $this->readinessSnapshot !== null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getMySQLCommand(): array
+    {
+        $baseCommand = [
+            '--character-set-server=utf8mb4',
+            '--collation-server=utf8mb4_unicode_ci',
+            '--authentication-policy=caching_sha2_password',
+            '--host-cache-size=128',
+            '--pid-file=/var/lib/mysql/mysql.pid',
+            '--disable-ssl',
+        ];
+
+        if ($this->developmentMode) {
+            $baseCommand = array_merge($baseCommand, [
+                '--log-error-verbosity=1',
+                '--skip-log-bin',
+                '--skip-name-resolve',
+                '--skip-symbolic-links',
+                '--innodb-flush-log-at-trx-commit=2',
+                '--innodb-buffer-pool-size=1G',
+                '--innodb-log-file-size=128M',
+                '--innodb-flush-method=O_DIRECT',
+                '--innodb-file-per-table=1',
+                '--max-connections=200',
+                '--thread-cache-size=50',
+                '--table-open-cache=2000',
+                '--table-definition-cache=1400',
+                '--net-buffer-length=16384',
+                '--max-allowed-packet=64M',
+                '--bulk-insert-buffer-size=16M',
+                '--read-buffer-size=512K',
+                '--read-rnd-buffer-size=1M',
+                '--sort-buffer-size=1M',
+                '--join-buffer-size=1M',
+                '--tmp-table-size=64M',
+                '--max-heap-table-size=64M',
+            ]);
+        }
+
+        return $baseCommand;
+    }
+
     private function generateDockerComposeContent(): string
     {
         $content = "# ============================================================================\n";
         $content .= "# GEMVC Docker Compose Configuration - DEVELOPMENT ENVIRONMENT\n";
         $content .= "# ============================================================================\n";
         $content .= "#\n";
-        $content .= "# ⚠️  WARNING: This configuration is optimized for DEVELOPMENT ONLY!\n";
+        $content .= "# WARNING: DEVELOPMENT ONLY. Not production-grade container security.\n";
+        $content .= "# Database/Redis/admin ports bind to 127.0.0.1 by default.\n";
+        $content .= "# Credentials are supplied via project .env variable interpolation.\n";
+        $content .= "# Do not commit real secrets. Ensure .env is gitignored.\n";
         $content .= "#\n";
-        if ($this->databaseDriver === 'mysql') {
-            $content .= "# For PRODUCTION deployments:\n";
-            $content .= "#   1. Change MySQL innodb-flush-log-at-trx-commit from 2 to 1 (CRITICAL)\n";
-            $content .= "#   2. Enable binary logging (remove skip-log-bin, add --log-bin=mysql-bin)\n";
-            $content .= "#   3. Enable SSL/TLS with proper certificates\n";
-            $content .= "#   4. Use secrets management for passwords (not plain text)\n";
-            $content .= "#   5. Configure automated backups and monitoring\n";
-            $content .= "#   6. Review and adjust resource limits for production load\n";
-            $content .= "#\n";
-            $content .= "# See: MYSQL_PRODUCTION_GUIDE.md for complete production configuration\n";
-            $content .= "#\n";
-        } else {
-            $content .= "# For PRODUCTION deployments:\n";
-            $content .= "#   1. Enable SSL/TLS with proper certificates\n";
-            $content .= "#   2. Use secrets management for passwords (not plain text)\n";
-            $content .= "#   3. Configure automated backups and monitoring\n";
-            $content .= "#   4. Review and adjust resource limits for production load\n";
-            $content .= "#\n";
-        }
         $content .= "# ============================================================================\n\n";
         $content .= "services:\n";
-        
-        // Add webserver service
         $content .= $this->generateWebserverService();
-        
-        // Add selected services
         foreach ($this->selectedServices as $serviceKey) {
             $content .= $this->generateServiceContent($serviceKey);
         }
-        
-        // Add volumes
         $content .= $this->generateVolumesContent();
-        
-        // Add networks
         $content .= $this->generateNetworksContent();
-        
+
         return $content;
     }
-    
-    /**
-     * Generate webserver service configuration (OpenSwoole, Apache, Nginx, or FrankenPHP)
-     */
+
     private function generateWebserverService(): string
     {
         $serviceName = in_array($this->webserverType, ['apache', 'nginx', 'frankenphp'], true) ? 'web' : 'openswoole';
         $port = $this->webserverPort;
         $dependsOn = [];
-        if (in_array('db', $this->selectedServices)) {
+        if (in_array('db', $this->selectedServices, true)) {
             $dependsOn[] = 'db';
         }
-        if (in_array('redis', $this->selectedServices)) {
+        if (in_array('redis', $this->selectedServices, true)) {
             $dependsOn[] = 'redis';
         }
-        
-        $dependsOnStr = empty($dependsOn) ? '' : "\n    depends_on:\n" . 
-            implode("\n", array_map(function($dep) {
-                return "      - {$dep}";
-            }, $dependsOn));
-        
+
+        $dependsOnStr = $dependsOn === [] ? '' : "\n    depends_on:\n"
+            . implode("\n", array_map(static fn (string $dep) => "      - {$dep}", $dependsOn));
+
         $environment = [];
-        if (in_array('redis', $this->selectedServices)) {
-            $environment = array_merge($environment, [
+        if (in_array('redis', $this->selectedServices, true)) {
+            $environment = [
                 'REDIS_HOST' => '"redis"',
                 'REDIS_PORT' => '"6379"',
-                'REDIS_PASSWORD' => '"rootpassword"',
+                'REDIS_PASSWORD' => '${REDIS_PASSWORD}',
                 'REDIS_DATABASE' => '"0"',
                 'REDIS_PREFIX' => '"gemvc:"',
                 'REDIS_PERSISTENT' => '"true"',
                 'REDIS_TIMEOUT' => '"0.0"',
-                'REDIS_READ_TIMEOUT' => '"0.0"'
-            ]);
+                'REDIS_READ_TIMEOUT' => '"0.0"',
+            ];
         }
         if ($this->webserverType === 'frankenphp') {
             $environment['SERVER_NAME'] = '":80"';
         }
-        
-        $envStr = empty($environment) ? '' : "\n    environment:\n" . 
-            implode("\n", array_map(function($key, $value) {
-                return "      {$key}: {$value}";
-            }, array_keys($environment), $environment));
-        
-        // Port mapping based on webserver type
-        $portMapping = $this->webserverType === 'openswoole' ? "{$port}:{$port}" : "{$port}:80";
-        
-        // Resource limits (using same format as MySQL service for consistency)
-        $resourcesStr = "\n    cpus: {$this->cpuLimit}\n" .
-            "    mem_limit: {$this->memoryLimit}\n" .
-            "    mem_reservation: {$this->memoryLimit}";
 
+        $envStr = $environment === [] ? '' : "\n    environment:\n"
+            . implode("\n", array_map(
+                static fn (string $key, string $value) => "      {$key}: {$value}",
+                array_keys($environment),
+                array_values($environment)
+            ));
+
+        // Application webserver remains host-accessible (existing contract).
+        $portMapping = $this->webserverType === 'openswoole' ? "{$port}:{$port}" : "{$port}:80";
+        $resourcesStr = "\n    cpus: {$this->cpuLimit}\n"
+            . "    mem_limit: {$this->memoryLimit}\n"
+            . "    mem_reservation: {$this->memoryLimit}";
         $volumeMount = $this->webserverType === 'frankenphp'
             ? '- ./:/app:delegated'
             : '- ./:/var/www/html:delegated';
-        
+
         return <<<EOT
   {$serviceName}:
     build:
@@ -523,228 +863,169 @@ class DockerComposeInit extends Command
 
 EOT;
     }
-    
-    /**
-     * Get MySQL command based on development mode
-     */
-    /**
-     * @return array<string>
-     */
-    private function getMySQLCommand(): array
-    {
-        $baseCommand = [
-            '--character-set-server=utf8mb4',
-            '--collation-server=utf8mb4_unicode_ci',
-            '--authentication-policy=caching_sha2_password',
-            '--host-cache-size=128',
-            '--pid-file=/var/lib/mysql/mysql.pid',
-            '--disable-ssl'
-        ];
-        
-        if ($this->developmentMode) {
-            // Development mode: Clean logs, optimized for development
-            $baseCommand = array_merge($baseCommand, [
-                // Logging
-                '--log-error-verbosity=1',
-                '--skip-log-bin',
-                '--skip-name-resolve',
-                '--skip-symbolic-links',
-                // InnoDB optimization
-                '--innodb-flush-log-at-trx-commit=2',
-                '--innodb-buffer-pool-size=1G',
-                '--innodb-log-file-size=128M',
-                '--innodb-flush-method=O_DIRECT',
-                '--innodb-file-per-table=1',
-                // Connection optimization
-                '--max-connections=200',
-                '--thread-cache-size=50',
-                '--table-open-cache=2000',
-                '--table-definition-cache=1400',
-                // Buffer optimization
-                '--net-buffer-length=16384',
-                '--max-allowed-packet=64M',
-                '--bulk-insert-buffer-size=16M',
-                '--read-buffer-size=512K',
-                '--read-rnd-buffer-size=1M',
-                '--sort-buffer-size=1M',
-                '--join-buffer-size=1M',
-                '--tmp-table-size=64M',
-                '--max-heap-table-size=64M'
-            ]);
-        }
-        // Production mode: Use base command only (verbose logs)
-        
-        return $baseCommand;
-    }
-    
-    /**
-     * Generate service content based on service key
-     */
+
     private function generateServiceContent(string $serviceKey): string
     {
         $service = $this->getAvailableServices()[$serviceKey];
         $content = "\n  {$serviceKey}:\n";
         $content .= "    image: {$service['image']}\n";
-        
-        // Handle MySQL command dynamically (Postgres/SQLite need no equivalent tuning flags for dev)
+
         if ($serviceKey === 'db' && $this->databaseDriver === 'mysql') {
-            // Add resource limits for MySQL
             $content .= "    mem_limit: 2g\n";
             $content .= "    mem_reservation: 1g\n";
             $content .= "    cpus: 2\n";
-            
-            $command = $this->getMySQLCommand();
             $content .= "    command:\n";
-            foreach ($command as $cmd) {
+            foreach ($this->getMySQLCommand() as $cmd) {
                 $content .= "      - {$cmd}\n";
             }
-            // Continue with other MySQL service properties
         }
-        
-        // Handle Redis command
+
         if ($serviceKey === 'redis') {
-            $content .= "    command: redis-server --requirepass rootpassword\n";
+            // Argv form avoids shell interpretation; Compose interpolates ${REDIS_PASSWORD} into the arg.
+            $content .= "    command:\n";
+            $content .= "      - redis-server\n";
+            $content .= "      - --requirepass\n";
+            $content .= "      - \${REDIS_PASSWORD}\n";
         }
-        
+
         if (isset($service['ports'])) {
             $content .= "    ports:\n";
             foreach ($service['ports'] as $port) {
                 $content .= "      - \"{$port}\"\n";
             }
         }
-        
+
         if (isset($service['volumes'])) {
             $content .= "    volumes:\n";
             foreach ($service['volumes'] as $volume) {
                 $content .= "      - {$volume}\n";
             }
         }
-        
-        if (isset($service['environment']) && !empty($service['environment'])) {
+
+        if (isset($service['environment']) && $service['environment'] !== []) {
             $content .= "    environment:\n";
             foreach ($service['environment'] as $key => $value) {
                 $content .= "      {$key}: \"{$value}\"\n";
             }
         }
-        
-        // @phpstan-ignore-next-line
-        if (isset($service['command'])) {
-            $content .= "    command:\n";
-            foreach ($service['command'] as $cmd) {
-                $content .= "      - {$cmd}\n";
-            }
-        }
-        
+
         if (isset($service['depends_on'])) {
             $content .= "    depends_on:\n";
             foreach ($service['depends_on'] as $dep) {
                 $content .= "      - {$dep}\n";
             }
         }
-        
+
         $content .= "    networks:\n";
         $content .= "      - backend-network\n";
-        
+
         return $content;
     }
-    
-    /**
-     * Generate volumes section
-     */
+
     private function generateVolumesContent(): string
     {
         $volumes = [];
-        
-        if (in_array('db', $this->selectedServices)) {
+        if (in_array('db', $this->selectedServices, true)) {
             $volumes[] = $this->databaseDriver === 'postgres' ? 'postgres-data' : 'mysql-data';
         }
-        if (in_array('redis', $this->selectedServices)) {
+        if (in_array('redis', $this->selectedServices, true)) {
             $volumes[] = 'redis-data';
         }
-        
-        if (empty($volumes)) {
-            return "";
+        if ($volumes === []) {
+            return '';
         }
-        
         $content = "\nvolumes:\n";
         foreach ($volumes as $volume) {
             $content .= "  {$volume}:\n";
             $content .= "    driver: local\n";
         }
-        
+
         return $content;
     }
-    
-    /**
-     * Generate networks section
-     */
+
     private function generateNetworksContent(): string
     {
-        return <<<EOT
+        return <<<'EOT'
 
 networks:
   backend-network:
     driver: bridge
 EOT;
     }
-    
-    /**
-     * Display Docker usage instructions
-     */
+
+    private function composeContainsForbiddenSecrets(string $content): bool
+    {
+        $passwordKeys = [
+            'DB_PASSWORD',
+            'MYSQL_ROOT_PASSWORD',
+            'REDIS_PASSWORD',
+            'PGADMIN_DEFAULT_PASSWORD',
+        ];
+        foreach ($passwordKeys as $key) {
+            $secret = $this->runtimeSecrets[$key] ?? '';
+            if ($secret !== '' && str_contains($content, $secret)) {
+                return true;
+            }
+        }
+        if (str_contains($content, 'rootpassword')) {
+            return true;
+        }
+
+        return false;
+    }
+
     private function displayDockerInstructions(): void
     {
         $boxShow = new \Gemvc\CLI\Commands\CliBoxShow();
-        
         $lines = [
-            "✓ Docker Services Ready!",
-            "",
+            'Docker Services Ready!',
+            '',
+            'Credentials are stored in .env (not printed here).',
+            'Database/Redis/admin ports bind to 127.0.0.1.',
+            '',
+            'To start:',
+            ' $ docker compose up -d --build',
+            '',
+            'To stop (volumes preserved):',
+            ' $ docker compose down',
+            '',
+            'Service URLs:',
+            ' • ' . ucfirst($this->webserverType) . ": http://localhost:{$this->webserverPort}",
         ];
-        
-        if ($this->databaseDriver === 'mysql') {
-            $modeText = $this->developmentMode ? 
-                "Development Mode (clean logs)" : 
-                "Production Mode (verbose logs)";
-            $lines[] = "MySQL Configuration: {$modeText}";
-            $lines[] = "";
+        if (in_array('phpmyadmin', $this->selectedServices, true) || in_array('pgadmin', $this->selectedServices, true)) {
+            $lines[] = ' • Admin UI: http://127.0.0.1:8080';
         }
-        
-        $lines = array_merge($lines, [
-            "To start your development environment:",
-            " $ docker compose up -d",
-            "",
-            "To stop the services:",
-            " $ docker compose down",
-            "",
-            "To view logs:",
-            " $ docker compose logs -f",
-            "",
-            "Service URLs:",
-            " • " . ucfirst($this->webserverType) . ": http://localhost:{$this->webserverPort}"
-        ]);
-        
-        if (in_array('phpmyadmin', $this->selectedServices)) {
-            $lines[] = " • phpMyAdmin: http://localhost:8080";
+        if (in_array('db', $this->selectedServices, true)) {
+            $port = $this->databaseDriver === 'postgres' ? '5432' : '3306';
+            $lines[] = ' • Database: 127.0.0.1:' . $port . ' (credentials from .env)';
         }
-        if (in_array('pgadmin', $this->selectedServices)) {
-            $lines[] = " • pgAdmin: http://localhost:8080";
+        if (in_array('redis', $this->selectedServices, true)) {
+            $lines[] = ' • Redis: 127.0.0.1:6379 (REDIS_PASSWORD from .env)';
         }
-        if (in_array('db', $this->selectedServices)) {
-            if ($this->databaseDriver === 'postgres') {
-                $lines[] = " • PostgreSQL: localhost:5432 (postgres/rootpassword)";
-            } else {
-                $lines[] = " • MySQL: localhost:3306 (root/rootpassword)";
-            }
-        }
-        if (in_array('redis', $this->selectedServices)) {
-            $lines[] = " • Redis: localhost:6379";
-        }
-        
-        $boxShow->displayBox("Docker Services", $lines);
+        $boxShow->displayBox('Docker Services', $lines);
     }
-    
-    /**
-     * Get selected services
-     */
+
+    private function emitManualGuidance(): void
+    {
+        $this->info('Manual Docker setup: ensure .env credentials match Compose ${VAR} references, then run docker compose up -d --build from the project root.');
+        $this->info('The installer will not remove volumes, containers, or networks.');
+    }
+
+    private function readStdinTrimmed(): ?string
+    {
+        $handle = fopen('php://stdin', 'r');
+        if ($handle === false) {
+            return null;
+        }
+        $line = fgets($handle);
+        fclose($handle);
+        if ($line === false) {
+            return null;
+        }
+
+        return trim($line);
+    }
+
     /**
      * @return array<string>
      */
@@ -752,15 +1033,15 @@ EOT;
     {
         return $this->selectedServices;
     }
-    
-    /**
-     * Set selected services (for non-interactive mode)
-     */
+
     /**
      * @param array<string> $services
      */
     public function setSelectedServices(array $services): void
     {
-        $this->selectedServices = array_intersect($services, array_keys($this->getAvailableServices()));
+        $this->selectedServices = array_values(array_intersect(
+            $services,
+            array_keys($this->getAvailableServices())
+        ));
     }
 }

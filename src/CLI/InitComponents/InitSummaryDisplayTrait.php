@@ -102,14 +102,25 @@ trait InitSummaryDisplayTrait
     }
 
     /**
-     * Offer to build Docker containers with pre-flight checks
+     * Offer to build Docker containers with pre-flight checks (F-80 readiness gate).
      *
      * @return void
      */
     protected function offerContainerBuild(): void
     {
+        if (!$this->dockerAutomationReady) {
+            // Do not infer readiness from Compose file existence.
+            return;
+        }
+
         $webserverType = strtolower($this->getWebserverType());
-        $containerBuilder = new DockerContainerBuilder($this->basePath, $this->nonInteractive, $this->getDefaultPort(), $webserverType);
+        $containerBuilder = new DockerContainerBuilder(
+            $this->basePath,
+            $this->nonInteractive,
+            $this->getDefaultPort(),
+            $webserverType
+        );
+        $containerBuilder->requireAutomationReady(true);
         $containerBuilder->offerContainerBuild();
     }
 
