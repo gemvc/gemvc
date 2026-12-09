@@ -888,6 +888,8 @@ class Phase7aInstallerHarness extends Command
         return true;
     }
 
+    // F-103: trait provides a no-op recordOptionalOperation(); consumers need not implement it.
+
     public function exposeCreateLocalWrapper(): void
     {
         $this->createLocalWrapper();

@@ -35,6 +35,13 @@ class DockerContainerBuilder extends Command
     /** @var array{compose_path: string, compose_sha256: string, env_sha256: string, expected: array<string, string>}|null */
     private ?array $validatedSnapshot = null;
 
+    /**
+     * Phase 7d: actual docker compose up attempt outcome (command completion, not health).
+     *
+     * @var array{status: string, reason: string|null}
+     */
+    private array $buildSessionOutcome = ['status' => 'not_attempted', 'reason' => null];
+
     // Default ports that need to be checked
     private const DEFAULT_PORTS = [
         'mysql' => 3306,
@@ -80,6 +87,17 @@ class DockerContainerBuilder extends Command
     }
 
     /**
+     * Phase 7d: recorded build/start outcome for this offerContainerBuild() call.
+     * A successful compose up exit means command completion only — not verified health.
+     *
+     * @return array{status: string, reason: string|null}
+     */
+    public function getDockerBuildSessionOutcome(): array
+    {
+        return $this->buildSessionOutcome;
+    }
+
+    /**
      * Required by Command abstract class
      */
     public function execute(): bool
@@ -98,13 +116,18 @@ class DockerContainerBuilder extends Command
      */
     public function offerContainerBuild(): void
     {
+        $this->buildSessionOutcome = ['status' => 'not_attempted', 'reason' => null];
+
         if (!$this->automationReady) {
             // F-80: do not infer readiness from Compose file existence.
+            $this->buildSessionOutcome = ['status' => 'skipped', 'reason' => 'automation_not_ready'];
+
             return;
         }
 
         if ($this->nonInteractive) {
             $this->info('Skipped Docker container build (non-interactive mode)');
+            $this->buildSessionOutcome = ['status' => 'skipped', 'reason' => 'non_interactive'];
 
             return;
         }
@@ -112,6 +135,7 @@ class DockerContainerBuilder extends Command
         if (!$this->bindUniqueComposeContext()) {
             $this->warning('Docker build skipped: Compose selection is missing, ambiguous, or unsafe.');
             $this->automationReady = false;
+            $this->buildSessionOutcome = ['status' => 'skipped', 'reason' => 'compose_context_unsafe'];
 
             return;
         }
@@ -122,12 +146,14 @@ class DockerContainerBuilder extends Command
         $choice = DockerInitSupport::readStdinLine();
         if ($choice === null) {
             $this->info('Docker container build skipped (no input)');
+            $this->buildSessionOutcome = ['status' => 'skipped', 'reason' => 'eof'];
 
             return;
         }
 
         if (strtolower($choice) !== 'y') {
             $this->info('Docker container build skipped');
+            $this->buildSessionOutcome = ['status' => 'skipped', 'reason' => 'user_decline'];
 
             return;
         }
@@ -135,11 +161,13 @@ class DockerContainerBuilder extends Command
         try {
             if (!DockerInitSupport::dockerAvailable()) {
                 $this->warning('Docker is not available. Skipping container build.');
+                $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'docker_unavailable'];
 
                 return;
             }
             if (!DockerInitSupport::composeAvailable($this->basePath)) {
                 $this->warning('Docker Compose is not available. Skipping container build.');
+                $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'compose_unavailable'];
 
                 return;
             }
@@ -147,18 +175,21 @@ class DockerContainerBuilder extends Command
             if (!$this->revalidateBeforeDockerExecution()) {
                 $this->warning('Docker readiness verification failed immediately before build; skipping.');
                 $this->automationReady = false;
+                $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'readiness_revalidation_failed'];
 
                 return;
             }
             if (!$this->runPreFlightChecks()) {
                 $this->warning('Docker pre-flight checks failed; skipping automatic build/start.');
                 $this->info('Resolve conflicts manually, then run: docker compose -f <compose> --env-file .env up -d --build');
+                $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'preflight_failed'];
 
                 return;
             }
             $this->buildContainers();
         } catch (\Throwable $e) {
             $this->warning('Docker container build aborted: ' . $e->getMessage());
+            $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'aborted'];
         }
     }
 
@@ -967,6 +998,7 @@ class DockerContainerBuilder extends Command
     {
         if ($this->boundComposeFile === null || $this->boundEnvFile === null) {
             $this->warning('Docker build blocked: Compose context was not bound.');
+            $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'compose_context_unbound'];
 
             return;
         }
@@ -975,6 +1007,7 @@ class DockerContainerBuilder extends Command
         $controlled = DockerInitSupport::buildControlledComposeEnv($this->boundEnvFile);
         if (!$controlled['ok'] || !isset($controlled['env'])) {
             $this->warning('Docker build blocked: controlled Compose environment could not be established.');
+            $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'controlled_env_failed'];
 
             return;
         }
@@ -986,8 +1019,11 @@ class DockerContainerBuilder extends Command
         $returnCode = DockerInitSupport::runArgvProcess($argv, $this->basePath, $controlled['env']);
 
         if ($returnCode === 0) {
+            // Exit 0 = compose up command completed; not a verified health claim.
             $this->info('Docker containers built and started successfully.');
+            $this->info('Note: compose up exit 0 confirms command completion, not application health.');
             $this->displayContainerStatus();
+            $this->buildSessionOutcome = ['status' => 'completed', 'reason' => 'compose_up_exit_0'];
 
             return;
         }
@@ -995,6 +1031,7 @@ class DockerContainerBuilder extends Command
         $this->warning('Failed to build Docker containers (exit ' . $returnCode . ').');
         $this->info('Docker diagnostics were not echoed to avoid leaking sensitive configuration.');
         $this->info('Retry manually from the project root with the same Compose file and .env.');
+        $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'compose_up_exit_' . $returnCode];
     }
 
     /**

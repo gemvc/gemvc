@@ -53,6 +53,16 @@ abstract class AbstractInit extends Command
     protected ?DockerContainerBuilder $dockerContainerBuilder = null;
     /** True when createEnvFile() created .env during this init run (F-89). */
     protected bool $envCreatedThisRun = false;
+
+    /**
+     * Phase 7d optional-operation outcomes (mandatory init success is independent).
+     *
+     * Keys: local_wrapper, global_cli, docker_config, docker_build, optional_tools
+     * plus optional_tools.phpstan|phpunit|pest when the additive cli-dev API is present.
+     *
+     * @var array<string, array{status: string, reason: string|null}>
+     */
+    protected array $optionalOperationOutcomes = [];
     
     // Base PSR-4 autoload configuration (common for all webservers)
     protected const BASE_PSR4_AUTOLOAD = [
@@ -107,6 +117,8 @@ abstract class AbstractInit extends Command
     final public function execute(): bool
     {
         try {
+            // F-98: every init run starts with a clean optional-outcome session.
+            $this->resetOptionalOperationOutcomes();
             // 4. Paths and non-mutating helpers
             $this->initializeProject();
             // 5–6. Database args + existing .env (fail before scaffold mutations)
@@ -1166,8 +1178,15 @@ abstract class AbstractInit extends Command
             $this->envCreatedThisRun
         );
         $dockerInit->offerDockerServices();
+        $composeOutcome = $dockerInit->getDockerConfigSessionOutcome();
 
         if (!$dockerInit->isConfigurationReady()) {
+            $this->recordOptionalOperation('docker_config', $composeOutcome);
+            $this->recordOptionalOperation('docker_build', [
+                'status' => 'skipped',
+                'reason' => 'docker_config_not_ready',
+            ]);
+
             return;
         }
 
@@ -1181,15 +1200,104 @@ abstract class AbstractInit extends Command
         $containerBuilder->setValidatedSnapshot($dockerInit->getReadinessSnapshot());
         $containerBuilder->setInitialServerPort();
         if (!$containerBuilder->isServerPortConfigReady()) {
+            // F-100: Compose may exist, but configuration is incomplete until port reconciliation.
             $this->warning('Docker automation incomplete: APP_ENV_* reconciliation failed.');
             $this->dockerAutomationReady = false;
             $this->dockerContainerBuilder = null;
+            $this->recordOptionalOperation('docker_config', [
+                'status' => 'partial',
+                'reason' => 'server_port_reconciliation_failed',
+            ]);
+            $this->recordOptionalOperation('docker_build', [
+                'status' => 'skipped',
+                'reason' => 'server_port_not_ready',
+            ]);
 
             return;
         }
         // Preserve this validated instance for offerContainerBuild() (F-93).
+        // F-100: configuration completed only after Compose readiness + port reconciliation.
         $this->dockerContainerBuilder = $containerBuilder;
         $this->dockerAutomationReady = true;
+        $this->recordOptionalOperation('docker_config', [
+            'status' => 'completed',
+            'reason' => 'compose_and_port_ready',
+        ]);
+    }
+
+    /**
+     * F-98: clear optional outcomes for a new init run.
+     */
+    protected function resetOptionalOperationOutcomes(): void
+    {
+        $this->optionalOperationOutcomes = [];
+        foreach (['local_wrapper', 'global_cli', 'docker_config', 'docker_build', 'optional_tools'] as $key) {
+            $this->optionalOperationOutcomes[$key] = ['status' => 'not_attempted', 'reason' => null];
+        }
+    }
+
+    /**
+     * Phase 7d: record an optional-operation outcome (never affects execute(): bool).
+     * Overrides the trait no-op hook (F-103).
+     *
+     * @param array{status: string, reason: string|null}|string $statusOrEntry
+     */
+    protected function recordOptionalOperation(
+        string $key,
+        array|string $statusOrEntry,
+        ?string $reason = null
+    ): void {
+        if (is_array($statusOrEntry)) {
+            $status = $this->normalizeOptionalStatus($statusOrEntry['status']);
+            $reasonValue = $this->sanitizeOptionalReason($statusOrEntry['reason']);
+            $this->optionalOperationOutcomes[$key] = [
+                'status' => $status,
+                'reason' => $reasonValue,
+            ];
+
+            return;
+        }
+
+        $this->optionalOperationOutcomes[$key] = [
+            'status' => $this->normalizeOptionalStatus($statusOrEntry),
+            'reason' => $this->sanitizeOptionalReason($reason),
+        ];
+    }
+
+    /**
+     * @return 'not_attempted'|'skipped'|'completed'|'partial'|'failed'|'unconfirmed'
+     */
+    private function normalizeOptionalStatus(mixed $status): string
+    {
+        if (!is_string($status)) {
+            return 'unconfirmed';
+        }
+
+        return match ($status) {
+            'not_attempted', 'skipped', 'completed', 'partial', 'failed', 'unconfirmed' => $status,
+            default => 'unconfirmed',
+        };
+    }
+
+    private function sanitizeOptionalReason(?string $reason): ?string
+    {
+        if ($reason === null || $reason === '') {
+            return null;
+        }
+        // F-102: only safe machine tokens; never echo arbitrary/sensitive/control data.
+        if (preg_match('/^[a-z0-9_]{1,64}$/', $reason) !== 1) {
+            return 'details_omitted';
+        }
+
+        return $reason;
+    }
+
+    /**
+     * @return array<string, array{status: string, reason: string|null}>
+     */
+    public function getOptionalOperationOutcomes(): array
+    {
+        return $this->optionalOperationOutcomes;
     }
     
     // displayNextSteps(), displayWebserverSpecificInstructions(), offerOptionalTools(), offerContainerBuild(),

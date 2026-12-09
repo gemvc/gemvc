@@ -1138,11 +1138,14 @@ fwrite(STDERR, $installer->hasBuilder() ? "HAS_BUILDER\n" : "NO_BUILDER\n");
         $prevPath = getenv('PATH');
         $pathValue = $bin . PATH_SEPARATOR . ($prevPath === false ? '/usr/bin:/bin:/usr/sbin:/sbin' : $prevPath);
         putenv('PATH=' . $pathValue);
+        $stdoutFile = $this->project . '/lifecycle-stdout.txt';
+        $stderrFile = $this->project . '/lifecycle-stderr.txt';
         try {
+            // Phase 7d C1: file-backed pipes + bounded deadline (no sequential stream_get_contents hang).
             $descriptors = [
                 0 => ['pipe', 'r'],
-                1 => ['pipe', 'w'],
-                2 => ['pipe', 'w'],
+                1 => ['file', $stdoutFile, 'w'],
+                2 => ['file', $stderrFile, 'w'],
             ];
             /** @var array<string, string> $childEnv */
             $childEnv = [];
@@ -1153,6 +1156,8 @@ fwrite(STDERR, $installer->hasBuilder() ? "HAS_BUILDER\n" : "NO_BUILDER\n");
             }
             $childEnv['PATH'] = $pathValue;
             $childEnv['GEMVC_DOCKER_LOG'] = $log;
+            // Controlled Docker context: strip daemon redirection from child.
+            unset($childEnv['DOCKER_HOST'], $childEnv['DOCKER_CONTEXT'], $childEnv['DOCKER_CERT_PATH'], $childEnv['DOCKER_TLS_VERIFY']);
             $proc = proc_open(
                 [PHP_BINARY, $script, $autoload, $this->project],
                 $descriptors,
@@ -1164,11 +1169,29 @@ fwrite(STDERR, $installer->hasBuilder() ? "HAS_BUILDER\n" : "NO_BUILDER\n");
             $this->assertIsResource($proc);
             fwrite($pipes[0], $stdinAnswers);
             fclose($pipes[0]);
-            $stdout = (string) stream_get_contents($pipes[1]);
-            $stderr = (string) stream_get_contents($pipes[2]);
-            fclose($pipes[1]);
-            fclose($pipes[2]);
-            $code = proc_close($proc);
+
+            $deadline = microtime(true) + 20.0;
+            $status = ['running' => true, 'exitcode' => -1];
+            while (microtime(true) < $deadline) {
+                $status = proc_get_status($proc);
+                if (!$status['running']) {
+                    break;
+                }
+                usleep(50000);
+            }
+            if ($status['running']) {
+                proc_terminate($proc, 9);
+                proc_close($proc);
+                $this->fail('Lifecycle subprocess exceeded 20s deadline');
+            }
+            $code = $status['exitcode'];
+            if ($code < 0) {
+                $code = proc_close($proc);
+            } else {
+                proc_close($proc);
+            }
+            $stdout = is_file($stdoutFile) ? (string) file_get_contents($stdoutFile) : '';
+            $stderr = is_file($stderrFile) ? (string) file_get_contents($stderrFile) : '';
             $this->assertSame(0, $code, $stderr . "\n" . $stdout);
             $this->assertMatchesRegularExpression('/^READY$/m', $stderr, $stdout);
             $this->assertMatchesRegularExpression('/^HAS_BUILDER$/m', $stderr, $stdout);

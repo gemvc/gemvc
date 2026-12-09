@@ -44,6 +44,13 @@ class DockerComposeInit extends Command
     /** @var array{compose_path: string, compose_sha256: string, env_sha256: string, expected: array<string, string>}|null */
     private ?array $readinessSnapshot = null;
 
+    /**
+     * Phase 7d: actual Docker configuration optional-operation outcome (not inferred from file presence).
+     *
+     * @var array{status: string, reason: string|null}
+     */
+    private array $configSessionOutcome = ['status' => 'not_attempted', 'reason' => null];
+
     public function __construct(
         string $basePath,
         bool $nonInteractive = false,
@@ -154,8 +161,11 @@ class DockerComposeInit extends Command
      */
     public function offerDockerServices(): void
     {
+        $this->configSessionOutcome = ['status' => 'not_attempted', 'reason' => null];
+
         if ($this->nonInteractive) {
             $this->info('Skipped Docker services installation (non-interactive mode)');
+            $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'non_interactive'];
 
             return;
         }
@@ -164,19 +174,39 @@ class DockerComposeInit extends Command
             $this->displayDockerServicesPrompt();
             $this->getUserServiceSelection();
             if ($this->selectedServices === []) {
+                if ($this->configSessionOutcome['status'] === 'not_attempted') {
+                    $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'no_services_selected'];
+                }
+
                 return;
             }
             $this->askForResourceLimits();
             $this->createDockerComposeFile();
+            if ($this->configurationReady) {
+                $this->configSessionOutcome = ['status' => 'completed', 'reason' => 'compose_ready'];
+            } elseif ($this->configSessionOutcome['status'] === 'not_attempted') {
+                $this->configSessionOutcome = ['status' => 'failed', 'reason' => 'configuration_incomplete'];
+            }
         } catch (\Throwable $e) {
             $this->warning('Docker services setup aborted: ' . $e->getMessage());
             $this->configurationReady = false;
+            $this->configSessionOutcome = ['status' => 'failed', 'reason' => 'aborted'];
         }
     }
 
     public function isConfigurationReady(): bool
     {
         return $this->configurationReady;
+    }
+
+    /**
+     * Phase 7d: recorded Docker configuration outcome for this offerDockerServices() call.
+     *
+     * @return array{status: string, reason: string|null}
+     */
+    public function getDockerConfigSessionOutcome(): array
+    {
+        return $this->configSessionOutcome;
     }
 
     /**
@@ -232,6 +262,7 @@ class DockerComposeInit extends Command
             if ($choice === null) {
                 $this->info('Docker services setup skipped (no input)');
                 $this->selectedServices = [];
+                $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'eof'];
 
                 return;
             }
@@ -340,6 +371,7 @@ class DockerComposeInit extends Command
             }
             $this->info('Skipping automatic Docker Compose generation and build.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'existing_compose_preserved'];
 
             return;
         }
@@ -347,12 +379,14 @@ class DockerComposeInit extends Command
         if (in_array('phpmyadmin', $this->selectedServices, true) && !in_array('db', $this->selectedServices, true)) {
             $this->warning('phpMyAdmin requires the MySQL db service; Docker automation skipped.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'admin_without_db'];
 
             return;
         }
         if (in_array('pgadmin', $this->selectedServices, true) && !in_array('db', $this->selectedServices, true)) {
             $this->warning('pgAdmin requires the PostgreSQL db service; Docker automation skipped.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'admin_without_db'];
 
             return;
         }
@@ -361,6 +395,7 @@ class DockerComposeInit extends Command
         if (!$this->prepareCredentials($envPath)) {
             $this->warning('Docker automation skipped: safe credential reconciliation could not be established.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'failed', 'reason' => 'credential_reconciliation_failed'];
 
             return;
         }
@@ -369,6 +404,7 @@ class DockerComposeInit extends Command
         if ($composePath === null) {
             $this->warning('Docker Compose generation skipped due to existing Compose candidates.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'skipped', 'reason' => 'compose_target_unavailable'];
 
             return;
         }
@@ -384,6 +420,7 @@ class DockerComposeInit extends Command
         if (!$this->persistCredentialAssignments($files, $envPath)) {
             $this->warning('Docker automation skipped: .env credential reconciliation failed.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'failed', 'reason' => 'env_persist_failed'];
 
             return;
         }
@@ -392,6 +429,7 @@ class DockerComposeInit extends Command
         if ($this->composeContainsForbiddenSecrets($composeContent)) {
             $this->warning('Refusing to write Compose file: generated content unexpectedly contains plaintext secrets.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'failed', 'reason' => 'forbidden_secrets_in_compose'];
 
             return;
         }
@@ -400,6 +438,7 @@ class DockerComposeInit extends Command
         if ($status !== InitFileOperations::CREATED && $status !== InitFileOperations::UNCHANGED) {
             $this->warning('Failed to create docker-compose.yml safely; Docker automation incomplete.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'failed', 'reason' => 'compose_write_failed'];
 
             return;
         }
@@ -408,6 +447,7 @@ class DockerComposeInit extends Command
         if (!$this->assertDockerReadyState($envPath, $composePath)) {
             $this->warning('Docker readiness verification failed after file writes; automatic build will not run.');
             $this->emitManualGuidance();
+            $this->configSessionOutcome = ['status' => 'partial', 'reason' => 'readiness_verification_failed'];
 
             return;
         }

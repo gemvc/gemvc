@@ -20,6 +20,20 @@ use Gemvc\CLI\CliColor;
  */
 trait GlobalCommandInstallerTrait
 {
+    /**
+     * Optional Phase 7d reporting hook (F-103).
+     * Default no-op preserves the prior trait contract for independent consumers.
+     * {@see \Gemvc\CLI\AbstractInit} overrides with real outcome storage.
+     *
+     * @param array{status: string, reason: string|null}|string $statusOrEntry
+     */
+    protected function recordOptionalOperation(
+        string $key,
+        array|string $statusOrEntry,
+        ?string $reason = null
+    ): void {
+    }
+
     /** @var 'created'|'unchanged'|'preserved'|'unavailable'|null */
     private ?string $unixWrapperOutcome = null;
 
@@ -27,11 +41,19 @@ trait GlobalCommandInstallerTrait
     private ?string $windowsWrapperOutcome = null;
 
     /**
+     * Phase 7d global CLI optional-operation outcome.
+     *
+     * @var array{status: string, reason: string|null}
+     */
+    private array $globalCliSessionOutcome = ['status' => 'not_attempted', 'reason' => null];
+
+    /**
      * Create local wrappers and optionally offer global installation.
      */
     protected function createGlobalCommand(): void
     {
         $this->info('Setting up CLI commands...');
+        $this->globalCliSessionOutcome = ['status' => 'not_attempted', 'reason' => null];
 
         $this->createLocalWrapper();
         $this->createWindowsBatch();
@@ -41,6 +63,7 @@ trait GlobalCommandInstallerTrait
         $verifiedUnix = $this->isVerifiedCanonicalUnixWrapper($this->basePath . '/bin/gemvc');
 
         $this->reportLocalWrapperOutcomes($unix, $bat, $verifiedUnix);
+        $this->recordLocalWrapperOptionalOutcome($unix, $bat, $verifiedUnix);
 
         if ($verifiedUnix) {
             $this->offerGlobalInstallation();
@@ -49,11 +72,92 @@ trait GlobalCommandInstallerTrait
                 'Skipped global command setup: local bin/gemvc is not a verified canonical GEMVC wrapper'
             );
             $this->displayAlternativeUsage();
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'local_wrapper_unverified'];
         } elseif ($this->nonInteractive && PHP_OS_FAMILY !== 'Windows') {
             $this->info('Skipped global command setup (non-interactive mode)');
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'non_interactive'];
         } elseif (PHP_OS_FAMILY === 'Windows') {
             $this->displayWindowsInstructions();
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'windows_manual_path'];
         }
+
+        $this->recordOptionalOperation('global_cli', $this->globalCliSessionOutcome);
+    }
+
+    private function recordLocalWrapperOptionalOutcome(string $unix, string $bat, bool $verifiedUnix): void
+    {
+        // F-101 / F-66: file creation alone is not proof of verified usable wrapper.
+        if ($verifiedUnix) {
+            $reason = match ($unix) {
+                'created' => 'unix_wrapper_created',
+                'unchanged' => 'unix_wrapper_unchanged',
+                'preserved' => 'unix_wrapper_preserved_verified',
+                default => 'unix_wrapper_verified',
+            };
+            $this->recordOptionalOperation('local_wrapper', 'completed', $reason);
+
+            return;
+        }
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $batPath = $this->basePath . '/bin/gemvc.bat';
+            if ($this->isVerifiedCanonicalWindowsBatch($batPath)) {
+                $reason = match ($bat) {
+                    'created' => 'windows_wrapper_created',
+                    'unchanged' => 'windows_wrapper_unchanged',
+                    'preserved' => 'windows_wrapper_preserved_verified',
+                    default => 'windows_wrapper_verified',
+                };
+                $this->recordOptionalOperation('local_wrapper', 'completed', $reason);
+
+                return;
+            }
+            if ($bat === 'created' || $bat === 'unchanged') {
+                $this->recordOptionalOperation('local_wrapper', 'partial', 'windows_wrapper_unverified');
+
+                return;
+            }
+        }
+
+        if ($unix === 'created' || $unix === 'unchanged') {
+            $this->recordOptionalOperation(
+                'local_wrapper',
+                'partial',
+                'unix_wrapper_unverified_executable'
+            );
+
+            return;
+        }
+
+        if ($unix === 'preserved' || $bat === 'preserved') {
+            $this->recordOptionalOperation('local_wrapper', 'partial', 'preserved_noncanonical');
+
+            return;
+        }
+
+        if ($unix === 'unavailable' && $bat === 'unavailable') {
+            $this->recordOptionalOperation('local_wrapper', 'failed', 'wrapper_unavailable');
+
+            return;
+        }
+
+        $this->recordOptionalOperation('local_wrapper', 'unconfirmed', 'wrapper_status_unconfirmed');
+    }
+
+    /**
+     * Windows batch is verified when it is a regular file matching the canonical contents.
+     */
+    protected function isVerifiedCanonicalWindowsBatch(string $path): bool
+    {
+        if (is_link($path) || !is_file($path)) {
+            return false;
+        }
+        $existing = file_get_contents($path);
+        if ($existing === false) {
+            return false;
+        }
+
+        return hash('sha256', $existing) === hash('sha256', $this->windowsBatchContents());
     }
 
     /**
@@ -250,12 +354,14 @@ trait GlobalCommandInstallerTrait
     {
         if (PHP_OS_FAMILY === 'Windows') {
             $this->displayWindowsInstructions();
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'windows_manual_path'];
 
             return;
         }
 
         if ($this->nonInteractive) {
             $this->info('Skipped global command setup (non-interactive mode)');
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'non_interactive'];
 
             return;
         }
@@ -297,13 +403,22 @@ trait GlobalCommandInstallerTrait
         $handle = fopen('php://stdin', 'r');
         if ($handle === false) {
             $this->info('Skipping global installation (stdin error)');
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'eof'];
 
             return false;
         }
         $line = fgets($handle);
         fclose($handle);
 
-        return $line !== false && strtolower(trim($line)) === 'y';
+        $accepted = $line !== false && strtolower(trim($line)) === 'y';
+        if (!$accepted) {
+            $this->globalCliSessionOutcome = [
+                'status' => 'skipped',
+                'reason' => $line === false ? 'eof' : 'user_decline',
+            ];
+        }
+
+        return $accepted;
     }
 
     protected function displayAlternativeUsage(): void
@@ -313,6 +428,9 @@ trait GlobalCommandInstallerTrait
         $this->write("  php vendor/bin/gemvc [command]\n", CliColor::White);
         $this->write("  OR\n", CliColor::White);
         $this->write("  php bin/gemvc [command]\n\n", CliColor::White);
+        if ($this->globalCliSessionOutcome['status'] === 'not_attempted') {
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'alternative_usage'];
+        }
     }
 
     /**
@@ -330,6 +448,7 @@ trait GlobalCommandInstallerTrait
             $this->warning(
                 'Cannot create global command: local bin/gemvc is a symbolic link; refusing to use it as the install source'
             );
+            $this->globalCliSessionOutcome = ['status' => 'failed', 'reason' => 'local_wrapper_is_symlink'];
             $this->displayAlternativeUsage();
 
             return;
@@ -340,6 +459,7 @@ trait GlobalCommandInstallerTrait
                 'Cannot create global command: local wrapper is missing, non-executable, or not the canonical GEMVC wrapper at '
                 . $wrapperPath
             );
+            $this->globalCliSessionOutcome = ['status' => 'failed', 'reason' => 'local_wrapper_unverified'];
             $this->displayAlternativeUsage();
 
             return;
@@ -349,6 +469,7 @@ trait GlobalCommandInstallerTrait
         $intendedReal = realpath($wrapperPath);
         if ($intendedReal === false || !is_file($intendedReal)) {
             $this->warning('Cannot create global command: could not resolve a regular local wrapper path');
+            $this->globalCliSessionOutcome = ['status' => 'failed', 'reason' => 'wrapper_path_unresolvable'];
             $this->displayAlternativeUsage();
 
             return;
@@ -359,6 +480,7 @@ trait GlobalCommandInstallerTrait
             $this->warning(
                 'Global installation skipped: could not verify PATH command discovery; refusing to install'
             );
+            $this->globalCliSessionOutcome = ['status' => 'unconfirmed', 'reason' => 'path_discovery_failed'];
             $this->displayAlternativeUsage();
 
             return;
@@ -369,6 +491,7 @@ trait GlobalCommandInstallerTrait
             $resolvedHit = realpath($pathHit);
             if ($resolvedHit !== false && $resolvedHit === $intendedReal) {
                 $this->info("Global 'gemvc' already points at this project: {$pathHit}");
+                $this->globalCliSessionOutcome = ['status' => 'completed', 'reason' => 'already_installed'];
 
                 return;
             }
@@ -380,6 +503,7 @@ trait GlobalCommandInstallerTrait
                 CliColor::Blue
             );
             $this->write('  php ' . escapeshellarg($wrapperPath) . " [command]\n\n", CliColor::White);
+            $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'path_conflict'];
 
             return;
         }
@@ -398,6 +522,7 @@ trait GlobalCommandInstallerTrait
 
             if ($class === 'same') {
                 $this->info("Global 'gemvc' already installed for this project: {$globalBinPath}");
+                $this->globalCliSessionOutcome = ['status' => 'completed', 'reason' => 'already_installed'];
 
                 return;
             }
@@ -405,6 +530,7 @@ trait GlobalCommandInstallerTrait
             if ($class !== 'missing') {
                 // Conflict anywhere in the candidate list — do not install in another directory.
                 $this->reportGlobalDestinationConflict($globalBinPath, $class);
+                $this->globalCliSessionOutcome = ['status' => 'skipped', 'reason' => 'destination_conflict'];
                 $this->displayAlternativeUsage();
 
                 return;
@@ -418,12 +544,14 @@ trait GlobalCommandInstallerTrait
         foreach ($missingWritableTargets as $globalBinPath) {
             if (@symlink($intendedReal, $globalBinPath)) {
                 $this->success('Created global command: ' . $globalBinPath, false);
+                $this->globalCliSessionOutcome = ['status' => 'completed', 'reason' => 'symlink_created'];
 
                 return;
             }
             $this->warning("Failed to create symlink at {$globalBinPath}");
         }
 
+        $this->globalCliSessionOutcome = ['status' => 'failed', 'reason' => 'symlink_create_failed'];
         $this->displayManualInstallationInstructions($wrapperPath);
     }
 
