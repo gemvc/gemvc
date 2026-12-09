@@ -80,6 +80,7 @@ Following the same *contracts + swappable implementations* pattern as `connectio
 |---------|--------|------|
 | **`gemvc/response-contracts`** | **Core (`require`)** | Zero-dependency `ResponseInterface`, `DocumentableResponseInterface`, and `ResponseDocSpec` |
 | **`gemvc/response-json`** | **Core (`require`)** | Default structured JSON response (`Gemvc\Response\Json\JsonResponse`; `Gemvc\Http\JsonResponse` extends it for 100% BC) |
+| **`gemvc/response-html`** | Optional (`suggest`) | HTML web page response with zero-dependency XSS-safe `TemplateEngine`, layouts (`@extends`/`@section`/`@yield`), partials, and fluent data injection (`with()`/`withData()`) |
 | **`gemvc/response-toon`** | Optional (`suggest`) | **TOON** (Token-Oriented Object Notation) compact response format for LLM / AI agents (`text/toon`) |
 | **`gemvc/response-file`** | Optional (`suggest`) | File downloads & inline streaming (8 KB chunked SAPI + OpenSwoole zero-copy `sendfile()`) |
 | **`gemvc/response-csv`** | Optional (`suggest`) | RFC 4180 CSV export with optional Excel UTF-8 BOM |

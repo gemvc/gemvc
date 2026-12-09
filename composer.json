@@ -68,6 +68,7 @@
         "gemvc/cli-dev": "Development CLI (create:*, admin:*, db introspection). Install with: composer require --dev gemvc/cli-dev",
         "gemvc/dev-ui": "Development UI, Assistant, and Monitoring surfaces. Install with: composer require --dev gemvc/dev-ui",
         "gemvc/documentation": "Standalone sanitization-driven Auto-Documentation, OpenAPI 3.1, and Postman exporter. Install with: composer require gemvc/documentation",
+        "gemvc/response-html": "HTML web page response with XSS-safe templating, layouts, and data injection. Install with: composer require gemvc/response-html",
         "gemvc/response-toon": "TOON (Token-Oriented Object Notation) LLM-optimized response format. Install with: composer require gemvc/response-toon",
         "gemvc/response-file": "File download & inline streaming response (chunked SAPI + OpenSwoole sendfile). Install with: composer require gemvc/response-file",
         "gemvc/response-csv": "RFC 4180 CSV export response with optional UTF-8 BOM. Install with: composer require gemvc/response-csv",

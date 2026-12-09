@@ -8,7 +8,12 @@ use Gemvc\Response\Contracts\DocumentableResponseInterface;
 use Gemvc\Response\Contracts\ResponseDocSpec;
 
 /**
- * HTML HTTP response for system pages and auto-generated API documentation.
+ * Legacy minimal HTML HTTP response for system pages and auto-generated API documentation.
+ *
+ * @deprecated since 5.21.1 GEMVC core is pure REST API (`gemvc/response-json`). For web pages,
+ *             XSS-safe templating, layouts, and data injection, install `gemvc/response-html`
+ *             (`composer require gemvc/response-html` → `Gemvc\Response\Html\HtmlResponse`).
+ *             Kept in 5.x for backward compatibility (`dev-ui` / system pages); will be removed in 6.0.0.
  */
 class HtmlResponse implements ResponseInterface, DocumentableResponseInterface
 {

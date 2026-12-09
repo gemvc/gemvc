@@ -439,7 +439,7 @@ class ApmModel
         }
         
         $sourceMetadata = [
-            'version' => $_ENV['APP_VERSION'] ?? '5.21.0',
+            'version' => $_ENV['APP_VERSION'] ?? '5.21.1',
             'environment' => \Gemvc\Helper\ProjectHelper::getAppEnv(),
         ];
 

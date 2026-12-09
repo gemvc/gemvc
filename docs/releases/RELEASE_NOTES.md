@@ -1,6 +1,26 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.20.3...5.21.0
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.21.0...5.21.1
 # GEMVC Framework - Release Notes
+
+## Version 5.21.1 - Opt-in `gemvc/response-html` & Core `HtmlResponse` Deprecation
+
+**Release Date**: 8 December 2026
+
+**Type**: Patch release (100% backward-compatible in `5.x`)
+
+**Tag**: `5.21.1`
+
+### Highlights
+
+- **Pure REST API Core + Opt-in HTML Package (`gemvc/response-html`):**
+  - GEMVC core remains strictly focused on REST API services (defaulting only to `gemvc/response-contracts` + `gemvc/response-json`).
+  - Developers who need server-rendered HTML web pages can opt in via `composer require gemvc/response-html`, which provides `Gemvc\Response\Html\HtmlResponse` + `TemplateEngine` (auto-escaped `{{ var }}`, `{!! raw !!}`, `@extends`, `@section`, `@yield`, `@include`, `@if`/`@else`/`@endif`, `@foreach`/`@endforeach`, isolated `.php` views, and fluent `with()`/`withData()`/`withLayout()`).
+  - Marked legacy `Gemvc\Http\HtmlResponse` as `@deprecated since 5.21.1` (remains fully functional in `5.x` for `dev-ui` and system pages; slated for removal in `6.0.0`).
+- **Composer Discovery & Documentation Sync:**
+  - Added `gemvc/response-html` to `composer.json` `suggest`.
+  - Updated `docs/guides/ecosystem.md` and `docs/ai/CANONICAL.md` to document `gemvc/response-html`.
+
+---
 
 ## Version 5.21.0 - Convention-Based `app/mockResponse/{Service}/{method}.{ext}` & Legacy `mockResponse()` Deprecation
 

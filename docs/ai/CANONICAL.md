@@ -112,7 +112,7 @@ Full 4-layer samples: [examples/README.md](../examples/README.md). Responses: `R
 - **CLI (library):** `gemvc init --swoole|--apache|--nginx|--frankenphp [--db=mysql|postgres|sqlite]`, `gemvc db:migrate ClassName|--all`.
 - **CLI (`gemvc/cli-dev`):** `create:crud|service|controller|model|table`, `db:init|list|describe|drop|unique`, `admin:setadmin|setpassword`.
 - **APM:** `APM_NAME=TraceKit` + `APM_TRACE_CONTROLLER=1` + `APM_TRACE_DB_QUERY=1` (`gemvc/apm-contracts`; never hardcode TraceKit in `app/`).
-- **Pluggable Responses (`gemvc/response-contracts`):** Default `JsonResponse` (`gemvc/response-json`); optional `ToonResponse` (`response-toon`), `FileResponse` (`response-file`), `CsvResponse` (`response-csv`), `XmlResponse` (`response-xml`), `AiStreamResponse` (`response-ai`), `GrpcResponse` (`response-grpc`).
+- **Pluggable Responses (`gemvc/response-contracts`):** Core is pure REST (`JsonResponse` via `gemvc/response-json`); optional `HtmlResponse` + templating/data-injection (`response-html`), `ToonResponse` (`response-toon`), `FileResponse` (`response-file`), `CsvResponse` (`response-csv`), `XmlResponse` (`response-xml`), `AiStreamResponse` (`response-ai`), `GrpcResponse` (`response-grpc`).
 - **Auto API docs:** Sanitization schemas (`define*Schema`, `validateOrFail`, `filterable`, `findable`, `sortable`) + return-type `DocumentableResponseInterface` + `app/mockResponse/{Service}/{method}.{ext}` (or automatic `Table::payloadFields()` inference) → `/api/index/document` and standalone `gemvc/documentation` (HTML + OpenAPI 3.1 + Postman 2.1). Legacy `mockResponse()` / `app/response_example/` are `@deprecated since 5.21.0` (removed in 6.0).
 
 ---
