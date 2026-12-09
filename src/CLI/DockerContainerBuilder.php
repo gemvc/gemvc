@@ -1031,7 +1031,7 @@ class DockerContainerBuilder extends Command
         $this->warning('Failed to build Docker containers (exit ' . $returnCode . ').');
         $this->info('Docker diagnostics were not echoed to avoid leaking sensitive configuration.');
         $this->info('Retry manually from the project root with the same Compose file and .env.');
-        $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'compose_up_exit_' . $returnCode];
+        $this->buildSessionOutcome = ['status' => 'failed', 'reason' => 'compose_up_failed'];
     }
 
     /**

@@ -1279,17 +1279,99 @@ abstract class AbstractInit extends Command
         };
     }
 
-    private function sanitizeOptionalReason(?string $reason): ?string
+    /**
+     * F-102: allowlisted outcome reasons only (cli-dev F-96 + library-internal tokens).
+     * Unknown alphanumeric tokens / hex secrets / control data → details_omitted.
+     */
+    protected function sanitizeOptionalReason(?string $reason): ?string
     {
         if ($reason === null || $reason === '') {
             return null;
         }
-        // F-102: only safe machine tokens; never echo arbitrary/sensitive/control data.
-        if (preg_match('/^[a-z0-9_]{1,64}$/', $reason) !== 1) {
-            return 'details_omitted';
+
+        static $allowed = null;
+        if ($allowed === null) {
+            $allowed = array_fill_keys([
+                // Shared / reporting
+                'details_omitted',
+                'aggregated_from_tools',
+                'missing_tool_outcome',
+                'unsupported_status',
+                'cli_dev_not_installed',
+                'outcome_api_unavailable_requires_cli_dev_with_f96',
+                'outcome_api_threw',
+                'outcome_api_invalid',
+                // cli-dev OptionalToolsInstaller (F-96)
+                'non_interactive',
+                'eof',
+                'user_decline',
+                'invalid_choice',
+                'package_install_failed',
+                'configuration_failed',
+                'configuration_created',
+                'configuration_preserved',
+                'configuration_template_missing',
+                'configuration_unconfirmed',
+                'initialization_failed',
+                'initialized',
+                'initialization_skipped',
+                'initialization_unconfirmed',
+                // Local / global CLI wrapper
+                'unix_wrapper_created',
+                'unix_wrapper_unchanged',
+                'unix_wrapper_preserved_verified',
+                'unix_wrapper_verified',
+                'unix_wrapper_unverified_executable',
+                'windows_wrapper_created',
+                'windows_wrapper_unchanged',
+                'windows_wrapper_preserved_verified',
+                'windows_wrapper_verified',
+                'windows_wrapper_unverified',
+                'preserved_noncanonical',
+                'wrapper_unavailable',
+                'wrapper_status_unconfirmed',
+                'local_wrapper_unverified',
+                'local_wrapper_is_symlink',
+                'wrapper_path_unresolvable',
+                'windows_manual_path',
+                'alternative_usage',
+                'path_discovery_failed',
+                'already_installed',
+                'path_conflict',
+                'destination_conflict',
+                'symlink_created',
+                'symlink_create_failed',
+                // Docker configuration / build
+                'docker_config_not_ready',
+                'server_port_reconciliation_failed',
+                'server_port_not_ready',
+                'compose_and_port_ready',
+                'automation_not_ready',
+                'no_services_selected',
+                'compose_ready',
+                'configuration_incomplete',
+                'aborted',
+                'existing_compose_preserved',
+                'admin_without_db',
+                'credential_reconciliation_failed',
+                'compose_target_unavailable',
+                'env_persist_failed',
+                'forbidden_secrets_in_compose',
+                'compose_write_failed',
+                'readiness_verification_failed',
+                'compose_context_unsafe',
+                'docker_unavailable',
+                'compose_unavailable',
+                'readiness_revalidation_failed',
+                'preflight_failed',
+                'compose_context_unbound',
+                'controlled_env_failed',
+                'compose_up_exit_0',
+                'compose_up_failed',
+            ], true);
         }
 
-        return $reason;
+        return isset($allowed[$reason]) ? $reason : 'details_omitted';
     }
 
     /**

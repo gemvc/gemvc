@@ -304,12 +304,79 @@ final class Phase7dReviewCorrectionsTest extends TestCase
         $this->assertSame('unconfirmed', $outcomes['optional_tools.phpstan']['status']);
         $this->assertSame('unsupported_status', $outcomes['optional_tools.phpstan']['reason']);
         $this->assertSame('completed', $outcomes['optional_tools.phpunit']['status']);
+        $this->assertSame('configuration_created', $outcomes['optional_tools.phpunit']['reason']);
         $this->assertSame('unconfirmed', $outcomes['optional_tools.pest']['status']);
         $this->assertSame('partial', $outcomes['optional_tools']['status']);
         $serialized = json_encode($outcomes);
         $this->assertIsString($serialized);
         $this->assertStringNotContainsString('PASSWORD=', $serialized);
         $this->assertStringNotContainsString('secret', $serialized);
+    }
+
+    /**
+     * F-102 final: explicit allowlist — known tokens visible; unknown/hex/control → details_omitted.
+     */
+    public function testOptionalReasonAllowlistOmitsUnknownAndSecretLikeTokens(): void
+    {
+        $harness = $this->makeHarness();
+        $ref = new \ReflectionClass($harness);
+        $sanitize = $ref->getMethod('sanitizeOptionalReason');
+
+        $this->assertNull($sanitize->invoke($harness, null));
+        $this->assertNull($sanitize->invoke($harness, ''));
+        $this->assertSame('user_decline', $sanitize->invoke($harness, 'user_decline'));
+        $this->assertSame('configuration_created', $sanitize->invoke($harness, 'configuration_created'));
+        $this->assertSame('compose_up_failed', $sanitize->invoke($harness, 'compose_up_failed'));
+        $this->assertSame('details_omitted', $sanitize->invoke($harness, 'details_omitted'));
+
+        // Unknown lowercase alphanumeric (would pass prior regex) must be omitted.
+        $this->assertSame('details_omitted', $sanitize->invoke($harness, 'unknown_token_abc'));
+        $this->assertSame('details_omitted', $sanitize->invoke($harness, 's3cr3t_token_value'));
+
+        // Hexadecimal secret-like values must be omitted.
+        $this->assertSame(
+            'details_omitted',
+            $sanitize->invoke($harness, 'deadbeefcafebabe0123456789abcdef')
+        );
+
+        // Control characters / credential-shaped strings must be omitted.
+        $this->assertSame('details_omitted', $sanitize->invoke($harness, "PASSWORD=secret\n\x00evil"));
+        $this->assertSame('details_omitted', $sanitize->invoke($harness, "user_decline\n"));
+
+        $fake = new class {
+            /** @return array<string, mixed> */
+            public function getOptionalToolsSessionOutcomes(): array
+            {
+                return [
+                    'phpstan' => [
+                        'status' => 'skipped',
+                        'reason' => 'user_decline',
+                    ],
+                    'phpunit' => [
+                        'status' => 'failed',
+                        'reason' => 'deadbeefcafebabe0123456789abcdef',
+                    ],
+                    'pest' => [
+                        'status' => 'completed',
+                        'reason' => 'unknown_lowercase_secretish',
+                    ],
+                ];
+            }
+        };
+        $harness->captureToolsPublic($fake);
+        $outcomes = $harness->getOptionalOperationOutcomes();
+        $this->assertSame('user_decline', $outcomes['optional_tools.phpstan']['reason']);
+        $this->assertSame('details_omitted', $outcomes['optional_tools.phpunit']['reason']);
+        $this->assertSame('details_omitted', $outcomes['optional_tools.pest']['reason']);
+        $this->assertSame('partial', $outcomes['optional_tools']['status']);
+        $this->assertSame('aggregated_from_tools', $outcomes['optional_tools']['reason']);
+
+        $summary = $harness->renderSummary();
+        $this->assertStringContainsString('mandatory installation succeeded', $summary);
+        $this->assertStringContainsString('user_decline', $summary);
+        $this->assertStringContainsString('details_omitted', $summary);
+        $this->assertStringNotContainsString('deadbeef', $summary);
+        $this->assertStringNotContainsString('unknown_lowercase_secretish', $summary);
     }
 
     public function testThrowingOptionalToolsGetterDoesNotFailMandatoryPath(): void

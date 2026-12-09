@@ -35,7 +35,7 @@ final class Phase7dOptionalOutcomeSummaryTest extends TestCase
             'local_wrapper' => ['status' => 'completed', 'reason' => 'unix_wrapper_created'],
             'global_cli' => ['status' => 'skipped', 'reason' => 'user_decline'],
             'docker_config' => ['status' => 'completed', 'reason' => 'compose_ready'],
-            'docker_build' => ['status' => 'failed', 'reason' => 'compose_up_exit_1'],
+            'docker_build' => ['status' => 'failed', 'reason' => 'compose_up_failed'],
             'optional_tools' => ['status' => 'partial', 'reason' => 'aggregated_from_tools'],
             'optional_tools.phpstan' => ['status' => 'completed', 'reason' => 'configuration_created'],
             'optional_tools.phpunit' => ['status' => 'failed', 'reason' => 'package_install_failed'],
@@ -45,7 +45,7 @@ final class Phase7dOptionalOutcomeSummaryTest extends TestCase
         $out = $installer->renderSummary();
         $this->assertStringContainsString('mandatory installation succeeded', $out);
         $this->assertStringContainsString('MANDATORY SUCCESS (optional incomplete)', $out);
-        $this->assertStringContainsString('Docker build/start: failed (compose_up_exit_1)', $out);
+        $this->assertStringContainsString('Docker build/start: failed (compose_up_failed)', $out);
         $this->assertStringContainsString('phpunit: failed', $out);
         $this->assertStringContainsString('containers were not verified running', $out);
         $this->assertStringNotContainsString('compose up completed', $out);

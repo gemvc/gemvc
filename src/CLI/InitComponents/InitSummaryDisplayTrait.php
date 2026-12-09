@@ -143,15 +143,14 @@ trait InitSummaryDisplayTrait
                 $reason = 'missing_tool_outcome';
             } else {
                 $status = $this->normalizeCapturedToolStatus($entry['status'] ?? null);
-                $reason = $this->sanitizeCapturedToolReason(
-                    isset($entry['reason']) && is_string($entry['reason']) ? $entry['reason'] : null
-                );
+                $reason = isset($entry['reason']) && is_string($entry['reason']) ? $entry['reason'] : null;
                 if (($entry['status'] ?? null) !== $status && $status === 'unconfirmed'
                     && !in_array($entry['status'] ?? null, [null, ''], true)
                 ) {
                     $reason = 'unsupported_status';
                 }
             }
+            // Reasons sanitized once via AbstractInit::recordOptionalOperation → sanitizeOptionalReason (F-102).
             $this->recordOptionalOperation('optional_tools.' . $tool, $status, $reason);
             $perTool[$tool] = $status;
         }
@@ -175,18 +174,6 @@ trait InitSummaryDisplayTrait
             'not_attempted', 'skipped', 'completed', 'partial', 'failed', 'unconfirmed' => $status,
             default => 'unconfirmed',
         };
-    }
-
-    private function sanitizeCapturedToolReason(?string $reason): ?string
-    {
-        if ($reason === null || $reason === '') {
-            return null;
-        }
-        if (preg_match('/^[a-z0-9_]{1,64}$/', $reason) !== 1) {
-            return 'details_omitted';
-        }
-
-        return $reason;
     }
 
     /**
