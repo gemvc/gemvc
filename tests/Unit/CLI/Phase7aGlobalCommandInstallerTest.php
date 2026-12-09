@@ -672,9 +672,20 @@ PHP;
             [PHP_BINARY, $fixture . '/bin/gemvc', 'definitely-not-a-command'],
             $otherCwd
         );
-        // Unknown commands print an error but current CLI exits 0; assert dispatcher ran.
-        $this->assertStringContainsString('not found', $run['stdout'] . $run['stderr']);
-        $this->assertStringContainsString('definitely-not-a-command', $run['stdout'] . $run['stderr']);
+        // F-104: unknown commands are project-dependent; foreign CWD fails closed before discovery.
+        $combined = $run['stdout'] . $run['stderr'];
+        $this->assertSame(1, $run['code']);
+        $this->assertStringContainsString('Project-dependent command', $combined);
+        $this->assertStringContainsString('definitely-not-a-command', $combined);
+        $this->assertStringContainsString('Change directory into the project root', $combined);
+
+        // From the verified project root, unknown commands still report not found.
+        $fromRoot = $this->runBounded(
+            [PHP_BINARY, $fixture . '/bin/gemvc', 'definitely-not-a-command'],
+            $fixture
+        );
+        $this->assertStringContainsString('not found', $fromRoot['stdout'] . $fromRoot['stderr']);
+        $this->assertSame(1, $fromRoot['code']);
 
         // Args with spaces through real dispatcher path (help listing).
         $help = $this->runBounded([PHP_BINARY, $fixture . '/bin/gemvc'], $otherCwd);

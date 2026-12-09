@@ -3,53 +3,584 @@
 
 /**
  * GEMVC Command Line Interface
- * 
- * This is the main entry point for all GEMVC commands, both framework and project specific.
- * It handles command discovery and execution from both the framework and the project.
+ *
+ * F-97 / F-104–F-111: resolve one verified project identity for Composer autoload,
+ * PROJECT_ROOT, and command discovery. Prefer authoritative Composer bin-proxy
+ * context; never chdir; fail closed on conflict or unsupported layouts.
+ * F-109: project-dependent CWD checks run before requiring Composer autoload.
  */
 
-// Determine if we're in a project context or framework context
-$possibleAutoloaders = [
-    getcwd() . '/vendor/autoload.php',               // Project root autoloader
-    __DIR__ . '/../vendor/autoload.php',             // Project installation
-    __DIR__ . '/../autoload.php',                    // Framework development
-    __DIR__ . '/../../autoload.php',                 // Alternative project path
-    __DIR__ . '/../../../../autoload.php',           // Composer vendor installation
-    dirname(dirname(dirname(dirname(__DIR__)))) . '/autoload.php'  // Deep vendor installation
-];
-
-$autoloaded = false;
-foreach ($possibleAutoloaders as $autoloader) {
-    if (file_exists($autoloader)) {
-        require_once $autoloader;
-        $autoloaded = true;
-        break;
+/**
+ * Canonicalize an existing path; false if missing/unresolvable.
+ */
+function gemvc_realpath(string $path): string|false
+{
+    if ($path === '') {
+        return false;
     }
+    $real = realpath($path);
+
+    return $real !== false ? $real : false;
 }
 
-if (!$autoloaded) {
-    echo "\033[31mError: Could not find Composer's autoloader.\033[0m\n";
-    echo "Please ensure:\n";
-    echo "1. You have run 'composer install'\n";
-    echo "2. You are running this script from the project root\n";
-    echo "3. The vendor directory exists and is not corrupted\n";
-    echo "\nTried the following paths:\n";
-    foreach ($possibleAutoloaders as $path) {
-        echo "- {$path}\n";
+/**
+ * Read JSON object from disk without executing PHP.
+ *
+ * @return array<string, mixed>|null
+ */
+function gemvc_read_json_object(string $file): ?array
+{
+    if (!is_file($file)) {
+        return null;
+    }
+    $raw = file_get_contents($file);
+    if (!is_string($raw) || $raw === '') {
+        return null;
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        return null;
+    }
+    $out = [];
+    foreach ($decoded as $key => $value) {
+        if (is_string($key)) {
+            $out[$key] = $value;
+        }
+    }
+
+    return $out;
+}
+
+/**
+ * True when composer.json explicitly configures a non-default vendor-dir.
+ */
+function gemvc_has_custom_vendor_dir_config(string $root): bool
+{
+    $json = gemvc_read_json_object($root . DIRECTORY_SEPARATOR . 'composer.json');
+    if ($json === null) {
+        return false;
+    }
+    $config = $json['config'] ?? null;
+    if (!is_array($config)) {
+        return false;
+    }
+    $vendorDir = $config['vendor-dir'] ?? null;
+    if (!is_string($vendorDir) || $vendorDir === '') {
+        return false;
+    }
+
+    return $vendorDir !== 'vendor' && $vendorDir !== './vendor';
+}
+
+/**
+ * Non-executable evidence that $root is a GEMVC project (consumer, init, or library).
+ */
+function gemvc_root_is_gemvc(string $root): bool
+{
+    if ($root === '' || !is_dir($root)) {
+        return false;
+    }
+
+    $composerJson = $root . DIRECTORY_SEPARATOR . 'composer.json';
+    $json = gemvc_read_json_object($composerJson);
+    if (is_array($json) && ($json['name'] ?? null) === 'gemvc/library') {
+        return true;
+    }
+
+    if (gemvc_has_custom_vendor_dir_config($root)) {
+        return false;
+    }
+
+    $libraryComposer = $root . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR
+        . 'gemvc' . DIRECTORY_SEPARATOR . 'library' . DIRECTORY_SEPARATOR . 'composer.json';
+    $pkg = gemvc_read_json_object($libraryComposer);
+    if (is_array($pkg) && ($pkg['name'] ?? null) === 'gemvc/library') {
+        return true;
+    }
+
+    foreach ([
+        $root . DIRECTORY_SEPARATOR . 'composer.lock',
+        $root . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'composer' . DIRECTORY_SEPARATOR . 'installed.json',
+    ] as $metaFile) {
+        $meta = gemvc_read_json_object($metaFile);
+        if ($meta === null) {
+            continue;
+        }
+        foreach (['packages', 'packages-dev'] as $key) {
+            $list = $meta[$key] ?? null;
+            if (!is_array($list)) {
+                continue;
+            }
+            foreach ($list as $package) {
+                if (is_array($package) && ($package['name'] ?? null) === 'gemvc/library') {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Fail closed with a short message and optional tried paths.
+ *
+ * @param list<string> $tried
+ */
+function gemvc_fail(string $message, array $tried = []): never
+{
+    fwrite(STDERR, "\033[31mError: {$message}\033[0m\n");
+    if ($tried !== []) {
+        fwrite(STDERR, "\nTried:\n");
+        foreach ($tried as $path) {
+            fwrite(STDERR, "- {$path}\n");
+        }
     }
     exit(1);
 }
 
+/**
+ * Validate that the supplied autoload candidate is the canonical install autoload for $root.
+ * Does not substitute a different path for an inconsistent authoritative candidate (F-110).
+ *
+ * @return array{autoload: string, root: string}|null
+ */
+function gemvc_validate_autoload_for_root(string $autoload, string $root): ?array
+{
+    $rootReal = gemvc_realpath($root);
+    if ($rootReal === false) {
+        return null;
+    }
+    if (gemvc_has_custom_vendor_dir_config($rootReal)) {
+        return null;
+    }
+    if (!gemvc_root_is_gemvc($rootReal)) {
+        return null;
+    }
+    if (!is_file($autoload)) {
+        return null;
+    }
+
+    $expected = $rootReal . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
+    $autoloadReal = gemvc_realpath($autoload);
+    $expectedReal = gemvc_realpath($expected);
+    // Supplied candidate must resolve to the same file as the canonical install autoload.
+    if ($autoloadReal === false || $expectedReal === false || $autoloadReal !== $expectedReal) {
+        return null;
+    }
+    if (basename(dirname($autoloadReal)) !== 'vendor') {
+        return null;
+    }
+    // Symlink must not redirect into another project's vendor tree.
+    $vendorReal = gemvc_realpath($rootReal . DIRECTORY_SEPARATOR . 'vendor');
+    if ($vendorReal === false || dirname($autoloadReal) !== $vendorReal) {
+        return null;
+    }
+    if (dirname($vendorReal) !== $rootReal) {
+        return null;
+    }
+
+    return ['autoload' => $expected, 'root' => $rootReal];
+}
+
+/**
+ * @param list<string> $tried
+ * @return array{autoload: string, root: string}|null
+ */
+function gemvc_accept_autoload(string $autoload, string $root, array &$tried, string $label = ''): ?array
+{
+    $display = $label !== '' ? $autoload . ' (' . $label . ')' : $autoload;
+    $tried[] = $display;
+    if (!is_file($autoload)) {
+        return null;
+    }
+
+    return gemvc_validate_autoload_for_root($autoload, $root);
+}
+
+/**
+ * True when Composer bin-proxy globals are present (any type), including malformed values.
+ */
+function gemvc_composer_globals_present(): bool
+{
+    return array_key_exists('_composer_autoload_path', $GLOBALS)
+        || array_key_exists('_composer_bin_dir', $GLOBALS);
+}
+
+/**
+ * @param mixed $value
+ * @param list<string> $tried
+ */
+function gemvc_composer_global_string(mixed $value, string $label, array $tried): string
+{
+    if (!is_string($value)) {
+        gemvc_fail(
+            'Authoritative Composer ' . $label . ' has invalid type ' . get_debug_type($value) . ' (expected string).',
+            $tried
+        );
+    }
+    if ($value === '') {
+        gemvc_fail('Authoritative Composer ' . $label . ' is an empty string.', $tried);
+    }
+
+    return $value;
+}
+
+/**
+ * Shared validation once a candidate autoload + root are known (Composer branches).
+ *
+ * @param list<string> $tried
+ * @return array{autoload: string, root: string}
+ */
+function gemvc_require_valid_install(string $autoload, string $root, array $tried, string $context): array
+{
+    $validated = gemvc_validate_autoload_for_root($autoload, $root);
+    if ($validated === null) {
+        if (gemvc_has_custom_vendor_dir_config(gemvc_realpath($root) ?: $root)) {
+            gemvc_fail(
+                'Unsupported composer.json config.vendor-dir. GEMVC CLI supports only the default "vendor" directory.',
+                $tried
+            );
+        }
+        gemvc_fail(
+            $context . ' does not identify a supported GEMVC project with a consistent vendor/autoload.php.',
+            $tried
+        );
+    }
+
+    return $validated;
+}
+
+/**
+ * Authoritative Composer bin-proxy context. Present ⇒ validate or fail closed (no fallback).
+ *
+ * @param list<string> $tried
+ * @return array{autoload: string, root: string}|null null only when Composer globals are absent
+ */
+function gemvc_resolve_from_composer_globals(array &$tried): ?array
+{
+    if (!gemvc_composer_globals_present()) {
+        return null;
+    }
+
+    $hasAutoloadPath = array_key_exists('_composer_autoload_path', $GLOBALS);
+    $hasBinDir = array_key_exists('_composer_bin_dir', $GLOBALS);
+
+    if ($hasAutoloadPath) {
+        $autoload = gemvc_composer_global_string(
+            $GLOBALS['_composer_autoload_path'],
+            '_composer_autoload_path',
+            $tried
+        );
+        $tried[] = $autoload . ' (_composer_autoload_path)';
+        if (!is_file($autoload)) {
+            gemvc_fail(
+                'Authoritative Composer autoload path is set but missing: ' . $autoload,
+                $tried
+            );
+        }
+
+        // Derive root from the logical path (dirname twice from .../vendor/autoload.php) before symlink escape.
+        $vendorLogical = dirname($autoload);
+        if (basename($vendorLogical) !== 'vendor') {
+            // Allow relative "../autoload.php" style from bin dir after normalization via realpath of parent only.
+            $autoloadRealEarly = gemvc_realpath($autoload);
+            if ($autoloadRealEarly === false || basename(dirname($autoloadRealEarly)) !== 'vendor') {
+                gemvc_fail(
+                    'Unsupported Composer vendor-dir layout (GEMVC CLI requires the default "vendor" directory).',
+                    $tried
+                );
+            }
+            $vendorLogical = dirname($autoloadRealEarly);
+        }
+        $rootLogical = dirname($vendorLogical);
+        $rootReal = gemvc_realpath($rootLogical);
+        if ($rootReal === false) {
+            gemvc_fail('Could not resolve project root from Composer autoload path.', $tried);
+        }
+
+        if ($hasBinDir) {
+            $binDir = gemvc_composer_global_string(
+                $GLOBALS['_composer_bin_dir'],
+                '_composer_bin_dir',
+                $tried
+            );
+            $binDirReal = gemvc_realpath($binDir);
+            $expectedBin = gemvc_realpath($rootReal . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin');
+            if ($binDirReal === false || $expectedBin === false || $binDirReal !== $expectedBin) {
+                gemvc_fail(
+                    'Composer bin-dir is inconsistent with the Composer autoload path.',
+                    $tried
+                );
+            }
+        }
+
+        return gemvc_require_valid_install($autoload, $rootReal, $tried, 'Composer autoload context');
+    }
+
+    // Bin-dir-only authoritative branch (autoload path key absent).
+    $binDir = gemvc_composer_global_string($GLOBALS['_composer_bin_dir'], '_composer_bin_dir', $tried);
+    $tried[] = $binDir . ' (_composer_bin_dir)';
+    $binDirReal = gemvc_realpath($binDir);
+    if ($binDirReal === false || basename($binDirReal) !== 'bin') {
+        gemvc_fail('Authoritative Composer bin-dir is invalid: ' . $binDir, $tried);
+    }
+    $vendorDir = dirname($binDirReal);
+    if (basename($vendorDir) !== 'vendor') {
+        gemvc_fail(
+            'Unsupported Composer vendor-dir layout (GEMVC CLI requires the default "vendor" directory).',
+            $tried
+        );
+    }
+    $rootReal = gemvc_realpath(dirname($vendorDir));
+    if ($rootReal === false) {
+        gemvc_fail('Could not resolve project root from Composer bin-dir.', $tried);
+    }
+    $autoload = $vendorDir . DIRECTORY_SEPARATOR . 'autoload.php';
+
+    return gemvc_require_valid_install($autoload, $rootReal, $tried, 'Composer bin-dir context');
+}
+
+/**
+ * Fail when a launcher identity was established but prerequisites cannot be satisfied (F-111).
+ *
+ * @param list<string> $tried
+ */
+function gemvc_fail_established_launcher(string $rootHint, array $tried): never
+{
+    gemvc_fail(
+        'Launcher is associated with project ' . $rootHint
+        . ' but its Composer autoload prerequisites are missing or invalid. '
+        . 'Refusing to fall back to another project.',
+        $tried
+    );
+}
+
+/**
+ * @return array{autoload: string, root: string, tried: list<string>}
+ */
+function gemvc_resolve_autoload_and_root(): array
+{
+    $tried = [];
+
+    $fromComposer = gemvc_resolve_from_composer_globals($tried);
+    if ($fromComposer !== null) {
+        return $fromComposer + ['tried' => $tried];
+    }
+
+    // Invoking script: project bin/gemvc wrapper or vendor/bin/gemvc without globals.
+    $script = $_SERVER['SCRIPT_FILENAME'] ?? null;
+    if (is_string($script) && $script !== '' && is_file($script)) {
+        $scriptReal = gemvc_realpath($script);
+        if ($scriptReal !== false) {
+            $scriptDir = dirname($scriptReal);
+            $parent = dirname($scriptDir);
+            if (basename($scriptDir) === 'bin' && basename($parent) === 'vendor') {
+                $root = dirname($parent);
+                $hit = gemvc_accept_autoload(
+                    $parent . DIRECTORY_SEPARATOR . 'autoload.php',
+                    $root,
+                    $tried,
+                    'SCRIPT_FILENAME vendor/bin'
+                );
+                if ($hit !== null) {
+                    return $hit + ['tried' => $tried];
+                }
+                gemvc_fail_established_launcher(gemvc_realpath($root) ?: $root, $tried);
+            }
+            if (basename($scriptDir) === 'bin') {
+                $hit = gemvc_accept_autoload(
+                    $parent . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php',
+                    $parent,
+                    $tried,
+                    'SCRIPT_FILENAME project/bin'
+                );
+                if ($hit !== null) {
+                    return $hit + ['tried' => $tried];
+                }
+                // Established project-bin launcher only when parent looks like a GEMVC root or has vendor/gemvc evidence path.
+                $parentReal = gemvc_realpath($parent);
+                if ($parentReal !== false && (
+                    gemvc_root_is_gemvc($parentReal)
+                    || is_dir($parentReal . '/vendor/gemvc/library')
+                    || is_file($parentReal . '/composer.json')
+                )) {
+                    gemvc_fail_established_launcher($parentReal, $tried);
+                }
+            }
+        }
+    }
+
+    // Package-relative: .../vendor/gemvc/library/bin or library self-checkout.
+    $dirReal = gemvc_realpath(__DIR__);
+    if ($dirReal !== false) {
+        $asVendorLibraryBin = basename($dirReal) === 'bin'
+            && basename(dirname($dirReal)) === 'library'
+            && basename(dirname($dirReal, 2)) === 'gemvc'
+            && basename(dirname($dirReal, 3)) === 'vendor';
+        if ($asVendorLibraryBin) {
+            $vendorDir = dirname($dirReal, 3);
+            $root = dirname($vendorDir);
+            $hit = gemvc_accept_autoload(
+                $vendorDir . DIRECTORY_SEPARATOR . 'autoload.php',
+                $root,
+                $tried,
+                '__DIR__ vendor/gemvc/library/bin'
+            );
+            if ($hit !== null) {
+                return $hit + ['tried' => $tried];
+            }
+            gemvc_fail_established_launcher(gemvc_realpath($root) ?: $root, $tried);
+        }
+
+        $checkoutRoot = dirname($dirReal);
+        $checkoutJson = gemvc_read_json_object($checkoutRoot . DIRECTORY_SEPARATOR . 'composer.json');
+        if (is_array($checkoutJson) && ($checkoutJson['name'] ?? null) === 'gemvc/library') {
+            $hit = gemvc_accept_autoload(
+                $checkoutRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php',
+                $checkoutRoot,
+                $tried,
+                '__DIR__ library checkout'
+            );
+            if ($hit !== null) {
+                return $hit + ['tried' => $tried];
+            }
+            gemvc_fail_established_launcher(gemvc_realpath($checkoutRoot) ?: $checkoutRoot, $tried);
+        }
+    }
+
+    // getcwd() only when no launcher identity was established.
+    $cwd = getcwd();
+    if (is_string($cwd)) {
+        $cwdReal = gemvc_realpath($cwd);
+        if ($cwdReal !== false) {
+            $hit = gemvc_accept_autoload(
+                $cwdReal . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php',
+                $cwdReal,
+                $tried,
+                'getcwd'
+            );
+            if ($hit !== null) {
+                return $hit + ['tried' => $tried];
+            }
+        } else {
+            $tried[] = $cwd . '/vendor/autoload.php (getcwd unresolvable)';
+        }
+    }
+
+    gemvc_fail(
+        'Could not safely resolve the GEMVC project root or Composer autoloader. '
+        . 'Use that project\'s vendor/bin/gemvc (or bin/gemvc wrapper) from a GEMVC project.',
+        $tried
+    );
+}
+
+/**
+ * Help-only commands may run from a foreign CWD once autoload identity is verified.
+ */
+function gemvc_is_context_independent_command(string $command): bool
+{
+    return $command === '--help' || $command === '-h';
+}
+
+/**
+ * Require process CWD to match the verified project root (F-104/F-109). No silent chdir.
+ */
+function gemvc_require_matching_cwd(string $projectRoot, string $command): void
+{
+    $cwd = getcwd();
+    $cwdReal = is_string($cwd) ? gemvc_realpath($cwd) : false;
+    $rootReal = gemvc_realpath($projectRoot);
+    if ($cwdReal === false || $rootReal === false || $cwdReal !== $rootReal) {
+        $hint = $rootReal !== false ? $rootReal : $projectRoot;
+        fwrite(STDERR, "\033[31mError: Project-dependent command '{$command}' requires the process working directory "
+            . "to be the verified GEMVC project root.\033[0m\n");
+        fwrite(STDERR, "Verified project: {$hint}\n");
+        fwrite(STDERR, 'Current working directory: ' . (is_string($cwd) ? $cwd : '(unknown)') . "\n");
+        fwrite(STDERR, "Change directory into the project root, then retry:\n");
+        fwrite(STDERR, '  cd ' . escapeshellarg($hint) . "\n");
+        fwrite(STDERR, "  php vendor/bin/gemvc {$command}\n");
+        exit(1);
+    }
+}
+
+/** @var list<string> $argvList */
+$argvList = [];
+if (isset($_SERVER['argv']) && is_array($_SERVER['argv'])) {
+    foreach ($_SERVER['argv'] as $arg) {
+        if (is_string($arg)) {
+            $argvList[] = $arg;
+        }
+    }
+}
+$command = $argvList[1] ?? '--help';
+$args = array_slice($argvList, 2);
+
+// --- F-109 sequence: identity → PROJECT_ROOT conflict → CWD gate → define → require ---
+$resolved = gemvc_resolve_autoload_and_root();
+$autoloadPath = $resolved['autoload'];
+$projectRoot = $resolved['root'];
+
+if (defined('PROJECT_ROOT')) {
+    $existing = constant('PROJECT_ROOT');
+    $existingReal = is_string($existing) ? gemvc_realpath($existing) : false;
+    if ($existingReal === false || $existingReal !== $projectRoot) {
+        gemvc_fail(
+            'Conflicting pre-defined PROJECT_ROOT does not match the verified GEMVC project root. '
+            . 'Resolved: ' . $projectRoot . '; PROJECT_ROOT: '
+            . (is_string($existing) ? $existing : gettype($existing))
+        );
+    }
+}
+
+if (!gemvc_is_context_independent_command($command)) {
+    // Unknown extension commands are project-dependent by default (F-104).
+    gemvc_require_matching_cwd($projectRoot, $command);
+}
+
+if (!defined('PROJECT_ROOT')) {
+    define('PROJECT_ROOT', $projectRoot);
+}
+
+require_once $autoloadPath;
+
+// Command discovery uses the same verified project root (F-97/F-104).
+$vendorPath = $projectRoot . '/vendor';
+$paths = [
+    'framework' => [
+        'commands' => $vendorPath . '/gemvc/library/src/CLI/commands',
+        'namespace' => 'Gemvc\\CLI\\Commands\\',
+    ],
+    'project' => [
+        'commands' => $projectRoot . '/app/CLI/commands',
+        'namespace' => 'App\\CLI\\Commands\\',
+    ],
+];
+
+// Library self-checkout / path layouts where commands live outside vendor/gemvc/library.
+if (!is_dir($paths['framework']['commands'])) {
+    $altPaths = [
+        $projectRoot . '/src/CLI/commands',
+        dirname(__DIR__) . '/src/CLI/commands',
+    ];
+    foreach ($altPaths as $altPath) {
+        $altReal = gemvc_realpath($altPath);
+        if ($altReal !== false && is_dir($altReal)) {
+            $paths['framework']['commands'] = $altReal;
+            break;
+        }
+    }
+}
+
 // Basic environment checks for initialization
-function checkEnvironment() {
-    // PHP version check
+function checkEnvironment(): void
+{
     if (version_compare(PHP_VERSION, '8.2.0', '<')) {
         echo "\033[31mError: GEMVC requires PHP 8.2 or higher.\033[0m\n";
-        echo "Current PHP version: " . PHP_VERSION . "\n";
+        echo 'Current PHP version: ' . PHP_VERSION . "\n";
         exit(1);
     }
 
-    // Required extensions
     $requiredExtensions = ['json', 'pdo', 'mbstring'];
     $missingExtensions = [];
     foreach ($requiredExtensions as $ext) {
@@ -57,8 +588,8 @@ function checkEnvironment() {
             $missingExtensions[] = $ext;
         }
     }
-    
-    if (!empty($missingExtensions)) {
+
+    if ($missingExtensions !== []) {
         echo "\033[31mError: Missing required PHP extensions:\033[0m\n";
         foreach ($missingExtensions as $ext) {
             echo "- $ext\n";
@@ -67,47 +598,12 @@ function checkEnvironment() {
     }
 }
 
-// Set up command paths
-$vendorPath = getcwd() . '/vendor';
-$paths = [
-    'framework' => [
-        'commands' => $vendorPath . '/gemvc/library/src/CLI/commands',  // Composer vendor path
-        'namespace' => 'Gemvc\\CLI\\Commands\\'
-    ],
-    'project' => [
-        'commands' => getcwd() . '/app/CLI/commands',
-        'namespace' => 'App\\CLI\\Commands\\'
-    ]
-];
-
-// For development/alternative paths
-if (!is_dir($paths['framework']['commands'])) {
-    $altPaths = [
-        dirname(__DIR__) . '/src/CLI/commands',  // Direct framework development
-        dirname(dirname(__DIR__)) . '/src/CLI/commands',  // Nested framework development
-        dirname(dirname(dirname(__DIR__))) . '/gemvc/library/src/CLI/commands'  // Deep vendor installation
-    ];
-    
-    foreach ($altPaths as $altPath) {
-        if (is_dir($altPath)) {
-            $paths['framework']['commands'] = $altPath;
-            break;
-        }
-    }
-}
-
-// Parse command line arguments
-$command = $argv[1] ?? '--help';
-$args = array_slice($argv, 2);
-
-// Special handling for initialization commands
 if ($command === 'init' || $command === 'setup') {
     checkEnvironment();
-    
-    // For setup command, validate platform type
-    if ($command === 'setup' && !empty($args)) {
+
+    if ($command === 'setup' && $args !== []) {
         $platform = strtolower($args[0]);
-        if (!in_array($platform, ['apache', 'swoole'])) {
+        if (!in_array($platform, ['apache', 'swoole'], true)) {
             echo "\033[31mError: Unknown platform type: {$platform}\033[0m\n";
             echo "Usage: gemvc setup [apache|swoole]\n";
             exit(1);
@@ -115,52 +611,37 @@ if ($command === 'init' || $command === 'setup') {
     }
 }
 
-// Special command mappings (names that do not match PascalCase segment conversion)
 $commandMappings = [
     'init' => 'InitProject',
-    'admin:setadmin' => 'SetAdmin', // gemvc/cli-dev (PascalCase would be AdminSetadmin)
+    'admin:setadmin' => 'SetAdmin',
 ];
 
-// Convert command format (e.g., create:service -> CreateService)
 $commandParts = explode(':', $command);
 $className = '';
-
-// Check if this is a special command that needs mapping
 if (isset($commandMappings[$command])) {
     $className = $commandMappings[$command];
 } else {
-    // Standard command name conversion
     foreach ($commandParts as $part) {
         $className .= ucfirst(strtolower($part));
     }
 }
 
-// Debug information for command search
-$debugInfo = [];
-
 foreach ($paths as $context => $config) {
     $commandClass = $config['namespace'] . $className;
-    $commandFile = $config['commands'] . '/' . $className . '.php';
-
-    $debugInfo[] = [
-        'context' => $context,
-        'class' => $commandClass,
-        'file' => $commandFile,
-        'className' => $className
-    ];
 
     try {
-        // class_exists() triggers Composer autoloading for the candidate FQCN.
         if (!class_exists($commandClass)) {
             continue;
         }
 
-        $debugInfo[array_key_last($debugInfo)]['exists'] = true;
-
         $commandObj = new $commandClass($args);
-        $result = $commandObj->execute();
-        // Honor execute(): bool. Legacy Command::error()/success() may exit() first.
-        // Successful resolution always terminates here, so post-loop help/unknown is unreachable.
+        // F-112: preserve extension compatibility — require callable execute(), not instanceof Command.
+        $execute = [$commandObj, 'execute'];
+        if (!is_callable($execute)) {
+            fwrite(STDERR, "\033[31mError: Command class {$commandClass} must provide an execute() method.\033[0m\n");
+            exit(1);
+        }
+        $result = call_user_func($execute);
         exit($result === true ? 0 : 1);
     } catch (\Throwable $e) {
         fwrite(STDERR, "\033[31mError: {$e->getMessage()}\033[0m\n");
@@ -185,7 +666,7 @@ if ($command === '--help' || $command === '-h') {
         $devHints = \Gemvc\CLI\CommandCategories::getDevCommandHints();
         $cliDevInstalled = class_exists(\Composer\InstalledVersions::class)
             && \Composer\InstalledVersions::isInstalled('gemvc/cli-dev');
-        if (!empty($devHints)) {
+        if ($devHints !== []) {
             echo "\033[1mDevelopment (gemvc/cli-dev):\033[0m\n";
             foreach ($devHints as $cmd => $description) {
                 $marker = $cliDevInstalled ? '' : ' \033[33m(requires: composer require --dev gemvc/cli-dev)\033[0m';
@@ -203,7 +684,7 @@ if ($command === '--help' || $command === '-h') {
     echo "\033[1mHelp & Information:\033[0m\n";
     echo "  \033[32m--help\033[0m                       Show this help message\n";
 } else {
-    echo "\033[31mError: Command '$command' not found.\033[0m\n";
+    echo "\033[31mError: Command '{$command}' not found.\033[0m\n";
     echo "Run 'gemvc --help' for available commands.\n";
 
     $devPackageInstalled = class_exists(\Composer\InstalledVersions::class)
@@ -215,4 +696,4 @@ if ($command === '--help' || $command === '-h') {
         echo "\033[33mHint: Install development CLI: composer require --dev gemvc/cli-dev\033[0m\n";
     }
     exit(1);
-} 
+}

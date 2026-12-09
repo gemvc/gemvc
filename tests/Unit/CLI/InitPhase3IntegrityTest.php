@@ -379,12 +379,34 @@ PHP;
 
     public function testCliDispatcherNonZeroExitForComposerUnavailable(): void
     {
-        $gemvc = dirname(__DIR__, 3) . '/bin/gemvc';
-        $this->assertFileExists($gemvc);
+        $libraryRoot = dirname(__DIR__, 3);
+        $libraryBin = $libraryRoot . '/bin/gemvc';
+        $this->assertFileExists($libraryBin);
+
+        // F-104: project-dependent init must target a verified consumer identity whose CWD matches.
+        // Invoke via a Composer-style proxy rooted at the disposable fixture (not the library checkout).
+        mkdir($this->root . '/vendor/bin', 0777, true);
+        mkdir($this->root . '/vendor/gemvc/library', 0777, true);
+        file_put_contents($this->root . '/composer.json', '{"name":"tmp/phase3-init"}');
+        file_put_contents(
+            $this->root . '/vendor/gemvc/library/composer.json',
+            '{"name":"gemvc/library"}'
+        );
+        file_put_contents(
+            $this->root . '/vendor/autoload.php',
+            '<?php require ' . var_export($libraryRoot . '/vendor/autoload.php', true) . ";\n"
+        );
+        $proxy = $this->root . '/vendor/bin/gemvc';
+        file_put_contents($proxy, '<?php
+$GLOBALS["_composer_bin_dir"] = __DIR__;
+$GLOBALS["_composer_autoload_path"] = __DIR__ . "/../autoload.php";
+require ' . var_export($libraryBin, true) . ';
+');
+
         putenv('COMPOSER_BINARY=/nonexistent-composer-binary-' . uniqid('', true));
 
         $proc = proc_open(
-            [PHP_BINARY, $gemvc, 'init', '--apache', '--non-interactive', '--mysql'],
+            [PHP_BINARY, $proxy, 'init', '--apache', '--non-interactive', '--mysql'],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $this->root,
