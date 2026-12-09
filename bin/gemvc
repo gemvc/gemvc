@@ -43,8 +43,8 @@ if (!$autoloaded) {
 // Basic environment checks for initialization
 function checkEnvironment() {
     // PHP version check
-    if (version_compare(PHP_VERSION, '8.0.0', '<')) {
-        echo "\033[31mError: GEMVC requires PHP 8.0 or higher.\033[0m\n";
+    if (version_compare(PHP_VERSION, '8.2.0', '<')) {
+        echo "\033[31mError: GEMVC requires PHP 8.2 or higher.\033[0m\n";
         echo "Current PHP version: " . PHP_VERSION . "\n";
         exit(1);
     }
@@ -115,10 +115,10 @@ if ($command === 'init' || $command === 'setup') {
     }
 }
 
-// Special command mappings
+// Special command mappings (names that do not match PascalCase segment conversion)
 $commandMappings = [
     'init' => 'InitProject',
-    // Add more special mappings here if needed
+    'admin:setadmin' => 'SetAdmin', // gemvc/cli-dev (PascalCase would be AdminSetadmin)
 ];
 
 // Convert command format (e.g., create:service -> CreateService)

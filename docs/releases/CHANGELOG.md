@@ -181,7 +181,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- RateLimiter: unavailable chosen backend(s) → **fail-closed** (HTTP 429) by default; `FAIL_MODE=open` for local/dev; **no automatic Redis↔APCu fallback**
+- RateLimiter: unavailable chosen backend(s) → **fail-closed** (HTTP 429) by default; `REQUEST_RATE_LIMIT_FAIL_MODE=open` for local/dev; **no automatic Redis↔APCu fallback**
 - Docs: drivers, explicit overrides, anti-fallback rationale, proxy guidance for multi-node; atomic money transfer pattern
 
 ### Documentation

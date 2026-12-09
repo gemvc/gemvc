@@ -88,6 +88,7 @@ class UserOrderSummary extends ProtectedApiService
 
     /**
      * @hidden
+     * @deprecated since 5.21.0 Prefer app/mockResponse/UserOrderSummary/{method}.json
      * @return array<string, mixed>
      */
     public static function mockResponse(string $method): array

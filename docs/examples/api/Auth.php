@@ -124,6 +124,7 @@ class Auth extends ApiService
 
     /**
      * @hidden
+     * @deprecated since 5.21.0 Prefer app/mockResponse/Auth/{method}.json
      * @return array<string, mixed>
      */
     public static function mockResponse(string $method): array

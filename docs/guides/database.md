@@ -52,7 +52,7 @@ Deep wiring (only if you need it): [Under the hood](#under-the-hood-connection-s
 ## Hard rules (AI)
 
 1. Extend **`Table`** (physical) or **`ViewTable`** (SQL view). Physical: `getTable()`, `defineSchema()`, `$_type_map`. Views: `getTable()`, `defineView()`, `$_type_map`, optional `viewDependsOn()`.
-2. Property names = column names (or view SELECT aliases). `protected` = secret columns; `_prefix` = not in DB.
+2. Property names = column names (or view SELECT aliases). `protected` = secret columns; `_prefix` = skipped on INSERT/UPDATE (aggregations / non-persisted helpers — not migrate columns).
 3. Money → `public string` + `$_type_map` `decimal` — never `float`.
 4. Use Table / ViewTable query builder / CRUD — **never** `new PDO`, custom pools, or `DatabaseManagerFactory…->getPdo()` for multi-step money ops in `app/`. Row writes on `ViewTable` are rejected (return `null` and set `$this->getError()`).
 5. Soft delete with `deleted_at` → `safeDeleteQuery()` / `restoreQuery()` (**Table** only).

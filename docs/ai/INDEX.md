@@ -29,7 +29,7 @@
 | **CLI** (`init`, `db:migrate`, `gemvc/cli-dev`) | [../guides/cli.md](../guides/cli.md) · flags: [../guides/cli-reference.md](../guides/cli-reference.md) |
 | **Codegen templates** (`cli-dev`) | [../guides/templates.md](../guides/templates.md) |
 | **APM** (`gemvc/apm-contracts`, `callController`/`createModel`) | [../guides/apm.md](../guides/apm.md) |
-| **Auto API docs** (`@http`, `mockResponse`, `app/response_example/`) | [../guides/api-documentation.md](../guides/api-documentation.md) |
+| **Auto API docs** (`@http`, `app/mockResponse/{Service}/{method}.{ext}`) | [../guides/api-documentation.md](../guides/api-documentation.md) |
 | **Internals / Philosophy** | [../guides/architecture.md](../guides/architecture.md) · [../ARCHITECTURE.md](../ARCHITECTURE.md) |
 | **Releases / Changelog** | [../releases/README.md](../releases/README.md) (skip unless version/migration task) |
 

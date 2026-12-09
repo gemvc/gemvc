@@ -70,6 +70,6 @@ $this->request->sortable(['id', 'name', 'created_at']);
 
 ## Docs PHPDoc
 
-Use `@http`, `@description`, `@example`; `@hidden` to exclude from `/api/Index/document`. Implement `mockResponse(string $method): array` for doc samples.
+Use `@http`, `@description`, `@example`; `@hidden` to exclude from `/api/Index/document`. Prefer `app/mockResponse/{Service}/{method}.{ext}` for doc samples (`mockResponse()` / `app/response_example/` are `@deprecated since 5.21.0`).
 
 Schema types: `string`, `int`, `float`, `bool`, `email`, `json`, `decimal`, `uuid`, `slug`, `positive_int`, `timestamp`, …

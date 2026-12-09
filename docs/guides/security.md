@@ -6,7 +6,7 @@
 
 GEMVC is architected with **security-by-design**: multi-layered defense from request arrival to database operations.
 
-> **Key point:** Much security is automatic on inbound requests (header/input sanitization; SQL via prepared statements in the Table path). **You must still call** `define*Schema()` and `auth()` / `requireAuth()` (and `requireInternalService()` for family-only routes). Path blocking via `SecurityManager` runs on **OpenSwoole** (`OpenSwooleServer`) — not on Apache/Nginx/FrankenPHP Bootstrap. Apache uses `.htaccess`; Nginx uses `nginx.conf`; FrankenPHP uses the **`Caddyfile`** (never `.htaccess`). File signature checks and encryption are **developer calls** (`ImageHelper` / `FileHelper`).
+> **Key point:** Much security is automatic on inbound requests (header/input sanitization; SQL via prepared statements in the Table path). **You must still call** `define*Schema()` and `auth()` / `requireAuth()` (and `requireInternalService()` for family-only routes). Path blocking via `SecurityManager` runs on **OpenSwoole** (`OpenSwooleServer`) and **FrankenPHP worker** (`FrankenPhpWorker`) — not on Apache/Nginx/FrankenPHP classic `Bootstrap`. Apache uses `.htaccess`; Nginx uses `nginx.conf`; FrankenPHP uses the **`Caddyfile`** (never `.htaccess`; worker adds in-process `SecurityManager` too). File signature checks and encryption are **developer calls** (`ImageHelper` / `FileHelper`).
 
 ## Reading map (AI)
 
@@ -28,7 +28,7 @@ GEMVC is architected with **security-by-design**: multi-layered defense from req
 ```
 Request Arrives
     ↓
-1. Path Access Security — OpenSwoole: SecurityManager; Apache: .htaccess; Nginx: nginx.conf; FrankenPHP: Caddyfile
+1. Path Access Security — OpenSwoole: SecurityManager; FrankenPHP worker: Caddyfile + SecurityManager; Apache: .htaccess; Nginx: nginx.conf; FrankenPHP classic: Caddyfile
     ↓
 2. Header Sanitization (StandardHttpRequest / SwooleRequest — strips CR/LF/NUL, no superglobal mutation) AUTOMATIC
     ↓
@@ -428,7 +428,7 @@ $this->requireRateLimitBoth(10);            // force dual check
 ```
 
 - Exceed → block + `error_log` + HTTP **429**. With `SCOPE=both`, all buckets for that request are blocked on exceed.
-- Chosen backend(s) unavailable at start of enforce → **fail-closed** (429) unless `FAIL_MODE=open`. Mid-request write failures still deny (429); they do not switch to another driver.
+- Chosen backend(s) unavailable at start of enforce → **fail-closed** (429) unless `REQUEST_RATE_LIMIT_FAIL_MODE=open`. Mid-request write failures still deny (429); they do not switch to another driver.
 - Explicit overrides still run when global `DRIVER=none`.
 
 **How to use (developers)**

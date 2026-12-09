@@ -40,7 +40,7 @@
 - **Format-Aware Zero-Config CRUD Inference (`ResponseExampleResolver::inferRawPayload()`):**
   - Non-JSON `DocumentableResponseInterface` endpoints (`ToonResponse`, `CsvResponse`, `XmlResponse`) automatically receive clean, envelope-free `Table::payloadFields()` rows when no mock file is present.
 - **Smooth `5.x → 6.0` Deprecation Path:**
-  - `ApiService::mockResponse()` subclass overrides and `app/response_example/{Short}.{method}.json` continue to work in `5.x`, are marked `@deprecated since 5.21.0`, and emit `E_USER_DEPRECATED` during documentation generation to guide migration before removal in `6.0.0`.
+  - `ApiService::mockResponse()` subclass overrides and `app/response_example/{Short}.{method}.json` continue to work in `5.x`, are marked `@deprecated since 5.21.0`, and emit `E_USER_DEPRECATED` when a subclass override or legacy fixture is actually used (not on every docs request), before removal in `6.0.0`.
 - **Documentation Sync:** Updated `api-documentation.md`, `api.md`, `CANONICAL.md`, and `llms.txt`.
 
 ---
@@ -966,7 +966,7 @@ This release is **fully backward compatible**.
 
 ## Overview
 
-This release moves shared CLI infrastructure into the Composer package **[`gemvc/cli-base`](https://github.com/gemvc/cli-base)** (^1.0.1). The framework library keeps framework-specific commands (`init`, `db:*`, Docker wizards, templates) while terminal I/O, filesystem helpers, and codegen abstract bases live in the dedicated package.
+This release moves shared CLI infrastructure into the Composer package **[`gemvc/cli-base`](https://github.com/gemvc/cli-base)** (^1.0.1). The framework library keeps framework-specific commands (`init`, `db:migrate`, Docker wizards, templates) while terminal I/O, filesystem helpers, and codegen abstract bases live in the dedicated package. (Later: most other `db:*` / `create:*` / `admin:*` commands moved to **`gemvc/cli-dev`**.)
 
 **Install / upgrade:**
 

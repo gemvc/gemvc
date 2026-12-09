@@ -22,7 +22,7 @@ php vendor/bin/gemvc <command> [arguments] [flags]
 
 ## `init` — Initialize New Project
 
-Scaffolds a GEMVC application (`app/api`, `app/controller`, `app/model`, `app/table`, `app/graphql`, `app/response_example`, `bin/`, plus `public/` for Apache/Nginx/FrankenPHP, webserver entrypoints, `.env`, optional Docker Compose / PHPStan / PHPUnit).
+Scaffolds a GEMVC application (`app/api`, `app/controller`, `app/model`, `app/table`, `app/graphql`, `app/mockResponse`, `app/response_example` (legacy), `bin/`, plus `public/` for Apache/Nginx/FrankenPHP, webserver entrypoints, `.env`, optional Docker Compose / PHPStan / PHPUnit).
 
 ```bash
 gemvc init                                          # interactive

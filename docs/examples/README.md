@@ -4,6 +4,8 @@ Copy these into your app’s `app/` folders. They are **documentation samples**,
 
 Every PHP file has **inline comments** explaining *why* each piece exists (layers, schemas, money, views, lists, APM).
 
+API samples still include legacy `mockResponse()` for illustration; prefer `app/mockResponse/{Service}/{method}.{ext}` in new apps (`@deprecated since 5.21.0`).
+
 ```
 docs/examples/
 ├── api/           → app/api/            (LAYER 1 — public contract)

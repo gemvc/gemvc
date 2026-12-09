@@ -142,7 +142,7 @@ public function list(): JsonResponse
 
 You do **not** need to write a `mockResponse()` method at the bottom of your Service classes.
 
-GEMVC resolves documentation examples automatically in **3 layers**:
+GEMVC resolves documentation examples automatically in **this order** (first hit wins):
 
 1. **Convention-based per-service mock files (`app/mockResponse/{Service}/{method}.{ext}` — primary):**
    Place a format-native file matching your method's return type (`DocumentableResponseInterface`):
@@ -161,12 +161,12 @@ GEMVC resolves documentation examples automatically in **3 layers**:
        └── getUser.proto      ← GrpcResponse (gemvc/response-grpc)
    ```
    When `app/mockResponse/{Service}/{method}.{ext}` exists, it is loaded and formatted automatically when documentation is rendered (both in `/api/index/document` and `gemvc/documentation` HTML / OpenAPI 3.1 / Postman 2.1).
-2. **Zero-config `Table::payloadFields()` inference (no file required for CRUD):**
-   When no mock file exists and `App\Table\{ShortName}Table` exists, `create|read|list|update` automatically infer example rows from `Table::payloadFields()` — wrapped in a JSON envelope for `JsonResponse`, or passed as raw payload rows to `ToonResponse`, `CsvResponse`, and `XmlResponse`!
-3. **Legacy 5.x fallbacks (`@deprecated since 5.21.0` — removed in `6.0.0`):**
+2. **Legacy 5.x fallbacks (`@deprecated since 5.21.0` — removed in `6.0.0`):**
    - `ApiService::mockResponse(string $method): array` subclass overrides
    - `app/response_example/{ShortName}.{method}.json`
-   Both continue to work in `5.x` and emit `E_USER_DEPRECATED` during documentation generation to guide migration to `app/mockResponse/{Service}/{method}.{ext}`.
+   These still work in `5.x`. `E_USER_DEPRECATED` is emitted **only when** a subclass overrides `mockResponse()` or a legacy `app/response_example` file is actually loaded — not on every docs request.
+3. **Zero-config `Table::payloadFields()` inference (no file / override required for CRUD):**
+   When neither a modern mock file nor a legacy fixture/override supplies an example and `App\Table\{ShortName}Table` exists, `create|read|list|update` infer example rows from `Table::payloadFields()` — wrapped in a JSON envelope for `JsonResponse`, or passed as raw payload rows to `ToonResponse`, `CsvResponse`, and `XmlResponse`.
 
 ### Example JSON mock file (`app/mockResponse/User/login.json`)
 
@@ -337,7 +337,7 @@ public function create(): JsonResponse { ... }
 1. `@http` directive for HTTP method
 2. `@description` for human-readable text
 3. `@example` showing full URL
-4. `mockResponse()` method for example responses
+4. Optional: `app/mockResponse/{Service}/{method}.{ext}` for custom examples (CRUD methods can rely on `Table::payloadFields()` inference)
 
 ---
 
@@ -361,5 +361,5 @@ public function create(): JsonResponse { ... }
 **Remember**: 
 - Directives tell the generator what to show
 - Schemas tell the generator what parameters exist
-- `mockResponse()` provides example responses
+- Prefer `app/mockResponse/{Service}/{method}.{ext}` for examples (`mockResponse()` / `app/response_example/` are deprecated)
 

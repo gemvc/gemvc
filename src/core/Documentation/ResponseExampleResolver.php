@@ -8,10 +8,12 @@ use Gemvc\Database\Table;
 use ReflectionClass;
 
 /**
- * Single response-example pipeline: PHP callers use ApiService::mockResponse().
+ * Single response-example pipeline for documentation samples.
  *
- * File (if valid) > CRUD payload inference > [].
- * Invalid files do not fall through to inference.
+ * Order: `app/mockResponse/{Service}/{method}.json` (via {@see MockResponseFileLoader})
+ * > legacy `app/response_example` / subclass {@see \Gemvc\Core\ApiService::mockResponse()} override
+ * > CRUD `Table::payloadFields()` inference > [].
+ * Invalid fixture files do not fall through to inference.
  */
 final class ResponseExampleResolver
 {

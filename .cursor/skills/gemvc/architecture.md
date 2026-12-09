@@ -1,7 +1,7 @@
 # GEMVC architecture (code-grounded)
 
 Read after CANONICAL. Confirm in `src/` when changing behavior.
-Verified against `docs/` + `src/` / `vendor/gemvc/` (2026-12, v5.19.0).
+Verified against `docs/` + `src/` / `vendor/gemvc/` (2026-12, v5.21.1).
 
 ## Request flows
 

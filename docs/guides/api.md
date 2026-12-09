@@ -328,7 +328,7 @@ gemvc create:service User -cmt
 gemvc create:crud User
 ```
 
-Hand-add: `requireAuth`, schemas, `@http` / `mockResponse`.
+Hand-add: `requireAuth`, schemas, `@http` / optional `app/mockResponse/{Service}/{method}.{ext}`.
 
 Templates: [templates.md](templates.md).
 
@@ -362,7 +362,7 @@ Templates: [templates.md](templates.md).
 3. Schema on every mutating/reading endpoint that uses input  
 4. List allowlists before `createList`  
 5. Invoke Controller via `callController()` (all servers)  
-6. PHPDoc directives + optional `mockResponse`  
+6. PHPDoc directives + optional `app/mockResponse/{Service}/{method}.{ext}`  
 
 ---
 

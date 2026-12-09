@@ -1,7 +1,7 @@
 # GEMVC source map (must-know)
 
 Follow [protocol.md](protocol.md): examine `vendor/gemvc` **and** `src/` before proposing changes. Confirm in these files before inventing APIs. Paths relative to repo root.
-Verified against `docs/` + source (2026-12, v5.19.0).
+Verified against `docs/` + source (2026-12, v5.21.1).
 
 ## Lifecycle / routing
 
@@ -89,7 +89,7 @@ Connections live in **`gemvc/connection-pdo`** / **`connection-openswoole`** (no
 |-------|------|-----------|
 | `ApiDocGenerator` | `src/core/ApiDocGenerator.php` | Reflect API + `@http` + schema regex |
 | `Documentation` | `src/core/Documentation.php` | HTML/JSON doc UI + Postman export |
-| `ResponseExampleResolver` / `Loader` | `src/core/Documentation/` | Resolves `mockResponse` > `app/response_example/*.json` > payload inference |
+| `ResponseExampleResolver` / `Loader` / `MockResponseFileLoader` | `src/core/Documentation/` | Resolves `app/mockResponse/{Service}/{method}.{ext}` > legacy `app/response_example` / `mockResponse()` > `payloadFields()` inference |
 | CLI entry | `bin/gemvc` | Dispatch; library has `init`, `db:migrate`; cli-dev commands via class_exists |
 | Init / migrate | `src/CLI/commands/` | InitProject, DbMigrate (`--default <value>`, `--force`, …) |
 | APM trait / test | `src/core/Apm/` | Tracing helpers; providers are external packages |
