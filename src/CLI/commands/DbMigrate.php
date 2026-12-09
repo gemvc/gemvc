@@ -112,7 +112,7 @@ class DbMigrate extends Command
             }
         }
 
-        $this->success('db:migrate --all completed successfully');
+        $this->success('db:migrate --all completed successfully', false);
         return true;
     }
 
@@ -163,8 +163,11 @@ class DbMigrate extends Command
                 $this->info('Schema sync enabled. Will remove obsolete constraints.');
             }
             if ($generator->updateTable($table, null, $force, $enforceNotNull, $defaultValue)) {
-                $this->success("Table '{$tableName}' synchronized successfully!");
-                $this->applySchemaConstraints($pdo, $table, $tableName, $syncSchema, $dialect);
+                // Apply constraints before reporting success (F-22); non-terminating success (F-20/F-21).
+                if (!$this->applySchemaConstraints($pdo, $table, $tableName, $syncSchema, $dialect)) {
+                    return false;
+                }
+                $this->success("Table '{$tableName}' synchronized successfully!", false);
                 return true;
             }
             $this->error('Failed to sync table: ' . $generator->getError());
@@ -173,8 +176,10 @@ class DbMigrate extends Command
 
         $this->info("Table '{$tableName}' does not exist. Creating new table...");
         if ($generator->createTableFromObject($table)) {
-            $this->applySchemaConstraints($pdo, $table, $tableName, $syncSchema, $dialect);
-            $this->success("Table '{$tableName}' created successfully!");
+            if (!$this->applySchemaConstraints($pdo, $table, $tableName, $syncSchema, $dialect)) {
+                return false;
+            }
+            $this->success("Table '{$tableName}' created successfully!", false);
             return true;
         }
         $this->error('Failed to create table: ' . $generator->getError());
@@ -191,7 +196,7 @@ class DbMigrate extends Command
 
         $generator = new ViewGenerator($pdo, $dialect);
         if ($generator->replaceView($view)) {
-            $this->success("View '{$viewName}' created/replaced successfully!");
+            $this->success("View '{$viewName}' created/replaced successfully!", false);
             return true;
         }
         $this->error('Failed to migrate view: ' . $generator->getError());
@@ -199,23 +204,39 @@ class DbMigrate extends Command
     }
 
     /**
+     * Apply schema constraints for a physical table.
+     *
+     * Return contract:
+     * - true: constraints applied; or valid no-op (optional/empty defineSchema without --sync-schema);
+     *         or --sync-schema completed obsolete-constraint handling with an empty definition
+     * - false: defineSchema() returned a non-array, or constraint application failed
+     *
+     * {@see Table} documents defineSchema() as an optional convention — it is not declared on
+     * the base class. Missing method and empty array are equivalent supported no-ops unless
+     * --sync-schema is set (then SchemaGenerator still runs removeObsolete against []).
+     *
      * @param \Gemvc\Database\Dialect\SqlDialectInterface|null $dialect
      */
     private function applySchemaConstraints(\PDO $pdo, object $table, string $tableName, bool $syncSchema = false, ?\Gemvc\Database\Dialect\SqlDialectInterface $dialect = null): bool
     {
-        if (!method_exists($table, 'defineSchema')) {
-            $this->error("Table '{$tableName}' has no schema constraints defined.");
-            return false;
+        /** @var array<\Gemvc\Database\SchemaConstraint> $schemaDefinition */
+        $schemaDefinition = [];
+        if (method_exists($table, 'defineSchema')) {
+            $defined = $table->defineSchema();
+            if (!is_array($defined)) {
+                $this->error("Table '{$tableName}' defineSchema() must return an array.");
+                return false;
+            }
+            /** @var array<\Gemvc\Database\SchemaConstraint> $defined */
+            $schemaDefinition = $defined;
+        }
+
+        if ($schemaDefinition === [] && !$syncSchema) {
+            $this->info("No schema constraints defined for '{$tableName}'.");
+            return true;
         }
 
         $this->info('Processing schema constraints...');
-        $schemaDefinition = $table->defineSchema();
-
-        if (empty($schemaDefinition) && !$syncSchema) {
-            $this->info('No schema constraints defined.');
-            return false;
-        }
-
         $schemaGenerator = new SchemaGenerator($pdo, $tableName, $schemaDefinition, $dialect);
 
         if ($schemaGenerator->applyConstraints($syncSchema)) {
@@ -223,7 +244,7 @@ class DbMigrate extends Command
 
             if (isset($summary['total_constraints']) && is_numeric($summary['total_constraints']) && $summary['total_constraints'] > 0) {
                 $totalConstraints = (int) $summary['total_constraints'];
-                $this->success("Applied {$totalConstraints} schema constraints successfully!");
+                $this->success("Applied {$totalConstraints} schema constraints successfully!", false);
 
                 if (isset($summary['constraint_types']) && is_array($summary['constraint_types'])) {
                     foreach ($summary['constraint_types'] as $type => $count) {
