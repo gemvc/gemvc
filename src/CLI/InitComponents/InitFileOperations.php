@@ -266,6 +266,24 @@ final class InitFileOperations
     }
 
     /**
+     * Write a file that never overwrites divergent existing content and never prompts.
+     * Used for local CLI wrappers (F-34): create when missing, leave customizations alone.
+     *
+     * @param int|null $mode Mode applied only when creating a new regular file
+     * @return self::CREATED|self::UNCHANGED|self::SKIPPED|self::FAILED
+     */
+    public function writePreserveExisting(string $path, string $content, string $fileType, ?int $mode = null): string
+    {
+        $status = $this->writeContent($path, $content, $fileType, true, $mode);
+        if ($status === self::UPDATED) {
+            ($this->warning)('Unexpected overwrite of preserved file; treating as failure');
+            return self::FAILED;
+        }
+
+        return $status;
+    }
+
+    /**
      * Replace (or create) a file with backup-safe overwrite. Used for installer-controlled
      * updates such as composer.json PSR-4 merges — never prompts.
      *

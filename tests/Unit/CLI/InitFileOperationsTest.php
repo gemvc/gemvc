@@ -83,6 +83,22 @@ final class InitFileOperationsTest extends TestCase
         $this->assertSame("DB_PASSWORD=\"secret\"\n", (string) file_get_contents($path));
     }
 
+    public function testWritePreserveExistingCreatesWithModeAndSkipsDivergent(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('POSIX mode checks unavailable');
+        }
+        $ops = $this->ops(false);
+        $path = $this->root . '/bin-wrapper';
+        $status = $ops->writePreserveExisting($path, "#!/usr/bin/env php\n", 'wrapper', 0755);
+        $this->assertSame(InitFileOperations::CREATED, $status);
+        $this->assertSame(0755, fileperms($path) & 0777);
+
+        $status2 = $ops->writePreserveExisting($path, "other\n", 'wrapper', 0755);
+        $this->assertSame(InitFileOperations::SKIPPED, $status2);
+        $this->assertSame("#!/usr/bin/env php\n", (string) file_get_contents($path));
+    }
+
     public function testSensitiveFileCreatedWithRestrictivePermissions(): void
     {
         if (PHP_OS_FAMILY === 'Windows') {
