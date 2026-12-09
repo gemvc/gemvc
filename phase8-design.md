@@ -1,8 +1,8 @@
 # GEMVC Phase 8 — Final CLI Audit Investigation & Design
 
 **Mode:** Living Phase 8 design tracker.  
-**Date:** 2026-12-09 (updated after F-60 ship + GitHub sync)  
-**Status:** Phase 8a.1 (F-60) **completed and pushed**. Phase 8a.2 (F-97) implementation in progress under separate approval.
+**Date:** 2026-12-09 (updated after Phase 8b.1 / F-13 implementation)  
+**Status:** Phase 0–7 **CLOSED**. Phase 8a.1 (F-60) **CLOSED**. Phase 8a.2 (F-97 / F-104–F-113) **CLOSED** and pushed. Phase 8b.1 (F-13) **implemented; awaiting approval** (no F-13 commit/push).
 
 ---
 
@@ -12,11 +12,11 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 
 | Finding | Disposition | Implement in Phase 8? |
 |---------|-------------|------------------------|
-| **F-60** MySQL identifier safety | **Shipped** — cli-dev `7de4efa` on GitHub | Done (8a.1) |
-| **F-97** Project root / autoload | **Confirmed defect** (library `bin/gemvc`) | **Yes — 8a.2** |
-| **F-11** Legacy setup commands | **Dead `setup` + undocumented `init:*` bypass** | Docs + optional cleanup/alias — **8b** |
-| **F-12** Package path resolution | **Obsolete naming + soft fallback**; usually works | Narrow fail-closed hardening — **8b** |
-| **F-13** Duplicate `CommandCategories` | **Confirmed FQCN clash**; library wins normally; **High if cli-dev wins** | Coordinated rename/merge — **8b** |
+| **F-60** MySQL identifier safety | **CLOSED** — cli-dev `7de4efa` on GitHub | Done (8a.1) |
+| **F-97** Project root / autoload | **CLOSED** — library `24e116d` on GitHub | Done (8a.2) |
+| **F-11** Legacy setup commands | **Dead `setup` + undocumented `init:*` bypass** | Docs + optional cleanup/alias — **8b** (not started) |
+| **F-12** Package path resolution | **Obsolete naming + soft fallback**; usually works | Narrow fail-closed hardening — **8b** (not started) |
+| **F-13** Duplicate `CommandCategories` | **8b.1 conditional approval closed** — local commits; published 5.21.2 combo A verified; await push approval | **8b.1** |
 | **F-02** Hard-exit semantics | **Partially resolved**; nest gaps include `DbConnect`/`DbInit`/`DbMigrate`/`SetAdmin` | Local nestable hygiene only; **no cli-base change** — **8c** |
 | **F-06** Installation rollback | **Intentional policy** (preserve + guide; no transactional FS) | Docs / recovery messaging only — **8c** |
 
@@ -31,30 +31,31 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/gemvc` |
-| HEAD | `3825bcf336975dac1d5810f1943a03099e32020c` |
-| Message | `fix(cli): restrict optional outcome reasons to known values` |
-| PHPUnit (this investigation) | **2081 tests, 5673 assertions, 3 skipped** |
-| PHPStan | **OK — zero diagnostics** (`--memory-limit=2G`) |
+| **Approved / GitHub HEAD** | `24e116d1ce7e33795f593cb3e9fa5e701d8ae6ec` |
+| Message | `fix(cli): resolve and validate project identity before command execution` |
+| PHPUnit (Phase 8b.1 validation, independent) | **2124 tests, 5961 assertions, 3 skipped** |
+| PHPUnit (WT cli-dev bootstrap) | **2124 tests, 5963 assertions, 3 skipped** |
+| Explicit `bin/gemvc` PHPStan level 9 | **OK — zero diagnostics** |
+| `src` PHPStan level 9 | **2 pre-existing diagnostics** (separate release items; not F-13) |
 
 ### CLI-dev (`gemvc/cli-dev`)
 
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/cli-dev` |
-| Investigation baseline | `b0f8706f16e9e9c4c38f9a35cd5f0832610763bb` |
-| **Post–Phase 8a.1 HEAD (GitHub `main`)** | `7de4efa5795be61690af5ae020ebb5638e834ceb` |
+| **Approved / GitHub HEAD** | `7de4efa5795be61690af5ae020ebb5638e834ceb` |
 | Message | `fix(db): safely quote database identifiers and detect creation failures` |
-| PHPUnit (post–8a.1) | **434 tests, 1142 assertions, 7 skipped** |
-| PHPStan | **OK — zero diagnostics** |
+| PHPUnit (Phase 8b.1 with F-13 WT) | **436 tests, 1148 assertions, 7 skipped** |
+| PHPStan (cleared cache) | **OK — zero diagnostics** |
 
-### GitHub synchronization (2026-12-09)
+### GitHub synchronization (2026-12-09, post–F-97 push)
 
 | Repo | Remote `origin/main` |
 |------|----------------------|
-| `gemvc/cli-dev` | `7de4efa5795be61690af5ae020ebb5638e834ceb` |
-| `gemvc/gemvc` (library) | `3825bcf336975dac1d5810f1943a03099e32020c` |
+| `gemvc/cli-dev` | `7de4efa5795be61690af5ae020ebb5638e834ceb` (F-60; F-13 **not** pushed) |
+| `gemvc/gemvc` (library) | `24e116d1ce7e33795f593cb3e9fa5e701d8ae6ec` (F-97 synced) |
 
-Normal `git push origin main` only (no force, tags, or Packagist publish).
+Normal `git push origin main` only for F-97. No force, tags, or Packagist publish. **No F-13 push.**
 
 ### Cross-package
 
@@ -62,13 +63,14 @@ Normal `git push origin main` only (no force, tags, or Packagist publish).
 |------|-------|
 | WT cli-dev prepend | `GEMVC_CLI_DEV_SRC` / `phase5_library_phpunit_bootstrap.php` |
 | `DbInit` origin under WT | `/Users/ali/projects/cli-dev/src/Commands/DbInit.php` |
-| `CommandCategories` origin under WT | `/Users/ali/projects/gemvc/src/CLI/CommandCategories.php` (library wins) |
+| `CommandCategories` origin | `/Users/ali/projects/gemvc/src/CLI/CommandCategories.php` (**library-owned**; F-13 removes cli-dev duplicate) |
+| Cli-dev categories (post–F-13) | `Gemvc\CLI\DevCommandCategories` |
 
-### Working-tree status (post–GitHub sync, Phase 8a.2 start)
+### Working-tree status (Phase 8b.1)
 
-**Library:** `3825bcf` matches `origin/main` (synced). Phase 8a.2 work is local uncommitted `bin/gemvc` + `Phase8a2ProjectRootTest` + this design tracker.  
-**CLI-dev:** `7de4efa` matches `origin/main` (synced; F-60 shipped). No further cli-dev changes in 8a.2.  
-**Phase 8a.2:** library-only; no commit/push until external review of the review ZIP.
+**Library:** `24e116d` matches `origin/main`. Uncommitted F-13 regression tests + phase8b1 review artifacts only (production `CommandCategories` unchanged).  
+**CLI-dev:** `7de4efa` matches `origin/main`. Uncommitted F-13 rename to `DevCommandCategories` + tests/docs.  
+**Phase 8b.1:** stop for external approval; no F-13 commit/push.
 
 ---
 
@@ -76,11 +78,11 @@ Normal `git push origin main` only (no force, tags, or Packagist publish).
 
 | ID | Disposition | Severity | Owning repo | Phase slice |
 |----|-------------|----------|-------------|-------------|
-| F-60 | **Completed** (quoting + validation + PDO false; pushed) | Was High | cli-dev | 8a.1 done |
-| F-97 | Confirmed implementation defect | **High** (wrong autoload / project when foreign CWD has `vendor/`) | library | **8a.2** |
-| F-11 | Dead `setup`; `init:*` skips `InitProject` validation | Medium | library | 8b |
-| F-12 | Obsolete path assumptions; fallback usually correct | Medium | library | 8b |
-| F-13 | Duplicate FQCN; library usually wins; help fatals if cli-dev wins | Medium→High (order-dependent) | both (coordinated) | 8b |
+| F-60 | **CLOSED** (quoting + validation + PDO false; pushed) | Was High | cli-dev | 8a.1 done |
+| F-97 | **CLOSED** (project identity / autoload; pushed `24e116d`) | Was High | library | 8a.2 done |
+| F-11 | Dead `setup`; `init:*` skips `InitProject` validation | Medium | library | 8b (pending) |
+| F-12 | Obsolete path assumptions; fallback usually correct | Medium | library | 8b (pending) |
+| F-13 | **8b.1 accepted (conditional)** — local commits; no push yet | Was Medium→High | both (coordinated) | **8b.1** |
 | F-02 | cli-base contract + residual nestable call sites (`DbConnect`, etc.) | Medium (nested) | cli-dev + library; **not** cli-base | 8c |
 | F-06 | Intentional product policy | Info | library (docs/messaging) | 8c |
 
@@ -428,9 +430,9 @@ Existing mandatory Composer failure / preserve tests; optional assert message co
 3. **F-12:** Resolve `gemvc/library` first; fail closed without `src/startup`.  
 4. **F-06:** Recovery guidance only.
 
-### Coordinated both (Phase 8b: F-13)
+### Coordinated both (Phase 8b.1: F-13) — implemented, awaiting approval
 
-Rename or remove cli-dev `CommandCategories` FQCN duplicate; keep library help + `getDevCommandHints()`.
+Retain library `Gemvc\CLI\CommandCategories`. Rename cli-dev metadata to `Gemvc\CLI\DevCommandCategories`; remove duplicate FQCN. See `phase8b1-design.md`.
 
 ### Explicitly out of scope
 
@@ -454,11 +456,11 @@ Validate: cli-dev PHPUnit/PHPStan; library PHPUnit/PHPStan; WT cli-dev bootstrap
 
 ### Phase 8b — Package architecture
 
-1. **F-13** coordinated CommandCategories ownership.  
-2. **F-12** package-path fail-closed.  
-3. **F-11** dead `setup` cleanup + docs.
+1. **F-13** coordinated CommandCategories ownership — **8b.1 implemented; await approval / cli-dev publish**.  
+2. **F-12** package-path fail-closed — not started.  
+3. **F-11** dead `setup` cleanup + docs — not started.
 
-Validate: help output with both packages; path/vendor layout unit tests.
+Validate (F-13): help with both packages; Composer symlink/mirror; reverse order; WT bootstrap — see `phase8b1-validation.md`.
 
 ### Phase 8c — Contracts & guidance
 
@@ -492,14 +494,20 @@ Validate: nested admin/db tests; init failure message tests if touched.
 
 ## 10. Remaining release-validation gates
 
-Unchanged operational gates (not Phase 8 code by default):
+### Remaining PHPStan release items (not F-13)
 
-- Coordinated publish of library HEAD + cli-dev HEAD claiming F-96/7d outcomes.  
+- `src/CLI/DockerInitSupport.php:357` — `notIdentical.alwaysTrue`
+- `src/core/RateLimit/ApcuRateLimitStore.php:150` — `assign.propertyType`
+
+### Remaining runtime / package-validation gates
+
+- **Publish corrected cli-dev** (F-13) so Packagist consumers leave combination B.  
+- Optional library release shipping F-13 regression tests.  
+- Packagist (non-path) install check for F-97 + F-13 after cli-dev publish.  
 - Windows wrapper / Composer launcher matrix.  
-- Live MySQL/PostgreSQL `db:init` (after F-60) on disposable instances only.  
+- Live MySQL/PostgreSQL `db:init` on disposable instances only.  
 - Native Nginx / FrankenPHP / OpenSwoole smoke.  
-- Isolated real Docker Compose smoke (no production mutations).  
-- Packagist (non-path) install F-97 check once F-97 lands.
+- Isolated real Docker Compose smoke (no production mutations).
 
 ---
 
