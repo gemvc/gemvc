@@ -74,6 +74,7 @@
         "gemvc/response-csv": "RFC 4180 CSV export response with optional UTF-8 BOM. Install with: composer require gemvc/response-csv",
         "gemvc/response-xml": "DOM-safe XML HTTP response. Install with: composer require gemvc/response-xml",
         "gemvc/response-ai": "AI Streaming (SSE & NDJSON) response for Apache/Nginx/FrankenPHP/OpenSwoole. Install with: composer require gemvc/response-ai",
+        "gemvc/response-mcp": "Model Context Protocol (MCP) JSON-RPC 2.0 & Streamable HTTP (SSE) response for AI agents. Install with: composer require gemvc/response-mcp",
         "gemvc/response-grpc": "gRPC HTTP/2 length-prefixed Protobuf response with trailers. Install with: composer require gemvc/response-grpc",
         "webonyx/graphql-php": "GraphQL endpoint POST /api/Graphql/query. Install with: composer require webonyx/graphql-php"
     },
