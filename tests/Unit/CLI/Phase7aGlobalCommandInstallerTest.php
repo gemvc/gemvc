@@ -458,6 +458,51 @@ final class Phase7aGlobalCommandInstallerTest extends TestCase
         $this->assertSame(realpath($decoy), realpath((string) $found['path']));
     }
 
+    public function testRealPathDiscoveryFailureViaUnusableShell(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('PATH discovery shell probe is POSIX-focused');
+        }
+
+        $installer = $this->installer($this->root, true);
+        $installer->useProductionPathDiscovery = true;
+        $installer->pathEnv = $this->buildIsolatedPathEnv($this->root . '/empty-path');
+        mkdir($this->root . '/empty-path');
+        $installer->pathDiscoveryShell = $this->root . '/no-such-shell-' . bin2hex(random_bytes(3));
+
+        $failed = $installer->exposeRunPathCommandDiscovery();
+        $this->assertSame('failed', $failed['status']);
+        $this->assertNull($failed['path']);
+
+        // Unexpected non-zero exit (not command-not-found's exit 1) must also be failed.
+        $oddShell = $this->root . '/odd-sh';
+        file_put_contents($oddShell, "#!/bin/sh\nexit 99\n");
+        chmod($oddShell, 0755);
+        $installer->pathDiscoveryShell = $oddShell;
+        $failedOdd = $installer->exposeRunPathCommandDiscovery();
+        $this->assertSame('failed', $failedOdd['status']);
+    }
+
+    public function testWrapperSelfRecursionViaSymlinkFailsBounded(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Symlink self-recursion check is POSIX-focused');
+        }
+
+        $installer = $this->installer($this->root, true);
+        ob_start();
+        $installer->exposeCreateLocalWrapper();
+        ob_end_clean();
+
+        @unlink($this->root . '/vendor/bin/gemvc');
+        symlink($this->root . '/bin/gemvc', $this->root . '/vendor/bin/gemvc');
+
+        $result = $this->runBounded([PHP_BINARY, $this->root . '/bin/gemvc', 'x'], $this->root);
+        $this->assertNotSame(0, $result['code']);
+        $this->assertStringContainsString('self-recursion', $result['stderr'] . $result['stdout']);
+        $this->assertFalse($result['timedOut']);
+    }
+
     public function testConflictInNonWritableCandidateBlocksShadowInstall(): void
     {
         if (PHP_OS_FAMILY === 'Windows') {
@@ -651,6 +696,11 @@ PHP;
         $viaLink = $this->runBounded([PHP_BINARY, $globalDir . '/gemvc'], $otherCwd);
         $this->assertSame(0, $viaLink['code']);
         $this->assertStringContainsString('GEMVC', $viaLink['stdout']);
+
+        // This fixture uses a handcrafted Composer-style proxy include, not a
+        // `composer install`-generated vendor/bin proxy. Genuine Composer proxy
+        // validation remains a release-validation requirement (no Composer download here).
+        $this->assertStringContainsString('@generated', (string) file_get_contents($fixture . '/vendor/bin/gemvc'));
     }
 
     public function testOptionalGlobalFailureDoesNotThrow(): void
@@ -827,6 +877,8 @@ class Phase7aInstallerHarness extends Command
     /** @var array<string, string>|null */
     public ?array $pathEnv = null;
 
+    public ?string $pathDiscoveryShell = null;
+
     public bool $consent = false;
 
     public bool $promptCalled = false;
@@ -918,6 +970,21 @@ class Phase7aInstallerHarness extends Command
     protected function pathLookupEnvironment(): ?array
     {
         return $this->pathEnv;
+    }
+
+    protected function pathDiscoveryShellExecutable(): string
+    {
+        if ($this->pathDiscoveryShell !== null) {
+            return $this->pathDiscoveryShell;
+        }
+
+        foreach (['/bin/sh', '/usr/bin/sh'] as $candidate) {
+            if (is_file($candidate) || is_link($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return 'sh';
     }
 
     protected function promptGlobalInstallConsent(): bool

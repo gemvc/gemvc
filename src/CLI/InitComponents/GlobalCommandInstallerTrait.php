@@ -213,6 +213,7 @@ trait GlobalCommandInstallerTrait
 
     /**
      * Canonical Unix wrapper: __DIR__-relative require (CWD-independent, space-safe, no shell).
+     * Refuses a vendor binary that resolves to this wrapper (direct self-recursion / symlink loop).
      */
     protected function unixWrapperContents(): string
     {
@@ -222,6 +223,12 @@ trait GlobalCommandInstallerTrait
             . "\$bin = __DIR__ . '/../vendor/bin/gemvc';\n"
             . "if (!is_file(\$bin)) {\n"
             . "    fwrite(STDERR, \"GEMVC vendor binary not found: {\$bin}\\n\");\n"
+            . "    exit(1);\n"
+            . "}\n"
+            . "\$resolvedBin = realpath(\$bin);\n"
+            . "\$resolvedSelf = realpath(__FILE__);\n"
+            . "if (\$resolvedBin !== false && \$resolvedSelf !== false && \$resolvedBin === \$resolvedSelf) {\n"
+            . "    fwrite(STDERR, \"GEMVC vendor binary resolves to the local wrapper (refusing self-recursion)\\n\");\n"
             . "    exit(1);\n"
             . "}\n"
             . "require \$bin;\n";
@@ -453,6 +460,12 @@ trait GlobalCommandInstallerTrait
     /**
      * Production PATH lookup via `command -v gemvc`.
      *
+     * Exit classification (F-70):
+     * - shell probe / proc_open failure → failed
+     * - exit 0 + non-empty path → found
+     * - exit 1 + empty stdout → verified absent (command -v not-found)
+     * - any other exit / unexpected output → failed (do not install)
+     *
      * @return array{status: 'absent'|'found'|'failed', path: ?string}
      */
     protected function runPathCommandDiscovery(): array
@@ -461,15 +474,76 @@ trait GlobalCommandInstallerTrait
             return ['status' => 'absent', 'path' => null];
         }
 
+        $env = $this->pathLookupEnvironment();
+        $shell = $this->pathDiscoveryShellExecutable();
+        if ($shell === '') {
+            return ['status' => 'failed', 'path' => null];
+        }
+        // Absolute shell paths must exist; bare names (e.g. "sh") are resolved via PATH by proc_open.
+        if (str_starts_with($shell, '/') && !is_file($shell) && !is_link($shell)) {
+            return ['status' => 'failed', 'path' => null];
+        }
+
+        // Validate the shell can execute before trusting command -v results.
+        $probe = $this->runPathDiscoveryProcess($shell, 'exit 0', $env);
+        if ($probe === null || $probe['code'] !== 0) {
+            return ['status' => 'failed', 'path' => null];
+        }
+
+        $result = $this->runPathDiscoveryProcess($shell, 'command -v gemvc', $env);
+        if ($result === null) {
+            return ['status' => 'failed', 'path' => null];
+        }
+
+        $code = $result['code'];
+        $path = trim($result['stdout']);
+
+        if ($code === 0) {
+            if ($path === '') {
+                return ['status' => 'failed', 'path' => null];
+            }
+
+            return ['status' => 'found', 'path' => $path];
+        }
+
+        // POSIX shells typically return 1 from `command -v` when the name is not found.
+        if ($code === 1 && $path === '') {
+            return ['status' => 'absent', 'path' => null];
+        }
+
+        return ['status' => 'failed', 'path' => null];
+    }
+
+    /**
+     * Shell used for PATH discovery (absolute path preferred).
+     *
+     * @internal Test seam
+     */
+    protected function pathDiscoveryShellExecutable(): string
+    {
+        foreach (['/bin/sh', '/usr/bin/sh'] as $candidate) {
+            if (is_file($candidate) || is_link($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return 'sh';
+    }
+
+    /**
+     * @param array<string, string>|null $env
+     * @return array{code: int, stdout: string}|null null when the process could not be started
+     */
+    private function runPathDiscoveryProcess(string $shell, string $script, ?array $env): ?array
+    {
         $nullDevice = '/dev/null';
         $descriptors = [
             0 => ['pipe', 'r'],
             1 => ['pipe', 'w'],
             2 => ['file', $nullDevice, 'w'],
         ];
-        $env = $this->pathLookupEnvironment();
         $proc = @proc_open(
-            ['sh', '-c', 'command -v gemvc'],
+            [$shell, '-c', $script],
             $descriptors,
             $pipes,
             null,
@@ -477,26 +551,22 @@ trait GlobalCommandInstallerTrait
             ['bypass_shell' => true]
         );
         if (!is_resource($proc)) {
-            return ['status' => 'failed', 'path' => null];
+            return null;
         }
         fclose($pipes[0]);
         $out = stream_get_contents($pipes[1]);
         fclose($pipes[1]);
+        $status = proc_get_status($proc);
         $code = proc_close($proc);
-
-        // command -v returns non-zero when not found — that is confirmed absence.
-        if ($code !== 0) {
-            return ['status' => 'absent', 'path' => null];
+        // Prefer exitcode captured while the process was still known stopped.
+        if ($status['running'] === false && $status['exitcode'] !== -1) {
+            $code = $status['exitcode'];
         }
         if (!is_string($out)) {
-            return ['status' => 'failed', 'path' => null];
-        }
-        $path = trim($out);
-        if ($path === '') {
-            return ['status' => 'failed', 'path' => null];
+            return null;
         }
 
-        return ['status' => 'found', 'path' => $path];
+        return ['code' => $code, 'stdout' => $out];
     }
 
     /**
