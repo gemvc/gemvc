@@ -19,7 +19,6 @@ use ReflectionNamedType;
  * and response examples ({@see \Gemvc\Core\Documentation\ResponseExampleResolver} + {@see DocumentableResponseInterface}).
  *
  * @deprecated since 5.20.0 Install `gemvc/documentation` (`Gemvc\Documentation\ApiDocGenerator`) for standalone auto-documentation with OpenAPI 3.1 and Postman 2.1 export. Kept in 5.x for backward compatibility.
- * @template T of object
  */
 class ApiDocGenerator
 {
@@ -134,14 +133,16 @@ class ApiDocGenerator
             return;
         }
 
-        /** @var class-string<T> $className */
-        $reflection = new ReflectionClass($className);
-
-        if ($reflection->isAbstract() || $reflection->isInterface() || $reflection->isTrait()) {
+        // Narrow via the class name before reflecting so helpers receive ReflectionClass<ApiService>
+        // (ReflectionClass is invariant; isSubclassOf() narrowing to ApiService&T breaks @param ReflectionClass<T>).
+        if (!is_subclass_of($className, ApiService::class)) {
             return;
         }
 
-        if (!$reflection->isSubclassOf(ApiService::class)) {
+        /** @var class-string<ApiService> $className */
+        $reflection = new ReflectionClass($className);
+
+        if ($reflection->isAbstract() || $reflection->isInterface() || $reflection->isTrait()) {
             return;
         }
 
@@ -158,7 +159,7 @@ class ApiDocGenerator
     }
 
     /**
-     * @param ReflectionClass<T> $reflection
+     * @param ReflectionClass<ApiService> $reflection
      */
     private function isHidden(ReflectionClass $reflection): bool
     {
@@ -190,7 +191,7 @@ class ApiDocGenerator
     }
 
     /**
-     * @param ReflectionClass<T> $reflection
+     * @param ReflectionClass<ApiService> $reflection
      * @return array<string, array{
      *     method: string,
      *     url: string,
@@ -234,7 +235,7 @@ class ApiDocGenerator
     }
 
     /**
-     * @param ReflectionClass<T> $class
+     * @param ReflectionClass<ApiService> $class
      * @return array{
      *     method: string,
      *     url: string,
@@ -367,9 +368,8 @@ class ApiDocGenerator
             $rawInferred = ResponseExampleResolver::inferRawPayload($class->getName(), $method->getName());
             $mockData = $rawInferred ?? [];
         } else {
-            $mockData = method_exists($class->getName(), 'mockResponse')
-                ? $class->getName()::mockResponse($method->getName())
-                : [];
+            // ApiService always defines mockResponse(); subclasses may override it.
+            $mockData = $class->getName()::mockResponse($method->getName());
         }
 
         $docSpec = $this->resolveDocumentableResponseSpec($method, $mockData);
@@ -382,7 +382,7 @@ class ApiDocGenerator
             if ($docSpec->headers !== []) {
                 $details['response_headers'] = $docSpec->headers;
             }
-        } elseif (method_exists($class->getName(), 'mockResponse')) {
+        } else {
             $encoded = json_encode($mockData, JSON_PRETTY_PRINT);
             $details['response'] = $encoded === false ? '{}' : $encoded;
         }
@@ -391,14 +391,10 @@ class ApiDocGenerator
     }
 
     /**
-     * @param ReflectionClass<T> $class
+     * @param ReflectionClass<ApiService> $class
      */
     private function hasUserMockResponseOverride(ReflectionClass $class): bool
     {
-        if (!$class->hasMethod('mockResponse')) {
-            return false;
-        }
-
         $declaring = $class->getMethod('mockResponse')->getDeclaringClass()->getName();
         return !in_array($declaring, self::FRAMEWORK_SERVICE_CLASSES, true);
     }
@@ -616,7 +612,7 @@ class ApiDocGenerator
     }
 
     /**
-     * @param ReflectionClass<T> $reflection
+     * @param ReflectionClass<ApiService> $reflection
      */
     private function getClassDocComment(ReflectionClass $reflection): string
     {

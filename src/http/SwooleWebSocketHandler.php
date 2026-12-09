@@ -730,7 +730,9 @@ class SwooleWebSocketHandler
      */
     private function removeConnectionFromRedis(int $fd): void
     {
-        if (!$this->redis) {
+        // Local binding: later helper calls are impure and PHPStan cannot prove $this->redis stays non-null.
+        $redis = $this->redis;
+        if ($redis === null) {
             return;
         }
 
@@ -744,11 +746,11 @@ class SwooleWebSocketHandler
 
         // Delete connection data
         $key = $this->redisPrefix . 'connection:' . $fd;
-        $this->redis->del($key);
+        $redis->del($key);
 
         // Clean up rate limit data
         $rateKey = $this->redisPrefix . 'rate:' . $fd;
-        $this->redis->del($rateKey);
+        $redis->del($rateKey);
     }
 
     /**

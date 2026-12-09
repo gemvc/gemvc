@@ -275,6 +275,27 @@ class RateLimiterTest extends TestCase
         $this->assertFalse(RateLimiter::isBlocked($key));
     }
 
+    /**
+     * Regression: block() after a single forced write failure must still store the block.
+     * recoverFromFullCache() clears counters/blocks but keeps the in-memory store allocated,
+     * so the write path must not rely on a redundant memoryStore !== null re-check.
+     */
+    public function testBlockAfterSingleForcedWriteFailureStillStoresBlock(): void
+    {
+        $key = 'ip:block-retry-' . uniqid('', true);
+        RateLimiter::forceWriteFailuresForTests(1);
+        RateLimiter::block($key, 60);
+        $this->assertTrue(RateLimiter::isBlocked($key));
+    }
+
+    public function testBlockWithTwoForcedWriteFailuresSkipsStore(): void
+    {
+        $key = 'ip:block-deny-' . uniqid('', true);
+        RateLimiter::forceWriteFailuresForTests(2);
+        RateLimiter::block($key, 60);
+        $this->assertFalse(RateLimiter::isBlocked($key));
+    }
+
     public function testRequireRateLimitOnApiServiceThrowsOnExceed(): void
     {
         $service = new RateLimitMethodGuardedApiService($this->request);

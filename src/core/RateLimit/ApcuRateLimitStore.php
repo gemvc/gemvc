@@ -139,6 +139,7 @@ final class ApcuRateLimitStore implements RateLimitStoreInterface
 
         if ($this->memoryStore !== null) {
             if ($this->consumeForcedWriteFailure()) {
+                // recoverFromFullCache() clears counters/blocks but keeps the in-memory store allocated.
                 $this->recoverFromFullCache();
                 if ($this->forcedWriteFailures > 0) {
                     $this->forcedWriteFailures--;
@@ -146,9 +147,7 @@ final class ApcuRateLimitStore implements RateLimitStoreInterface
                     return;
                 }
             }
-            if ($this->memoryStore !== null) {
-                $this->memoryStore['blocks'][$bucketKey] = time() + $seconds;
-            }
+            $this->memoryStore['blocks'][$bucketKey] = time() + $seconds;
             return;
         }
 
