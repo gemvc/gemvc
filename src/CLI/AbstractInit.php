@@ -261,6 +261,8 @@ abstract class AbstractInit extends Command
             },
             $this->basePath,
         );
+        // F-116: mandatory template preflight after helpers exist, before scaffold mutations.
+        $this->assertMandatoryScaffoldPreflight();
     }
 
     /**
@@ -492,13 +494,8 @@ abstract class AbstractInit extends Command
      */
     protected function copyAppIndexFile(): void
     {
-        // Get common directory path
+        // Templates load only from the verified library package root (F-12).
         $commonPath = $this->packagePath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'common';
-        
-        // Try Composer package path with package name from property
-        if (!is_dir($commonPath)) {
-            $commonPath = dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'common';
-        }
         
         // Try both appIndex.php (lowercase) and AppIndex.php (capital A) for compatibility
         $sourceFile = $commonPath . DIRECTORY_SEPARATOR . 'appIndex.php';
@@ -521,54 +518,45 @@ abstract class AbstractInit extends Command
     }
     
     /**
-     * Find the startup template path
-     * 
+     * Find the startup template path under the verified library package root (F-12).
+     *
      * @return string
      * @throws \RuntimeException
      */
     protected function findStartupPath(): string
     {
+        $directoryName = $this->resolveStartupDirectoryName();
+        $path = $this->packagePath
+            . DIRECTORY_SEPARATOR . 'src'
+            . DIRECTORY_SEPARATOR . 'startup'
+            . DIRECTORY_SEPARATOR . $directoryName;
+
+        if (is_dir($path) && is_readable($path)) {
+            $this->info("Found {$directoryName} startup directory: {$path}");
+
+            return $path;
+        }
+
+        throw new \RuntimeException(
+            "Startup directory not found for {$directoryName} under verified package path: {$path}"
+        );
+    }
+
+    /**
+     * Map runtime webserver type to src/startup/{directory} name.
+     */
+    protected function resolveStartupDirectoryName(): string
+    {
         $webserverType = strtolower($this->getWebserverType());
-        
-        // Map webserver type to directory name (OpenSwoole -> swoole)
         $webserverTypeMap = [
             'openswoole' => 'swoole',
+            'swoole' => 'swoole',
             'nginx' => 'nginx',
             'apache' => 'apache',
             'frankenphp' => 'frankenphp',
         ];
-        $directoryName = $webserverTypeMap[$webserverType] ?? $webserverType;
-        
-        // Try webserver-specific startup path first
-        $webserverSpecificPaths = [
-            $this->packagePath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . $directoryName,
-            // Also try with package name from property
-            dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . $directoryName
-        ];
-        
-        foreach ($webserverSpecificPaths as $path) {
-            if (is_dir($path)) {
-                $this->info("Found {$directoryName} startup directory: {$path}");
-                return $path;
-            }
-        }
-        
-        // Fallback to old structure
-        $fallbackPaths = [
-            $this->packagePath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup',
-            $this->packagePath . DIRECTORY_SEPARATOR . 'startup',
-            dirname(dirname(dirname(__DIR__))) . DIRECTORY_SEPARATOR . 'startup',
-            dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup'
-        ];
-        
-        foreach ($fallbackPaths as $path) {
-            if (is_dir($path)) {
-                $this->info("Found fallback startup directory: {$path}");
-                return $path;
-            }
-        }
-        
-        throw new \RuntimeException("Startup directory not found for {$directoryName}. Tried: " . implode(", ", array_merge($webserverSpecificPaths, $fallbackPaths)));
+
+        return $webserverTypeMap[$webserverType] ?? $webserverType;
     }
     
     /**
@@ -579,11 +567,6 @@ abstract class AbstractInit extends Command
     protected function copyCommonFiles(): void
     {
         $commonPath = $this->packagePath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'common';
-        
-        // Try Composer package path with package name from property
-        if (!is_dir($commonPath)) {
-            $commonPath = dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'common';
-        }
         
         if (!is_dir($commonPath)) {
             $this->warning("Common directory not found: {$commonPath}");
@@ -624,11 +607,6 @@ abstract class AbstractInit extends Command
     {
         // Init example files are always in common directory (cross-platform)
         $commonPath = $this->packagePath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'common';
-        
-        // Try Composer package path with package name from property
-        if (!is_dir($commonPath)) {
-            $commonPath = dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup' . DIRECTORY_SEPARATOR . 'common';
-        }
         
         $initExampleDir = $commonPath . DIRECTORY_SEPARATOR . 'init_example';
         if (!is_dir($initExampleDir)) {
@@ -1403,38 +1381,255 @@ abstract class AbstractInit extends Command
     
     
     /**
-     * Determine package path
-     * 
-     * @return string
+     * Determine the verified gemvc/library package root used for startup templates (F-12).
+     *
+     * Distinguishes package root from project root / CWD. Does not chdir.
+     * Authoritative candidates: loaded AbstractInit source location and, when available,
+     * Composer InstalledVersions::getInstallPath('gemvc/library'). Identity requires
+     * composer.json name gemvc/library plus usable src/startup templates — not src/startup alone.
+     *
+     * @return string Canonical absolute package root
+     * @throws \RuntimeException When no trustworthy path exists or authoritative sources conflict
      */
     protected function determinePackagePath(): string
     {
-        // First, try to detect if we're running from a Composer package installation
-        $composerPath = dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName;
-        
-        if (is_dir($composerPath . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup')) {
-            $this->info("Using Composer package path: {$composerPath}");
-            return $composerPath;
+        $candidates = $this->collectLibraryPackagePathCandidates();
+        if ($candidates === []) {
+            throw new \RuntimeException(
+                'Unable to resolve a trustworthy gemvc/library package path for startup templates. '
+                . 'Install gemvc/library and ensure its src/startup templates are present.'
+            );
         }
-        
-        // Fallback to development paths
-        $devPaths = [
-            dirname(dirname(dirname(__DIR__))),
-            dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . 'library',
-            dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . 'framework',
-            dirname(dirname(dirname(dirname(__DIR__)))) . DIRECTORY_SEPARATOR . 'gemvc' . DIRECTORY_SEPARATOR . $this->packageName
-        ];
-        
-        foreach ($devPaths as $path) {
-            if (file_exists($path . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup')) {
-                $this->info("Using development package path: {$path}");
-                return $path;
+
+        // F-114: every present authoritative candidate must verify; do not silently drop invalids.
+        $verifiedRoots = [];
+        foreach ($candidates as $candidate) {
+            $root = $this->verifyLibraryPackageRoot($candidate);
+            if ($root === null) {
+                throw new \RuntimeException(
+                    'Authoritative gemvc/library package candidate is invalid or unusable: ' . $candidate
+                );
+            }
+            $verifiedRoots[$root] = true;
+        }
+
+        if (count($verifiedRoots) > 1) {
+            throw new \RuntimeException(
+                'Conflicting gemvc/library package roots resolved from authoritative sources: '
+                . implode(', ', array_keys($verifiedRoots))
+            );
+        }
+
+        /** @var non-empty-string $root */
+        $root = array_key_first($verifiedRoots);
+        $this->assertStartupTemplatesUsable($root);
+        $this->info("Using library package path: {$root}");
+
+        return $root;
+    }
+
+    /**
+     * Authoritative candidate roots for gemvc/library (may include path aliases).
+     *
+     * Absent optional Composer metadata is omitted. Present paths are returned for verification;
+     * invalid present candidates must fail in {@see determinePackagePath()} (F-114).
+     *
+     * @return list<string>
+     */
+    protected function collectLibraryPackagePathCandidates(): array
+    {
+        $candidates = [];
+
+        $loadedFile = (new \ReflectionClass(AbstractInit::class))->getFileName();
+        if ($loadedFile !== false) {
+            // src/CLI/AbstractInit.php → package root
+            $candidates[] = dirname($loadedFile, 3);
+        }
+
+        if (class_exists(\Composer\InstalledVersions::class)) {
+            try {
+                $installed = \Composer\InstalledVersions::getInstallPath('gemvc/library');
+                if (is_string($installed) && $installed !== '') {
+                    $candidates[] = $installed;
+                }
+                // null install_path (replaced/provided/metapackage) = absent optional metadata.
+            } catch (\OutOfBoundsException) {
+                // Package not installed in this Composer context — optional metadata absent.
             }
         }
-        
-        $currentDir = dirname(dirname(dirname(__FILE__)));
-        $this->warning("Using fallback package path: {$currentDir}");
-        return $currentDir;
+
+        return array_values(array_unique($candidates));
+    }
+
+    /**
+     * Validate a candidate directory as gemvc/library (composer.json name + contained startup tree).
+     *
+     * @return non-empty-string|null Canonical real path, or null when not a verified library root
+     */
+    protected function verifyLibraryPackageRoot(string $path): ?string
+    {
+        if ($path === '') {
+            return null;
+        }
+
+        $real = realpath($path);
+        if ($real === false || !is_dir($real)) {
+            return null;
+        }
+
+        $composerFile = $real . DIRECTORY_SEPARATOR . 'composer.json';
+        if (!is_file($composerFile) || !is_readable($composerFile)) {
+            return null;
+        }
+
+        $raw = file_get_contents($composerFile);
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || ($decoded['name'] ?? null) !== 'gemvc/library') {
+            return null;
+        }
+
+        $startup = $real . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'startup';
+        if (!$this->isContainedReadableDirectory($startup, $real)) {
+            return null;
+        }
+
+        return $real;
+    }
+
+    /**
+     * Ensure runtime-specific and common startup dirs are usable and contained (F-115).
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertStartupTemplatesUsable(string $packageRoot): void
+    {
+        $directoryName = $this->resolveStartupDirectoryName();
+        $startupRoot = $packageRoot
+            . DIRECTORY_SEPARATOR . 'src'
+            . DIRECTORY_SEPARATOR . 'startup';
+        $specific = $startupRoot . DIRECTORY_SEPARATOR . $directoryName;
+        $common = $startupRoot . DIRECTORY_SEPARATOR . 'common';
+
+        if (!$this->isContainedReadableDirectory($startupRoot, $packageRoot)) {
+            throw new \RuntimeException(
+                "Required startup template directory missing, unreadable, or escapes package root: {$startupRoot}"
+            );
+        }
+        if (!$this->isContainedReadableDirectory($specific, $packageRoot)) {
+            throw new \RuntimeException(
+                "Required startup template directory missing, unreadable, or escapes package root: {$specific}"
+            );
+        }
+        if (!$this->isContainedReadableDirectory($common, $packageRoot)) {
+            throw new \RuntimeException(
+                "Required common startup template directory missing, unreadable, or escapes package root: {$common}"
+            );
+        }
+    }
+
+    /**
+     * F-116: before mutations, mandatory index.php must have a usable contained source
+     * or an already usable destination (Phase 2 preservation policy).
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertMandatoryScaffoldPreflight(): void
+    {
+        if ($this->packagePath === '' || $this->basePath === '') {
+            throw new \RuntimeException('Package path and project root must be resolved before scaffold preflight');
+        }
+
+        $source = $this->packagePath
+            . DIRECTORY_SEPARATOR . 'src'
+            . DIRECTORY_SEPARATOR . 'startup'
+            . DIRECTORY_SEPARATOR . $this->resolveStartupDirectoryName()
+            . DIRECTORY_SEPARATOR . 'index.php';
+        $destination = $this->basePath . DIRECTORY_SEPARATOR . 'index.php';
+
+        // Escaping / unsafe source path must fail even when a destination exists.
+        if ((file_exists($source) || is_link($source)) && !$this->isUsableContainedPackageSourceFile($source, $this->packagePath)) {
+            throw new \RuntimeException(
+                'Mandatory scaffold source for index.php is unsafe, unreadable, or escapes the verified package root: '
+                . $source
+            );
+        }
+
+        if ($this->isUsableContainedPackageSourceFile($source, $this->packagePath)) {
+            return;
+        }
+
+        // Mirror copyScaffoldFile(): missing mandatory source is allowed only with usable destination.
+        if ($this->isUsableRequiredArtifact($destination)) {
+            $this->warning('Required scaffold source missing for index.php; keeping existing destination');
+
+            return;
+        }
+
+        throw new \RuntimeException(
+            'Mandatory scaffold source missing for index.php and no usable destination exists at ' . $destination
+        );
+    }
+
+    /**
+     * True when $path resolves to a readable directory strictly inside $packageRoot (F-115).
+     */
+    protected function isContainedReadableDirectory(string $path, string $packageRoot): bool
+    {
+        if ($path === '' || $packageRoot === '') {
+            return false;
+        }
+        if (str_contains($path, "\0") || str_contains($packageRoot, "\0")) {
+            return false;
+        }
+
+        $root = realpath($packageRoot);
+        if ($root === false || !is_dir($root)) {
+            return false;
+        }
+
+        $resolved = realpath($path);
+        if ($resolved === false || !is_dir($resolved) || !is_readable($resolved)) {
+            return false;
+        }
+
+        return $this->isCanonicalPathInsideRoot($resolved, $root);
+    }
+
+    /**
+     * Usable mandatory/optional template source file contained in the verified package root.
+     * Matches {@see copyScaffoldFile()} source rules: regular file, not a symlink, readable, non-empty.
+     */
+    protected function isUsableContainedPackageSourceFile(string $path, string $packageRoot): bool
+    {
+        if ($path === '' || is_link($path) || !is_file($path) || !is_readable($path)) {
+            return false;
+        }
+
+        $root = realpath($packageRoot);
+        $resolved = realpath($path);
+        if ($root === false || $resolved === false) {
+            return false;
+        }
+        if (!$this->isCanonicalPathInsideRoot($resolved, $root)) {
+            return false;
+        }
+
+        $content = file_get_contents($resolved);
+
+        return $content !== false && $content !== '';
+    }
+
+    /**
+     * Path-boundary check on already-canonical absolute paths.
+     */
+    protected function isCanonicalPathInsideRoot(string $resolvedPath, string $canonicalRoot): bool
+    {
+        return $resolvedPath === $canonicalRoot
+            || str_starts_with($resolvedPath, $canonicalRoot . DIRECTORY_SEPARATOR);
     }
     
     /**

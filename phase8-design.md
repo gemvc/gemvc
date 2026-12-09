@@ -1,8 +1,8 @@
 # GEMVC Phase 8 — Final CLI Audit Investigation & Design
 
 **Mode:** Living Phase 8 design tracker.  
-**Date:** 2026-12-09 (updated after Phase 8b.1 / F-13 implementation)  
-**Status:** Phase 0–7 **CLOSED**. Phase 8a.1 (F-60) **CLOSED**. Phase 8a.2 (F-97 / F-104–F-113) **CLOSED** and pushed. Phase 8b.1 (F-13) **implemented; awaiting approval** (no F-13 commit/push).
+**Date:** 2026-12-10 (updated after Phase 8b.2 / F-12 implementation)  
+**Status:** Phase 0–7 **CLOSED**. F-60 **CLOSED**. F-97 / F-104–F-113 **CLOSED**. F-13 **CLOSED** (pushed). Phase 8b.2 (F-12 + F-114–F-116) **conditionally approved corrections complete; local commit pending push approval**.
 
 ---
 
@@ -12,11 +12,11 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 
 | Finding | Disposition | Implement in Phase 8? |
 |---------|-------------|------------------------|
-| **F-60** MySQL identifier safety | **CLOSED** — cli-dev `7de4efa` on GitHub | Done (8a.1) |
-| **F-97** Project root / autoload | **CLOSED** — library `24e116d` on GitHub | Done (8a.2) |
-| **F-11** Legacy setup commands | **Dead `setup` + undocumented `init:*` bypass** | Docs + optional cleanup/alias — **8b** (not started) |
-| **F-12** Package path resolution | **Obsolete naming + soft fallback**; usually works | Narrow fail-closed hardening — **8b** (not started) |
-| **F-13** Duplicate `CommandCategories` | **8b.1 conditional approval closed** — local commits; published 5.21.2 combo A verified; await push approval | **8b.1** |
+| **F-60** MySQL identifier safety | **CLOSED** — cli-dev on GitHub | Done (8a.1) |
+| **F-97** Project root / autoload | **CLOSED** — library on GitHub | Done (8a.2) |
+| **F-11** Legacy setup commands | **Dead `setup` + undocumented `init:*` bypass** | Docs + optional cleanup/alias — **8b** (pending) |
+| **F-12** Package path resolution | **8b.2 corrections (F-114–F-116) complete** — local commit; await push approval | **8b.2** |
+| **F-13** Duplicate `CommandCategories` | **CLOSED** — cli-dev `fa5f304` + library `febbe94` on GitHub | Done (8b.1) |
 | **F-02** Hard-exit semantics | **Partially resolved**; nest gaps include `DbConnect`/`DbInit`/`DbMigrate`/`SetAdmin` | Local nestable hygiene only; **no cli-base change** — **8c** |
 | **F-06** Installation rollback | **Intentional policy** (preserve + guide; no transactional FS) | Docs / recovery messaging only — **8c** |
 
@@ -31,31 +31,32 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/gemvc` |
-| **Approved / GitHub HEAD** | `24e116d1ce7e33795f593cb3e9fa5e701d8ae6ec` |
-| Message | `fix(cli): resolve and validate project identity before command execution` |
-| PHPUnit (Phase 8b.1 validation, independent) | **2124 tests, 5961 assertions, 3 skipped** |
-| PHPUnit (WT cli-dev bootstrap) | **2124 tests, 5963 assertions, 3 skipped** |
+| **Approved / GitHub HEAD** | `febbe9468b3f8780de59b2105ac4be3bafd3c252` |
+| Message | `test(cli): verify command categories ownership across package installations` |
+| PHPUnit (Phase 8b.2 final, independent) | **2150 tests, 6094 assertions, 3 skipped** |
+| PHPUnit (WT cli-dev bootstrap) | **2150 tests, 6096 assertions, 3 skipped** |
 | Explicit `bin/gemvc` PHPStan level 9 | **OK — zero diagnostics** |
-| `src` PHPStan level 9 | **2 pre-existing diagnostics** (separate release items; not F-13) |
+| `src` PHPStan level 9 | **2 pre-existing diagnostics** (separate release items) |
 
 ### CLI-dev (`gemvc/cli-dev`)
 
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/cli-dev` |
-| **Approved / GitHub HEAD** | `7de4efa5795be61690af5ae020ebb5638e834ceb` |
-| Message | `fix(db): safely quote database identifiers and detect creation failures` |
-| PHPUnit (Phase 8b.1 with F-13 WT) | **436 tests, 1148 assertions, 7 skipped** |
-| PHPStan (cleared cache) | **OK — zero diagnostics** |
+| **Approved / GitHub HEAD** | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
+| Message | `fix(cli): eliminate duplicate command categories class ownership` |
+| PHPUnit (approved baseline) | **436 tests, 1148 assertions, 7 skipped** |
+| PHPStan | **OK — zero diagnostics** |
+| Semver for F-13 | **Deferred** until release review (no version bump) |
 
-### GitHub synchronization (2026-12-09, post–F-97 push)
+### GitHub synchronization (2026-12-10, post–F-13 push)
 
 | Repo | Remote `origin/main` |
 |------|----------------------|
-| `gemvc/cli-dev` | `7de4efa5795be61690af5ae020ebb5638e834ceb` (F-60; F-13 **not** pushed) |
-| `gemvc/gemvc` (library) | `24e116d1ce7e33795f593cb3e9fa5e701d8ae6ec` (F-97 synced) |
+| `gemvc/cli-dev` | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
+| `gemvc/gemvc` (library) | `febbe9468b3f8780de59b2105ac4be3bafd3c252` |
 
-Normal `git push origin main` only for F-97. No force, tags, or Packagist publish. **No F-13 push.**
+Normal `git push origin main` only for F-13. No force, tags, or Packagist publish. **No F-12 push.**
 
 ### Cross-package
 
@@ -63,14 +64,15 @@ Normal `git push origin main` only for F-97. No force, tags, or Packagist publis
 |------|-------|
 | WT cli-dev prepend | `GEMVC_CLI_DEV_SRC` / `phase5_library_phpunit_bootstrap.php` |
 | `DbInit` origin under WT | `/Users/ali/projects/cli-dev/src/Commands/DbInit.php` |
-| `CommandCategories` origin | `/Users/ali/projects/gemvc/src/CLI/CommandCategories.php` (**library-owned**; F-13 removes cli-dev duplicate) |
-| Cli-dev categories (post–F-13) | `Gemvc\CLI\DevCommandCategories` |
+| `CommandCategories` origin | library-owned `Gemvc\CLI\CommandCategories` |
+| Cli-dev categories | `Gemvc\CLI\DevCommandCategories` |
+| Package path (F-12) | Verified `gemvc/library` root via AbstractInit source + InstalledVersions |
 
-### Working-tree status (Phase 8b.1)
+### Working-tree status (Phase 8b.2)
 
-**Library:** `24e116d` matches `origin/main`. Uncommitted F-13 regression tests + phase8b1 review artifacts only (production `CommandCategories` unchanged).  
-**CLI-dev:** `7de4efa` matches `origin/main`. Uncommitted F-13 rename to `DevCommandCategories` + tests/docs.  
-**Phase 8b.1:** stop for external approval; no F-13 commit/push.
+**Library:** `febbe94` was synced; F-12 final corrections committed locally (ahead of origin until push approval).  
+**CLI-dev:** `fa5f304` matches `origin/main` (no F-12 changes).  
+**Phase 8b.2:** local commit only; no push/tag/release.
 
 ---
 
@@ -81,8 +83,8 @@ Normal `git push origin main` only for F-97. No force, tags, or Packagist publis
 | F-60 | **CLOSED** (quoting + validation + PDO false; pushed) | Was High | cli-dev | 8a.1 done |
 | F-97 | **CLOSED** (project identity / autoload; pushed `24e116d`) | Was High | library | 8a.2 done |
 | F-11 | Dead `setup`; `init:*` skips `InitProject` validation | Medium | library | 8b (pending) |
-| F-12 | Obsolete path assumptions; fallback usually correct | Medium | library | 8b (pending) |
-| F-13 | **8b.1 accepted (conditional)** — local commits; no push yet | Was Medium→High | both (coordinated) | **8b.1** |
+| F-12 | **8b.2 + F-114–F-116** — local commit; await push | Was Medium | library | **8b.2** |
+| F-13 | **CLOSED** (pushed `fa5f304` / `febbe94`) | Was Medium→High | both | 8b.1 done |
 | F-02 | cli-base contract + residual nestable call sites (`DbConnect`, etc.) | Medium (nested) | cli-dev + library; **not** cli-base | 8c |
 | F-06 | Intentional product policy | Info | library (docs/messaging) | 8c |
 
@@ -456,11 +458,11 @@ Validate: cli-dev PHPUnit/PHPStan; library PHPUnit/PHPStan; WT cli-dev bootstrap
 
 ### Phase 8b — Package architecture
 
-1. **F-13** coordinated CommandCategories ownership — **8b.1 implemented; await approval / cli-dev publish**.  
-2. **F-12** package-path fail-closed — not started.  
+1. **F-13** coordinated CommandCategories ownership — **CLOSED** (pushed; cli-dev semver deferred).  
+2. **F-12** package-path fail-closed — **8b.2 implemented; await approval**.  
 3. **F-11** dead `setup` cleanup + docs — not started.
 
-Validate (F-13): help with both packages; Composer symlink/mirror; reverse order; WT bootstrap — see `phase8b1-validation.md`.
+Validate (F-12): see `phase8b2-validation.md`.
 
 ### Phase 8c — Contracts & guidance
 
@@ -501,9 +503,10 @@ Validate: nested admin/db tests; init failure message tests if touched.
 
 ### Remaining runtime / package-validation gates
 
-- **Publish corrected cli-dev** (F-13) so Packagist consumers leave combination B.  
-- Optional library release shipping F-13 regression tests.  
-- Packagist (non-path) install check for F-97 + F-13 after cli-dev publish.  
+- **Semantic-versioning decision for cli-dev F-13** (deferred; do not bump in-repo until release review).  
+- Packagist publish of corrected cli-dev so consumers leave locked 1.3.0 collision residual.  
+- Optional library release including F-13 tests + F-12 package-path fix (after approval).  
+- Packagist (non-path) install checks after publish.  
 - Windows wrapper / Composer launcher matrix.  
 - Live MySQL/PostgreSQL `db:init` on disposable instances only.  
 - Native Nginx / FrankenPHP / OpenSwoole smoke.  
