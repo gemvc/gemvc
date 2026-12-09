@@ -8,82 +8,53 @@ use Gemvc\CLI\AbstractInit;
 
 /**
  * Initialize a new GEMVC Nginx project
- * 
- * This command sets up a new project specifically configured for Nginx,
- * including nginx.conf, public directory structure, and Nginx-specific configurations.
- * 
- * Extends AbstractInit to leverage shared initialization functionality while
- * providing Nginx-specific implementations.
- * 
+ *
+ * Root entrypoint architecture: project-root `index.php` + `nginx.conf`.
+ * Optional `public/` is for static assets only — not DocumentRoot; not created empty.
+ *
  * @package Gemvc\CLI\Commands
  */
 class InitNginx extends AbstractInit
 {
     /**
-     * Nginx-specific required directories
+     * @var array<string>
      */
-    private const NGINX_DIRECTORIES = [
-        'public'
-    ];
-    
+    private const NGINX_DIRECTORIES = [];
+
     /**
-     * Nginx-specific file mappings
-     * Maps source files to destination paths
-     * Note: appIndex.php is now handled centrally in AbstractInit::copyAppIndexFile()
+     * @var array<string, string>
      */
     private const NGINX_FILE_MAPPINGS = [];
-    
+
     /**
-     * Constructor - set Nginx package name
+     * @param array<int, mixed> $args
+     * @param array<string, mixed> $options
      */
     public function __construct(array $args = [], array $options = [])
     {
         parent::__construct($args, $options);
         $this->setPackageName('nginx');
     }
-    
-    /**
-     * Get the webserver type identifier
-     * 
-     * @return string
-     */
+
     protected function getWebserverType(): string
     {
         return 'Nginx';
     }
-    
+
     /**
-     * Get Nginx-specific required directories
-     * These directories are in addition to the base directories
-     * 
      * @return array<string>
      */
     protected function getWebserverSpecificDirectories(): array
     {
         return self::NGINX_DIRECTORIES;
     }
-    
-    /**
-     * Copy Nginx-specific files
-     * This includes:
-     * - index.php (Nginx bootstrap)
-     * - nginx.conf (URL rewriting rules)
-     * - Dockerfile, .gitignore, .dockerignore
-     * 
-     * Note: composer.json is merged via setupPsr4Autoload() (never template-copied)
-     * Note: appIndex.php is now copied centrally in AbstractInit::copyAppIndexFile()
-     * Note: .env is created by createEnvFile() method in AbstractInit
-     * 
-     * @return void
-     */
+
     protected function copyWebserverSpecificFiles(): void
     {
         $this->info("Copying Nginx-specific files...");
-        
+
         $startupPath = $this->findStartupPath();
-        
-        // Copy all Nginx files to project root
-        // composer.json is never copied (F-03): merge via setupPsr4Autoload() only.
+
         $filesToCopy = [
             'index.php',
             'nginx.conf',
@@ -91,70 +62,63 @@ class InitNginx extends AbstractInit
             '.gitignore',
             '.dockerignore',
         ];
-        
+
         foreach ($filesToCopy as $file) {
             $sourceFile = $startupPath . DIRECTORY_SEPARATOR . $file;
             $destFile = $this->basePath . DIRECTORY_SEPARATOR . $file;
             $required = ($file === 'index.php');
             $this->copyScaffoldFile($sourceFile, $destFile, $file, $required);
         }
-        
+
         $this->info("✓ Nginx files copied");
     }
-    
+
     /**
-     * Get Nginx-specific file mappings
-     * 
-     * Note: appIndex.php is now handled centrally in AbstractInit::copyAppIndexFile()
-     * 
      * @return array<string, string>
      */
     protected function getWebserverSpecificFileMappings(): array
     {
         return self::NGINX_FILE_MAPPINGS;
     }
-    
-    /**
-     * Get the default port number for Nginx
-     * 
-     * @return int
-     */
+
     protected function getDefaultPort(): int
     {
         return 80;
     }
-    
+
     /**
-     * Get the command to start Nginx server
-     * 
-     * @return string
+     * Primary host start guidance (not PHP built-in server).
+     * Generated nginx.conf sets root /var/www/html (project root in the gemvc/nginx image).
      */
     protected function getStartCommand(): string
     {
-        return 'php -S localhost:80 -t public';
+        return 'nginx -t && nginx -s reload  # use generated nginx.conf; root = project root';
     }
-    
+
     /**
-     * Get Nginx-specific additional instructions
-     * 
      * @return array<string>
      */
     protected function getAdditionalInstructions(): array
     {
         return [
-            "Document Root:",
-            " • All files are served from public/ directory",
-            " • Place your assets in public/assets/",
+            "Document root (required):",
+            " • Project root — index.php beside app/ (NOT public/)",
+            " • Optional public/ may hold static assets only; init does not create it",
+            " • Do not serve this tree with `php -S` (no nginx.conf enforcement)",
             "",
-            "URL Rewriting:",
-            " • nginx.conf configured for clean URLs",
-            " • All requests routed through index.php",
+            "Native Nginx + PHP-FPM:",
+            " • Install/adapt generated nginx.conf (root /var/www/html in container layout)",
+            " • Only /index.php is executable; other *.php are denied",
+            " • Conf denies app/, vendor/, database/, .git/, secrets",
+            " • Validate: nginx -t && nginx -s reload",
             "",
-            "Nginx Configuration:",
-            " • Configure nginx.conf for your server",
-            " • For production: sudo nginx -t (test config)",
-            " • For production: sudo nginx -s reload (reload config)"
+            "Docker (generated Dockerfile extends gemvc/nginx):",
+            " • WORKDIR/root: /var/www/html (= project root)",
+            " • $ docker compose up -d --build",
+            "",
+            "Existing installs:",
+            " • Init preserves customized nginx.conf — review deny rules after upgrades",
+            " • See docs/guides/installation.md migration notes for Phase 4 security",
         ];
     }
 }
-

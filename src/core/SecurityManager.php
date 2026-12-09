@@ -121,45 +121,83 @@ class SecurityManager
      */
     private function loadSecurityRules(): void
     {
+        // Private directories — matched as exact path or descendant only (not /application).
         $this->blockedPaths = [
             '/app',
-            '/vendor', 
+            '/vendor',
             '/bin',
             '/templates',
             '/config',
+            '/database',
             '/logs',
             '/storage',
-            '/.env',
-            '/.git'
+            '/.git',
         ];
 
         $this->blockedExtensions = [
-            '.php', '.env', '.ini', '.conf', '.config', 
-            '.log', '.sql', '.db', '.sqlite', '.md', 
-            '.txt', '.json', '.xml', '.yml', '.yaml'
+            '.php', '.phtml', '.phar', '.env', '.ini', '.conf', '.config',
+            '.log', '.sql', '.db', '.sqlite', '.sqlite3', '.md',
+            '.txt', '.json', '.xml', '.yml', '.yaml', '.lock',
+            '.bak', '.dist', '.htaccess', '.neon',
         ];
     }
 
     /**
-     * Check if path is in blocked paths list
+     * Reserved directories: exact path or a descendant (`/app`, `/app/…`).
+     * Environment files: `/.env`, `/.env.local`, `/.env.production`, …
+     * Installer artifacts: `.gemvc.bak` / `.gemvc.tmp*` path segments.
      */
     private function isBlockedPath(string $path): bool
     {
         foreach ($this->blockedPaths as $blockedPath) {
-            if (strpos($path, $blockedPath) === 0) {
+            if ($path === $blockedPath || str_starts_with($path, $blockedPath . '/')) {
                 return true;
             }
         }
+
+        $base = basename($path);
+        // /.env and variants (.env.local, .env.production) — not unrelated routes
+        if (preg_match('/^\.env(?:\..+)?$/i', $base) === 1) {
+            return true;
+        }
+
+        // Private runtime config filenames at repository root
+        $lowerBase = strtolower($base);
+        if (in_array($lowerBase, [
+            'nginx.conf',
+            'caddyfile',
+            'caddyfile.worker',
+            'dockerfile',
+            'composer.json',
+            'composer.lock',
+            'phpstan.neon',
+        ], true)) {
+            return true;
+        }
+
+        $lower = strtolower($path);
+        if (str_contains($lower, '.gemvc.bak')
+            || str_contains($lower, '.gemvc.tmp')) {
+            return true;
+        }
+
         return false;
     }
 
     /**
-     * Check if file has blocked extension
+     * Check if file has blocked extension (case-insensitive).
+     * Also treats `file.php/extra` PATH_INFO-style tails as PHP scripts.
      */
     private function isBlockedFile(string $path): bool
     {
+        $lower = strtolower($path);
+        foreach (['.php/', '.phtml/', '.phar/'] as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
         foreach ($this->blockedExtensions as $ext) {
-            if (str_ends_with(strtolower($path), $ext)) {
+            if (str_ends_with($lower, $ext)) {
                 return true;
             }
         }

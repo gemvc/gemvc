@@ -1,9 +1,29 @@
+# GEMVC Apache — project-root DocumentRoot (index.php beside app/).
+# Prerequisites: mod_rewrite enabled; AllowOverride All (or equivalent) so this file applies.
+# Fresh installs get these rules. Existing customized .htaccess is preserved by init.
+#
+# Confirmed: rewrite-based denies require mod_rewrite.
+# Configuration-dependent: without a PHP handler, .php may be served as static text unless
+# FilesMatch / server config also blocks; PreferDeny below covers common non-entrypoint scripts.
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    
+
     RewriteCond %{HTTP:Authorization} ^(.+)$
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-    
+
+    # Hidden paths (.git, .env*, etc.)
+    RewriteRule "(^|/)\." - [F,L]
+
+    # Installer backup / temp artifacts
+    RewriteRule "(^|/).*\.gemvc\.(bak|tmp)" - [F,L]
+    RewriteRule "(^|/).*gemvc\.tmp" - [F,L]
+
+    # Deny PHP/PHTML/PHAR except /index.php (case-insensitive; allow PATH_INFO on entrypoint)
+    RewriteCond %{REQUEST_URI} \.(php|phtml|phar)(/|$) [NC]
+    RewriteCond %{REQUEST_URI} !^/index\.php(/|$) [NC]
+    RewriteRule .* - [F,L]
+
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-l
@@ -14,10 +34,30 @@ Options -Indexes
 
 AddDefaultCharset UTF-8
 
-<FilesMatch "\.(env|htaccess|ini|log|sh|bak|json|lock)$">
+# Sensitive extensions (case-insensitive)
+<FilesMatch "(?i)\.(env|htaccess|ini|log|sh|bak|json|lock|sql|sqlite|sqlite3|yml|yaml|xml|md|dist|neon|conf)$">
     Require all denied
 </FilesMatch>
 
-# Deny access to app/, vendor/, bin/, config/, templates/ directories
-# Note: <Directory> is not allowed in .htaccess, using RedirectMatch instead
-RedirectMatch 403 ^/(app|vendor|bin|config|templates)/ 
+# Env file variants: .env, .env.local, .env.production, …
+<FilesMatch "(?i)^\\.env(\..+)?$">
+    Require all denied
+</FilesMatch>
+
+# Installer backup / temp filenames
+<FilesMatch "(?i)(\.gemvc\.bak|\.gemvc\.tmp.*|gemvc\.tmp)$">
+    Require all denied
+</FilesMatch>
+
+# Private runtime config filenames at DocumentRoot
+<FilesMatch "(?i)^(nginx\.conf|Caddyfile|Caddyfile\.worker|Dockerfile|composer\.json|composer\.lock|phpstan\.neon)$">
+    Require all denied
+</FilesMatch>
+
+# Block common alternate PHP script extensions as static/source disclosure
+<FilesMatch "(?i)\.(phtml|phar)$">
+    Require all denied
+</FilesMatch>
+
+# Private directories (directory itself and descendants)
+RedirectMatch 403 ^/(app|vendor|bin|config|templates|database|logs|storage)(/|$)

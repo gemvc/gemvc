@@ -42,9 +42,27 @@ php vendor/bin/gemvc init --frankenphp --db=sqlite --non-interactive
 
 
 This creates:
-- `app/api/`, `app/controller/`, `app/model/`, `app/table/`, `app/graphql/`, `app/mockResponse/`, `app/response_example/` (legacy), `bin/` (plus `public/` for Apache/Nginx/FrankenPHP)
-- Runtime entrypoint (`index.php`, `Dockerfile`, `Caddyfile` / `nginx.conf` / `.htaccess`, optional `docker-compose.yml`)
+- `app/api/`, `app/controller/`, `app/model/`, `app/table/`, `app/graphql/`, `app/mockResponse/`, `app/response_example/` (legacy), `bin/`
+- Root entrypoint `index.php` beside `app/` (OpenSwoole / Apache / Nginx / FrankenPHP classic). FrankenPHP also scaffolds `worker.php` + `Caddyfile.worker` for worker mode
+- Runtime config at project root (`.htaccess` / `nginx.conf` / `Caddyfile`, `Dockerfile`, optional `docker-compose.yml`)
 - `.env` configured for your chosen `DB_DRIVER` (`mysql`, `pgsql`, or `sqlite`)
+- Optional `public/` is **not** created empty; if you add it, use it for static assets only — DocumentRoot remains the project root
+
+**Do not** use `php -S` against the project root for Apache/Nginx/FrankenPHP — the built-in server does not enforce `.htaccess` / `nginx.conf` / Caddyfile denies. Prefer Docker (`docker compose up -d --build`) or a properly configured host webserver.
+
+### Phase 4 security migration (existing installs)
+
+Fresh inits receive hardened templates. **Existing** customized `.htaccess`, `nginx.conf`, `Caddyfile`, and `Caddyfile.worker` are preserved by init and are **not** auto-updated.
+
+Review and apply (as applicable):
+- Deny private dirs and descendants: `app/`, `vendor/`, `bin/`, `config/`, `templates/`, `database/`, `logs/`, `storage/`
+- Deny `/.git` / hidden paths and env variants (`.env`, `.env.local`, `.env.production`, …)
+- Deny installer artifacts (`.gemvc.bak`, `.gemvc.tmp*`)
+- Deny private runtime config files served as static (`nginx.conf`, `Caddyfile`, `Dockerfile`, `composer.json` / `.lock`, …)
+- Restrict direct PHP/PHTML/PHAR execution to the intended entrypoint (`/index.php` classic; `/worker.php` only as FrankenPHP worker entry — classic must not execute other scripts)
+- Nginx: pin `SCRIPT_FILENAME` to `$document_root/index.php` (`location = /index.php`); GEMVC routes via `REQUEST_URI`, not PATH_INFO
+- Confirm DocumentRoot / `root` / Caddy `root * .` is the **project root**, not `public/`
+- Apache prerequisites: `mod_rewrite` enabled and `AllowOverride All` (or equivalent) so `.htaccess` applies
 
 ---
 

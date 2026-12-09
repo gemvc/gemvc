@@ -1,4 +1,7 @@
-# Pin major FrankenPHP + PHP line. Classic by default; worker: use Caddyfile.worker — docs/guides/frankenphp.md
+# Pin major FrankenPHP + PHP line.
+# Document root = /app (project root). Optional public/ is assets only — not DocumentRoot.
+# Classic (default): Caddyfile + index.php
+# Worker (opt-in): replace config with Caddyfile.worker + worker.php — docs/guides/frankenphp.md
 FROM dunglas/frankenphp:1-php8.4-bookworm
 
 LABEL maintainer="GEMVC Developer"
@@ -7,9 +10,10 @@ LABEL maintainer="GEMVC Developer"
 # FOR PRODUCTION: Comment out or delete the following line
 ENV APP_ENV=dev
 ENV SERVER_NAME=:80
-# Classic mode (default). For worker mode uncomment:
-# ENV FRANKENPHP_CONFIG="worker ./worker.php"
-# And COPY/use Caddyfile.worker as /etc/frankenphp/Caddyfile
+# Classic mode (default) via COPY Caddyfile below.
+# Worker mode — pick ONE of:
+#   1) COPY Caddyfile.worker /etc/frankenphp/Caddyfile
+#   2) ENV FRANKENPHP_CONFIG="worker ./worker.php" (and matching Caddyfile worker block)
 
 WORKDIR /app
 
@@ -23,7 +27,6 @@ RUN install-php-extensions \
 
 COPY . .
 COPY Caddyfile /etc/frankenphp/Caddyfile
-# Older image layouts used /etc/frankenphp/Caddyfile — current dunglas/frankenphp uses /etc/frankenphp/Caddyfile
 
 RUN composer install --no-dev --optimize-autoloader \
 	&& chown -R www-data:www-data /app

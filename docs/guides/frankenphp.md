@@ -116,12 +116,19 @@ URLs stay **`/api/{Service}/{method}`** (not OpenSwoole’s section-only path wi
 
 | Denied | Response |
 |--------|----------|
-| `/app/*`, `/vendor/*`, `/bin/*`, `/config/*`, `/templates/*` | 403 |
-| `*.env`, `*.json`, `*.lock`, logs, bak, `.git*` | 404 |
+| `/app`, `/vendor`, `/bin`, `/config`, `/templates`, `/database`, `/logs`, `/storage` (exact + descendants) | 403 |
+| Env variants (`.env`, `.env.*`), `*.json`/`*.lock`, SQL/SQLite, installer `.gemvc.bak` / `.gemvc.tmp*`, `.git*`, private runtime configs | 404 |
+| Non-entrypoint PHP/PHTML/PHAR (`path_regexp` case-insensitive; before `php_server`) | 404 |
+
+Classic allows only `/index.php` (with PATH_INFO). Worker allows only `/worker.php`. `try_files` alone is **not** the PHP restriction — `@denied_php` is.
+
+Document root is the **project root** (`root * .`). Optional `public/` is static assets only — not DocumentRoot.
 
 Worker mode: same Caddy denies **plus** `SecurityManager::emitForbidden()` inside `FrankenPhpWorker` if a sensitive path reaches PHP.
 
-Never ship `.htaccess` expecting Caddy to honor it.
+Never ship `.htaccess` expecting Caddy to honor it. Existing customized Caddyfiles are preserved by `gemvc init` and are not auto-migrated — review deny rules after upgrades.
+
+**Live worker/classic compatibility** must be proven on a FrankenPHP runtime; unit tests alone do not certify production readiness. Validate Caddyfile syntax with `frankenphp validate --config Caddyfile` (or equivalent) when the binary is available.
 
 ---
 

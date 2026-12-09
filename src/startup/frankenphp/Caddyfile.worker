@@ -1,9 +1,8 @@
 # GEMVC FrankenPHP — WORKER MODE
-# Path protection: Caddyfile (primary) + SecurityManager in FrankenPhpWorker (defense-in-depth).
-# Never use .htaccess. Classic mode: use Caddyfile instead of this file.
-#
-# Switch: copy this over Caddyfile, or set FRANKENPHP_CONFIG / php_server worker block.
-# Docs: docs/guides/frankenphp.md
+# Path protection: Caddyfile (primary) + SecurityManager in FrankenPhpWorker.
+# Enable: frankenphp run --config Caddyfile.worker
+# Docker: copy this file over /etc/frankenphp/Caddyfile (classic remains default image config).
+# Existing customized Caddyfile.worker files are preserved by init — migrate denies manually.
 
 {
 	frankenphp
@@ -13,17 +12,27 @@
 	root * .
 	encode zstd br gzip
 
-	@denied_dirs path /app/* /vendor/* /bin/* /config/* /templates/*
+	@denied_dirs {
+		path /app /app/* /vendor /vendor/* /bin /bin/* /config /config/* /templates /templates/* /database /database/* /logs /logs/* /storage /storage/*
+	}
 	respond @denied_dirs 403
 
 	@denied_files {
-		path *.env *.htaccess *.ini *.log *.sh *.bak *.json *.lock
-		path /.env /.git*
+		path *.env *.env.* *.htaccess *.ini *.log *.sh *.bak *.json *.lock *.sql *.sqlite *.sqlite3 *.yml *.yaml *.xml *.md *.dist *.neon
+		path /.env /.env.* /.git /.git/*
+		path *.gemvc.bak *.gemvc.tmp* /*.gemvc.bak /*.gemvc.tmp*
+		path /nginx.conf /Caddyfile /Caddyfile.worker /Dockerfile /composer.json /composer.lock /phpstan.neon
 	}
 	respond @denied_files 404
 
+	# Worker entry only: deny other PHP/PHTML/PHAR URLs (case-insensitive). PATH_INFO on worker allowed.
+	@denied_php {
+		path_regexp denied_php (?i)\.(php|phtml|phar)(/|$)
+		not path_regexp allow_worker (?i)^/worker\.php(/|$)
+	}
+	respond @denied_php 404
+
 	php_server {
-		# All HTTP hits go to the long-lived worker (superglobals reset each request)
 		worker ./worker.php {
 			num {$FRANKENPHP_WORKER_NUM:2}
 			match *

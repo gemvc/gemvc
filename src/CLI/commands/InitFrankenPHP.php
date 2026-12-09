@@ -7,21 +7,19 @@ namespace Gemvc\CLI\Commands;
 use Gemvc\CLI\AbstractInit;
 
 /**
- * Initialize a new GEMVC FrankenPHP project (classic mode).
+ * Initialize a new GEMVC FrankenPHP project (classic mode default).
  *
- * Sets up Caddyfile path protection, FrankenPHP Docker image, and shared
- * StandardHttpRequest + Bootstrap entry — same app/ as other servers.
+ * Root entrypoint: index.php + Caddyfile (classic). Worker companion:
+ * worker.php + Caddyfile.worker. Optional public/ is static assets only.
  *
  * @package Gemvc\CLI\Commands
  */
 class InitFrankenPHP extends AbstractInit
 {
     /**
-     * FrankenPHP-specific required directories
+     * @var array<string>
      */
-    private const FRANKENPHP_DIRECTORIES = [
-        'public'
-    ];
+    private const FRANKENPHP_DIRECTORIES = [];
 
     /**
      * @var array<string, string>
@@ -57,8 +55,7 @@ class InitFrankenPHP extends AbstractInit
 
         $startupPath = $this->findStartupPath();
 
-        // composer.json is never copied (F-03): merge via setupPsr4Autoload() only.
-        // Classic + worker scaffolds are both copied when missing; CLI does not yet
+        // Classic + worker scaffolds are both copied when missing; CLI does not
         // select classic-only vs worker-only mode (documented limitation).
         $filesToCopy = [
             'index.php',
@@ -73,13 +70,10 @@ class InitFrankenPHP extends AbstractInit
         foreach ($filesToCopy as $file) {
             $sourceFile = $startupPath . DIRECTORY_SEPARATOR . $file;
             $destFile = $this->basePath . DIRECTORY_SEPARATOR . $file;
-            // index.php is required for classic mode. worker.php is optional because CLI
-            // does not yet select classic-only vs worker-only (documented limitation).
             $required = ($file === 'index.php');
             $this->copyScaffoldFile($sourceFile, $destFile, $file, $required);
         }
 
-        // Never copy .htaccess — Caddy ignores it; path security is Caddyfile-only
         $htaccess = $this->basePath . DIRECTORY_SEPARATOR . '.htaccess';
         if (file_exists($htaccess)) {
             $this->warning("Found .htaccess in project root — FrankenPHP/Caddy ignores it. Use Caddyfile denies.");
@@ -101,6 +95,9 @@ class InitFrankenPHP extends AbstractInit
         return 80;
     }
 
+    /**
+     * Classic mode is the default start command.
+     */
     protected function getStartCommand(): string
     {
         return 'frankenphp run --config Caddyfile';
@@ -112,20 +109,30 @@ class InitFrankenPHP extends AbstractInit
     protected function getAdditionalInstructions(): array
     {
         return [
-            "Document Root:",
-            " • Project root (index.php beside app/) — Caddyfile sets root",
-            " • Place static assets under public/ if needed",
+            "Document root (required):",
+            " • Project root — Caddyfile sets `root * .` (index.php beside app/)",
+            " • Optional public/ may hold static assets only; init does not create it",
+            " • Do not use `php -S` (no Caddyfile enforcement)",
+            "",
+            "Classic mode (default):",
+            " • Entry: index.php + Caddyfile",
+            " • $ frankenphp run --config Caddyfile",
+            " • Docker: generated Dockerfile COPYs Caddyfile → /etc/frankenphp/Caddyfile",
+            "",
+            "Worker mode (opt-in; both scaffolds are generated when missing):",
+            " • Entry: worker.php + Caddyfile.worker",
+            " • $ frankenphp run --config Caddyfile.worker",
+            " • Docker: replace /etc/frankenphp/Caddyfile with Caddyfile.worker",
+            "   or set FRANKENPHP_CONFIG / worker block (see Dockerfile comments)",
+            " • Requires FrankenPHP runtime — not claimed verified without live evidence",
             "",
             "Security (Caddyfile — not .htaccess):",
-            " • Denies /app, /vendor, /bin, secrets",
-            " • Do not rely on Apache .htaccess with FrankenPHP",
+            " • Denies app/, vendor/, database/, .git/, secrets, installer temps",
+            " • Worker adds SecurityManager defense-in-depth in PHP",
             "",
-            "FrankenPHP:",
-            " • Classic: index.php + Caddyfile (default)",
-            " • Worker: worker.php + Caddyfile.worker (no die(); see docs/guides/frankenphp.md)",
-            " • Docker image: dunglas/frankenphp:1-php8.4-bookworm",
-            " • Local classic: frankenphp run --config Caddyfile",
-            " • Local worker: frankenphp run --config Caddyfile.worker"
+            "Existing installs:",
+            " • Init preserves customized Caddyfile / Caddyfile.worker — review denies after upgrades",
+            " • See docs/guides/installation.md and docs/guides/frankenphp.md",
         ];
     }
 }

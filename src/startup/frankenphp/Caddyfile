@@ -1,32 +1,43 @@
 # GEMVC FrankenPHP (classic mode) — path protection lives HERE (not .htaccess).
-# .htaccess is ignored by Caddy/FrankenPHP. Do not copy Apache rewrite rules here.
+# Document root = project root (index.php beside app/). Optional public/ = assets only.
 #
-# Docroot = project root (same layout as Nginx startup: index.php beside app/).
-# Official FrankenPHP image default is /app/public; this Caddyfile uses root * .
-# Run frankenphp from the project root (Docker WORKDIR /app).
+# Classic (default): frankenphp run --config Caddyfile
+# Worker:            frankenphp run --config Caddyfile.worker
+# Fresh installs get these denies. Existing customized Caddyfiles are preserved by init.
 
 {
 	frankenphp
 }
 
 {$SERVER_NAME:localhost} {
-	# Project root (index.php beside app/). In Docker WORKDIR is /app; locally run from project root.
 	root * .
 	encode zstd br gzip
 
-	# Security: deny sensitive directories (parity with nginx.conf / Apache .htaccess)
-	@denied_dirs path /app/* /vendor/* /bin/* /config/* /templates/*
+	# Private directories (exact path and descendants)
+	@denied_dirs {
+		path /app /app/* /vendor /vendor/* /bin /bin/* /config /config/* /templates /templates/* /database /database/* /logs /logs/* /storage /storage/*
+	}
 	respond @denied_dirs 403
 
-	# Security: deny sensitive files and hidden paths
+	# Sensitive files, env variants, VCS, installer artifacts, private runtime configs
 	@denied_files {
-		path *.env *.htaccess *.ini *.log *.sh *.bak *.json *.lock
-		path /.env /.git*
+		path *.env *.env.* *.htaccess *.ini *.log *.sh *.bak *.json *.lock *.sql *.sqlite *.sqlite3 *.yml *.yaml *.xml *.md *.dist *.neon
+		path /.env /.env.* /.git /.git/*
+		path *.gemvc.bak *.gemvc.tmp* /*.gemvc.bak /*.gemvc.tmp*
+		path /nginx.conf /Caddyfile /Caddyfile.worker /Dockerfile /composer.json /composer.lock /phpstan.neon
 	}
 	respond @denied_files 404
 
-	# Route non-files through index.php; REQUEST_URI keeps the original path for Bootstrap
+	# F-41: only /index.php may run as PHP. Case-insensitive path_regexp; PATH_INFO on entry allowed.
+	# Directives ordered before php_server so denies win over try_files / script execution.
+	@denied_php {
+		path_regexp denied_php (?i)\.(php|phtml|phar)(/|$)
+		not path_regexp allow_index (?i)^/index\.php(/|$)
+	}
+	respond @denied_php 404
+
+	# Route non-files through the classic entrypoint (internal rewrite remains allowed)
 	php_server {
-		try_files {path} index.php
+		try_files {path} /index.php
 	}
 }

@@ -121,6 +121,7 @@ class SecurityManagerTest extends TestCase
             '/bin',
             '/templates',
             '/config',
+            '/database',
             '/logs',
             '/storage',
             '/.env',
@@ -131,6 +132,28 @@ class SecurityManagerTest extends TestCase
             $result = $this->securityManager->isRequestAllowed($path);
             $this->assertFalse($result, "Should block path: {$path}");
         }
+    }
+
+    public function testDatabasePathAndDescendantsBlocked(): void
+    {
+        $this->assertFalse($this->securityManager->isRequestAllowed('/database'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/database/'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/database/app.sqlite'));
+    }
+
+    public function testReservedPathPrefixDoesNotBlockUnrelatedNames(): void
+    {
+        $this->assertTrue($this->securityManager->isRequestAllowed('/application'));
+        $this->assertTrue($this->securityManager->isRequestAllowed('/vendorize'));
+        $this->assertTrue($this->securityManager->isRequestAllowed('/binary'));
+        $this->assertTrue($this->securityManager->isRequestAllowed('/databaseadmin'));
+    }
+
+    public function testInstallerBackupAndTempArtifactsBlocked(): void
+    {
+        $this->assertFalse($this->securityManager->isRequestAllowed('/index.php.gemvc.bak'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/.env.gemvc.bak'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/tmp/.gemvc.tmpabcd'));
     }
     
     public function testBlocksAllDefaultExtensions(): void
@@ -161,8 +184,25 @@ class SecurityManagerTest extends TestCase
         $this->assertIsArray($blockedPaths);
         $this->assertContains('/app', $blockedPaths);
         $this->assertContains('/vendor', $blockedPaths);
-        $this->assertContains('/.env', $blockedPaths);
+        $this->assertContains('/database', $blockedPaths);
         $this->assertContains('/.git', $blockedPaths);
+        $this->assertNotContains('/.env', $blockedPaths); // variants handled separately
+    }
+
+    public function testEnvFileVariantsBlockedWithoutPrefixCollisions(): void
+    {
+        $this->assertFalse($this->securityManager->isRequestAllowed('/.env'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/.env.local'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/.env.production'));
+        $this->assertTrue($this->securityManager->isRequestAllowed('/application'));
+        $this->assertTrue($this->securityManager->isRequestAllowed('/envcheck'));
+    }
+
+    public function testPhpPathInfoStylePathsBlocked(): void
+    {
+        $this->assertFalse($this->securityManager->isRequestAllowed('/evil.php/extra'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/Evil.PHP'));
+        $this->assertFalse($this->securityManager->isRequestAllowed('/x.phtml'));
     }
     
     public function testGetBlockedExtensions(): void
