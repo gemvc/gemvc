@@ -78,8 +78,32 @@ final class DockerInitSupport
         'PGADMIN_DEFAULT_EMAIL',
         'PGADMIN_DEFAULT_PASSWORD',
         'COMPOSE_PROJECT_NAME',
+    ];
+
+    /**
+     * Control variables that must not appear in project .env for Docker automation (F-94).
+     * These would silently redirect Compose/Docker client behavior.
+     */
+    private const FORBIDDEN_DOTENV_CONTROL_KEYS = [
         'COMPOSE_FILE',
         'COMPOSE_PATH_SEPARATOR',
+        'COMPOSE_ENV_FILES',
+        'COMPOSE_PROFILES',
+        'COMPOSE_IGNORE_ORPHANS',
+        'DOCKER_HOST',
+        'DOCKER_CONTEXT',
+        'DOCKER_CERT_PATH',
+        'DOCKER_TLS_VERIFY',
+        'DOCKER_API_VERSION',
+    ];
+
+    /** Process Compose control vars that must be unset for deterministic automation (F-94). */
+    private const FORBIDDEN_PROCESS_COMPOSE_CONTROL_KEYS = [
+        'COMPOSE_FILE',
+        'COMPOSE_PATH_SEPARATOR',
+        'COMPOSE_ENV_FILES',
+        'COMPOSE_PROFILES',
+        'COMPOSE_IGNORE_ORPHANS',
     ];
 
     /**
@@ -181,6 +205,28 @@ final class DockerInitSupport
         $length = max(1, $bytes);
 
         return bin2hex(random_bytes($length));
+    }
+
+    /** @var resource|false|null Persistent stdin for multi-prompt piped init (F-95). */
+    private static $stdinHandle = null;
+
+    /**
+     * Read one stdin line without reopening php://stdin (preserves pipe position).
+     */
+    public static function readStdinLine(): ?string
+    {
+        if (self::$stdinHandle === null) {
+            self::$stdinHandle = fopen('php://stdin', 'r');
+        }
+        if (self::$stdinHandle === false) {
+            return null;
+        }
+        $line = fgets(self::$stdinHandle);
+        if ($line === false) {
+            return null;
+        }
+
+        return trim($line);
     }
 
     public static function loopbackPublish(int $hostPort, int $containerPort): string
@@ -309,17 +355,14 @@ final class DockerInitSupport
             $placeholders = $installerPlaceholders[$key] ?? [];
 
             if ($exists && $current !== '' && $current !== null) {
-                if ($isExact && (string) $before[$key] !== $desired && $current !== $desired) {
-                    // Compare trimmed for ports/drivers; keep original string equality for secrets via exact path below.
-                    if ($current !== trim($desired)) {
-                        return [
-                            'ok' => false,
-                            'content' => $content,
-                            'changed' => false,
-                            'effective' => $before,
-                            'reason' => 'incompatible existing value for ' . $key,
-                        ];
-                    }
+                if ($isExact && $current !== trim($desired)) {
+                    return [
+                        'ok' => false,
+                        'content' => $content,
+                        'changed' => false,
+                        'effective' => $before,
+                        'reason' => 'incompatible existing value for ' . $key,
+                    ];
                 }
                 if ($installerOwned && $placeholders !== [] && in_array($current, $placeholders, true)) {
                     $replaced = self::replaceTopLevelAssignmentLine($newContent, $key, $desired, $eol);
@@ -336,21 +379,16 @@ final class DockerInitSupport
                     $changed = true;
                     continue;
                 }
-                if ($isExact && $current !== trim($desired)) {
-                    return [
-                        'ok' => false,
-                        'content' => $content,
-                        'changed' => false,
-                        'effective' => $before,
-                        'reason' => 'incompatible existing value for ' . $key,
-                    ];
-                }
                 // Preserve operator-owned non-empty value.
                 continue;
             }
 
             if ($exists) {
                 // Empty existing assignment.
+                if ($isExact && $desired === '') {
+                    // Intentionally empty exact value already present (e.g. OpenSwoole API sub-URL).
+                    continue;
+                }
                 if (!$installerOwned) {
                     return [
                         'ok' => false,
@@ -539,13 +577,30 @@ final class DockerInitSupport
         if ($parsed === null) {
             return ['ok' => false, 'reason' => 'unable to parse project .env for Compose environment'];
         }
-        if (isset($parsed['COMPOSE_FILE']) && trim($parsed['COMPOSE_FILE']) !== '') {
-            return ['ok' => false, 'reason' => 'COMPOSE_FILE is set in project .env'];
+
+        foreach (self::FORBIDDEN_DOTENV_CONTROL_KEYS as $key) {
+            if (isset($parsed[$key]) && trim((string) $parsed[$key]) !== '') {
+                return ['ok' => false, 'reason' => $key . ' must not be set in project .env for Docker automation'];
+            }
         }
 
-        $processComposeFile = getenv('COMPOSE_FILE');
-        if (is_string($processComposeFile) && $processComposeFile !== '') {
-            return ['ok' => false, 'reason' => 'COMPOSE_FILE is set in the process environment'];
+        foreach (self::FORBIDDEN_PROCESS_COMPOSE_CONTROL_KEYS as $key) {
+            $processValue = getenv($key);
+            if (is_string($processValue) && $processValue !== '') {
+                return ['ok' => false, 'reason' => $key . ' is set in the process environment'];
+            }
+        }
+
+        // Parent COMPOSE_PROJECT_NAME must not silently override or conflict with the validated .env.
+        $parentProject = getenv('COMPOSE_PROJECT_NAME');
+        if (is_string($parentProject) && $parentProject !== '') {
+            $fileProject = isset($parsed['COMPOSE_PROJECT_NAME']) ? trim((string) $parsed['COMPOSE_PROJECT_NAME']) : '';
+            if ($fileProject === '') {
+                return ['ok' => false, 'reason' => 'COMPOSE_PROJECT_NAME is set in the process environment without a matching project .env value'];
+            }
+            if ($fileProject !== $parentProject) {
+                return ['ok' => false, 'reason' => 'COMPOSE_PROJECT_NAME process environment conflicts with project .env'];
+            }
         }
 
         /** @var array<string, string> $child */
@@ -564,6 +619,9 @@ final class DockerInitSupport
             if (isset($allow[$key])) {
                 continue;
             }
+            if (in_array($key, self::FORBIDDEN_DOTENV_CONTROL_KEYS, true)) {
+                continue;
+            }
             $child[$key] = (string) $value;
         }
 
@@ -573,6 +631,15 @@ final class DockerInitSupport
             } else {
                 unset($child[$key]);
             }
+        }
+
+        // Never pass Compose/file control overrides into the child from the parent process.
+        foreach (self::FORBIDDEN_PROCESS_COMPOSE_CONTROL_KEYS as $key) {
+            unset($child[$key]);
+        }
+        unset($child['COMPOSE_PROJECT_NAME']);
+        if (array_key_exists('COMPOSE_PROJECT_NAME', $parsed) && trim((string) $parsed['COMPOSE_PROJECT_NAME']) !== '') {
+            $child['COMPOSE_PROJECT_NAME'] = (string) $parsed['COMPOSE_PROJECT_NAME'];
         }
 
         return ['ok' => true, 'env' => $child];

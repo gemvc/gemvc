@@ -1013,17 +1013,7 @@ EOT;
 
     private function readStdinTrimmed(): ?string
     {
-        $handle = fopen('php://stdin', 'r');
-        if ($handle === false) {
-            return null;
-        }
-        $line = fgets($handle);
-        fclose($handle);
-        if ($line === false) {
-            return null;
-        }
-
-        return trim($line);
+        return DockerInitSupport::readStdinLine();
     }
 
     /**

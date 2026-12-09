@@ -6,7 +6,6 @@ namespace Gemvc\CLI\InitComponents;
 
 use Gemvc\CLI\CliColor;
 use Gemvc\CLI\Commands\CliBoxShow;
-use Gemvc\CLI\DockerContainerBuilder;
 
 /**
  * Post-initialization instructions, optional tools, port parsing, and success summary display
@@ -102,26 +101,19 @@ trait InitSummaryDisplayTrait
     }
 
     /**
-     * Offer to build Docker containers with pre-flight checks (F-80 readiness gate).
+     * Offer to build Docker containers with pre-flight checks (F-80 / F-93).
+     * Reuses the validated DockerContainerBuilder from offerDockerServices().
      *
      * @return void
      */
     protected function offerContainerBuild(): void
     {
-        if (!$this->dockerAutomationReady) {
-            // Do not infer readiness from Compose file existence.
+        if (!$this->dockerAutomationReady || $this->dockerContainerBuilder === null) {
+            // Do not infer readiness from Compose file existence or a fresh builder.
             return;
         }
 
-        $webserverType = strtolower($this->getWebserverType());
-        $containerBuilder = new DockerContainerBuilder(
-            $this->basePath,
-            $this->nonInteractive,
-            $this->getDefaultPort(),
-            $webserverType
-        );
-        $containerBuilder->requireAutomationReady(true);
-        $containerBuilder->offerContainerBuild();
+        $this->dockerContainerBuilder->offerContainerBuild();
     }
 
     /**

@@ -993,7 +993,228 @@ file_put_contents($argv[1], hash("sha256", (string) getenv($argv[2])));
         $this->invoke($installer, 'offerContainerBuild');
         ob_end_clean();
         $this->assertFalse($this->getProp($installer, 'dockerAutomationReady'));
+        $this->assertNull($this->getProp($installer, 'dockerContainerBuilder'));
         $this->assertFileDoesNotExist($this->project . '/docker-compose.yml');
+    }
+
+    public function testPreservedBuilderInstanceCarriesValidatedSnapshot(): void
+    {
+        // F-93: same builder from offerDockerServices must be reused by offerContainerBuild.
+        file_put_contents($this->project . '/.env', "APP_ENV=local\n");
+        $this->setProp($this->makeInstallerHarness(true), 'basePath', $this->project); // warm autoload
+
+        $init = new DockerComposeInit($this->project, false, 'openswoole', 9501, 'mysql', true);
+        $this->setProp($init, 'selectedServices', ['redis']);
+        $this->invoke($init, 'createDockerComposeFile');
+        $this->assertTrue($init->isConfigurationReady());
+
+        $installer = $this->makeInstallerHarness(true);
+        $this->setProp($installer, 'basePath', $this->project);
+        $this->setProp($installer, 'envCreatedThisRun', true);
+
+        $builder = new DockerContainerBuilder($this->project, true, 9501, 'openswoole');
+        $builder->requireAutomationReady(true);
+        $builder->setValidatedSnapshot($init->getReadinessSnapshot());
+        ob_start();
+        $builder->setInitialServerPort();
+        ob_end_clean();
+        $this->assertTrue($builder->isServerPortConfigReady());
+
+        $this->setProp($installer, 'dockerContainerBuilder', $builder);
+        $this->setProp($installer, 'dockerAutomationReady', true);
+
+        $same = $this->getProp($installer, 'dockerContainerBuilder');
+        $this->assertSame($builder, $same);
+
+        // offerContainerBuild must not replace the instance (non-interactive skips execution).
+        ob_start();
+        $this->invoke($installer, 'offerContainerBuild');
+        ob_end_clean();
+        $this->assertSame($builder, $this->getProp($installer, 'dockerContainerBuilder'));
+        $this->assertTrue($this->invoke($builder, 'revalidateBeforeDockerExecution'));
+    }
+
+    public function testDotenvControlVariablesRefuseControlledEnv(): void
+    {
+        // F-94
+        file_put_contents($this->project . '/.env', "DB_PASSWORD=x\nCOMPOSE_FILE=other.yml\n");
+        $result = DockerInitSupport::buildControlledComposeEnv($this->project . '/.env');
+        $this->assertFalse($result['ok']);
+
+        file_put_contents($this->project . '/.env', "DB_PASSWORD=x\nDOCKER_HOST=tcp://evil:2375\n");
+        $result = DockerInitSupport::buildControlledComposeEnv($this->project . '/.env');
+        $this->assertFalse($result['ok']);
+
+        file_put_contents($this->project . '/.env', "DB_PASSWORD=x\nCOMPOSE_PROJECT_NAME=from-file\n");
+        putenv('COMPOSE_PROJECT_NAME=from-parent');
+        $result = DockerInitSupport::buildControlledComposeEnv($this->project . '/.env');
+        $this->assertFalse($result['ok']);
+        putenv('COMPOSE_PROJECT_NAME');
+
+        putenv('COMPOSE_ENV_FILES=override.env');
+        file_put_contents($this->project . '/.env', "DB_PASSWORD=x\n");
+        $result = DockerInitSupport::buildControlledComposeEnv($this->project . '/.env');
+        $this->assertFalse($result['ok']);
+        putenv('COMPOSE_ENV_FILES');
+    }
+
+    public function testInstallerLifecycleReachesComposeUpViaFakeDocker(): void
+    {
+        // F-95: production offerDockerServices → offerContainerBuild → docker compose up
+        // Evidence: actual subprocess with piped stdin + fake docker; no live Docker mutation.
+        foreach ([3306, 8080, 9501] as $port) {
+            $nullDevice = '/dev/null';
+            $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $nullDevice, 'w']];
+            $proc = @proc_open(['lsof', '-i', ':' . $port], $descriptors, $pipes, $this->project, null, ['bypass_shell' => true]);
+            if (is_resource($proc)) {
+                if (isset($pipes[0]) && is_resource($pipes[0])) {
+                    fclose($pipes[0]);
+                }
+                $out = '';
+                if (isset($pipes[1]) && is_resource($pipes[1])) {
+                    $out = (string) stream_get_contents($pipes[1]);
+                    fclose($pipes[1]);
+                }
+                $code = proc_close($proc);
+                if ($code === 0 && trim($out) !== '') {
+                    $this->markTestSkipped('Port ' . $port . ' is in use; cannot safely exercise compose-up lifecycle.');
+                }
+            }
+        }
+
+        $autoload = dirname(__DIR__, 3) . '/vendor/autoload.php';
+        $this->assertFileExists($autoload);
+
+        $example = (string) file_get_contents(dirname(__DIR__, 3) . '/src/startup/swoole/example.env');
+        $harness = $this->makeInstallerHarness(true);
+        $this->setProp($harness, 'databaseDriver', 'mysql');
+        $generated = $this->invoke($harness, 'applyDatabaseDriverToEnv', [$example]);
+        $this->assertIsString($generated);
+        file_put_contents($this->project . '/.env', $generated);
+
+        $bin = $this->project . '/fakebin-lifecycle-up';
+        mkdir($bin, 0777, true);
+        $log = $this->project . '/docker-calls.log';
+        // PHP fake docker: reliable exit 0 under argv proc_open (F-95).
+        file_put_contents($bin . '/docker', "#!/usr/bin/env php\n<?php\n"
+            . "\$log = getenv('GEMVC_DOCKER_LOG') ?: " . var_export($log, true) . ";\n"
+            . "file_put_contents(\$log, implode(' ', array_slice(\$argv, 1)) . \"\\n\", FILE_APPEND);\n"
+            . "exit(0);\n");
+        chmod($bin . '/docker', 0755);
+
+        $script = $this->project . '/lifecycle.php';
+        file_put_contents($script, '<?php
+declare(strict_types=1);
+require $argv[1];
+use Gemvc\CLI\AbstractInit;
+$project = $argv[2];
+$installer = new class($project) extends AbstractInit {
+    public function __construct(string $basePath) {
+        $this->basePath = $basePath;
+        $this->nonInteractive = false;
+        $this->databaseDriver = "mysql";
+        $this->envCreatedThisRun = true;
+    }
+    protected function getWebserverType(): string { return "openswoole"; }
+    protected function getDefaultPort(): int { return 9501; }
+    protected function getWebserverSpecificDirectories(): array { return []; }
+    protected function copyWebserverSpecificFiles(): void {}
+    protected function getWebserverSpecificFileMappings(): array { return []; }
+    protected function getStartCommand(): string { return "php bin/console"; }
+    public function runDockerLifecycle(): void {
+        $this->offerDockerServices();
+        $this->offerContainerBuild();
+    }
+    public function automationReady(): bool { return $this->dockerAutomationReady; }
+    public function hasBuilder(): bool { return $this->dockerContainerBuilder !== null; }
+};
+$installer->runDockerLifecycle();
+fwrite(STDERR, $installer->automationReady() ? "READY\n" : "NOT_READY\n");
+fwrite(STDERR, $installer->hasBuilder() ? "HAS_BUILDER\n" : "NO_BUILDER\n");
+');
+
+        // stdin: redis Y, phpmyadmin Y, db Y, mode 1, cpu default, ram default, build y
+        $stdinAnswers = "y\ny\ny\n1\n\n\ny\n";
+        $prevPath = getenv('PATH');
+        $pathValue = $bin . PATH_SEPARATOR . ($prevPath === false ? '/usr/bin:/bin:/usr/sbin:/sbin' : $prevPath);
+        putenv('PATH=' . $pathValue);
+        try {
+            $descriptors = [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ];
+            /** @var array<string, string> $childEnv */
+            $childEnv = [];
+            foreach ($_ENV as $key => $value) {
+                if (is_string($key) && is_string($value)) {
+                    $childEnv[$key] = $value;
+                }
+            }
+            $childEnv['PATH'] = $pathValue;
+            $childEnv['GEMVC_DOCKER_LOG'] = $log;
+            $proc = proc_open(
+                [PHP_BINARY, $script, $autoload, $this->project],
+                $descriptors,
+                $pipes,
+                $this->project,
+                $childEnv,
+                ['bypass_shell' => true]
+            );
+            $this->assertIsResource($proc);
+            fwrite($pipes[0], $stdinAnswers);
+            fclose($pipes[0]);
+            $stdout = (string) stream_get_contents($pipes[1]);
+            $stderr = (string) stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $code = proc_close($proc);
+            $this->assertSame(0, $code, $stderr . "\n" . $stdout);
+            $this->assertMatchesRegularExpression('/^READY$/m', $stderr, $stdout);
+            $this->assertMatchesRegularExpression('/^HAS_BUILDER$/m', $stderr, $stdout);
+            $this->assertFileExists($this->project . '/docker-compose.yml');
+            $this->assertFileExists($log);
+            $logBody = (string) file_get_contents($log);
+            $this->assertMatchesRegularExpression(
+                '/\bcompose\b.*\bup\b/s',
+                $logBody,
+                "stdout:\n{$stdout}\nstderr:\n{$stderr}\nlog:\n{$logBody}"
+            );
+            $this->assertStringContainsString('-f', $logBody);
+            $this->assertStringContainsString('--env-file', $logBody);
+            $this->assertStringNotContainsString('volume rm', $logBody);
+            $this->assertStringNotContainsString('down -v', $logBody);
+            $this->assertDoesNotMatchRegularExpression('/(^| )stop( |$)/m', $logBody);
+        } finally {
+            if ($prevPath === false) {
+                putenv('PATH');
+            } else {
+                putenv('PATH=' . $prevPath);
+            }
+        }
+    }
+
+    public function testPostReadinessChangeBlocksPreservedBuilderExecution(): void
+    {
+        // F-93 + F-90: preserved builder still refuses up after .env tamper.
+        file_put_contents($this->project . '/.env', "APP_ENV=local\n");
+        $init = new DockerComposeInit($this->project, false, 'openswoole', 9501, 'mysql', true);
+        $this->setProp($init, 'selectedServices', ['redis']);
+        $this->invoke($init, 'createDockerComposeFile');
+
+        $installer = $this->makeInstallerHarness(false);
+        $this->setProp($installer, 'basePath', $this->project);
+        $builder = new DockerContainerBuilder($this->project, false, 9501, 'openswoole');
+        $builder->requireAutomationReady(true);
+        $builder->setValidatedSnapshot($init->getReadinessSnapshot());
+        ob_start();
+        $builder->setInitialServerPort();
+        ob_end_clean();
+        $this->setProp($installer, 'dockerContainerBuilder', $builder);
+        $this->setProp($installer, 'dockerAutomationReady', true);
+
+        file_put_contents($this->project . '/.env', (string) file_get_contents($this->project . '/.env') . "NOTE=tampered\n");
+        $this->assertFalse($this->invoke($builder, 'revalidateBeforeDockerExecution'));
     }
 
     /**

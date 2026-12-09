@@ -46,6 +46,11 @@ abstract class AbstractInit extends Command
      * Never inferred from Compose file existence alone.
      */
     protected bool $dockerAutomationReady = false;
+    /**
+     * F-93: the same validated builder must be reused from offerDockerServices()
+     * through offerContainerBuild() so the readiness snapshot is not discarded.
+     */
+    protected ?DockerContainerBuilder $dockerContainerBuilder = null;
     /** True when createEnvFile() created .env during this init run (F-89). */
     protected bool $envCreatedThisRun = false;
     
@@ -1148,6 +1153,7 @@ abstract class AbstractInit extends Command
     protected function offerDockerServices(): void
     {
         $this->dockerAutomationReady = false;
+        $this->dockerContainerBuilder = null;
         $webserverType = strtolower($this->getWebserverType());
         $port = $this->getDefaultPort();
         
@@ -1177,9 +1183,12 @@ abstract class AbstractInit extends Command
         if (!$containerBuilder->isServerPortConfigReady()) {
             $this->warning('Docker automation incomplete: APP_ENV_* reconciliation failed.');
             $this->dockerAutomationReady = false;
+            $this->dockerContainerBuilder = null;
 
             return;
         }
+        // Preserve this validated instance for offerContainerBuild() (F-93).
+        $this->dockerContainerBuilder = $containerBuilder;
         $this->dockerAutomationReady = true;
     }
     

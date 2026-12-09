@@ -119,20 +119,12 @@ class DockerContainerBuilder extends Command
         $this->displayBuildPrompt();
 
         $this->write("\nBuild Docker containers now? (y/N): ", CliColor::Blue);
-        $handle = fopen('php://stdin', 'r');
-        if ($handle === false) {
-            $this->info('Docker container build skipped (stdin error)');
-
-            return;
-        }
-        $choice = fgets($handle);
-        fclose($handle);
-        if ($choice === false) {
+        $choice = DockerInitSupport::readStdinLine();
+        if ($choice === null) {
             $this->info('Docker container build skipped (no input)');
 
             return;
         }
-        $choice = trim($choice);
 
         if (strtolower($choice) !== 'y') {
             $this->info('Docker container build skipped');
@@ -695,20 +687,12 @@ class DockerContainerBuilder extends Command
         }
 
         $this->write("\nEnter custom project name for containers [{$defaultProjectName}] (or N to cancel): ", CliColor::Blue);
-        $handle = fopen('php://stdin', 'r');
-        if ($handle === false) {
-            $this->warning('Failed to read user input; skipping Docker build.');
-
-            return false;
-        }
-        $projectNameInput = fgets($handle);
-        fclose($handle);
-        if ($projectNameInput === false) {
+        $projectNameInput = DockerInitSupport::readStdinLine();
+        if ($projectNameInput === null) {
             $this->info('Docker build skipped (no input)');
 
             return false;
         }
-        $projectNameInput = trim($projectNameInput);
         if (strtolower($projectNameInput) === 'n') {
             $this->info('Docker build cancelled due to container/image conflicts.');
 
