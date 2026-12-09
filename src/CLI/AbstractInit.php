@@ -290,6 +290,10 @@ abstract class AbstractInit extends Command
     /**
      * Copy a scaffold file. Existing divergent content is preserved (non-interactive / decline).
      *
+     * Package-owned sources (when {@see $packagePath} is set) must pass
+     * {@see isUsableContainedPackageSourceFile()} so escaping parent-directory
+     * symlinks cannot be treated as ordinary missing templates (F-115).
+     *
      * @param bool $required When true, a usable destination must exist after the operation
      *                       (or the mandatory source must be present to create it).
      *
@@ -297,8 +301,18 @@ abstract class AbstractInit extends Command
      */
     protected function copyScaffoldFile(string $sourceFile, string $destFile, string $fileName, bool $required = false): void
     {
-        $sourceUsable = is_file($sourceFile) && !is_link($sourceFile) && is_readable($sourceFile);
+        $sourcePresent = is_link($sourceFile) || file_exists($sourceFile);
+        // Production init always sets packagePath before scaffold copies.
+        $sourceUsable = $this->packagePath !== ''
+            ? $this->isUsableContainedPackageSourceFile($sourceFile, $this->packagePath)
+            : (is_file($sourceFile) && !is_link($sourceFile) && is_readable($sourceFile));
+
         if (!$sourceUsable) {
+            if ($sourcePresent && $this->packagePath !== '') {
+                throw new \RuntimeException(
+                    "Scaffold source for {$fileName} is unsafe, unreadable, or escapes the verified package root: {$sourceFile}"
+                );
+            }
             if ($required) {
                 if ($this->isUsableRequiredArtifact($destFile)) {
                     $this->warning("Required scaffold source missing for {$fileName}; keeping existing destination");
@@ -560,8 +574,14 @@ abstract class AbstractInit extends Command
     }
     
     /**
-     * Copy common files from common directory
-     * 
+     * Legacy helper that copied common startup files via raw copy().
+     *
+     * Production reachability (F-115 inspection): not called from execute(),
+     * copyCommonProjectFiles(), Init* subclasses, or any other in-tree caller.
+     * Supported initialization uses copyCommonProjectFiles() → copyUserFiles() /
+     * copyAppIndexFile() → copyScaffoldFile() / InitFileOperations instead.
+     * Retained as a protected method for BC; not expanded or wired back in.
+     *
      * @return void
      */
     protected function copyCommonFiles(): void
@@ -1600,8 +1620,10 @@ abstract class AbstractInit extends Command
     }
 
     /**
-     * Usable mandatory/optional template source file contained in the verified package root.
-     * Matches {@see copyScaffoldFile()} source rules: regular file, not a symlink, readable, non-empty.
+     * Usable package template source: regular file, not a symlink, readable, non-empty,
+     * and canonically contained in the verified library package root (F-115).
+     *
+     * Used by {@see copyScaffoldFile()} and {@see assertMandatoryScaffoldPreflight()}.
      */
     protected function isUsableContainedPackageSourceFile(string $path, string $packageRoot): bool
     {

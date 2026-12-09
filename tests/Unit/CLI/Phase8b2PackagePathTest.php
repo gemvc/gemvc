@@ -9,6 +9,7 @@ use Gemvc\CLI\Commands\InitApache;
 use Gemvc\CLI\Commands\InitFrankenPHP;
 use Gemvc\CLI\Commands\InitNginx;
 use Gemvc\CLI\Commands\InitSwoole;
+use Gemvc\CLI\InitComponents\InitFileOperations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -485,6 +486,151 @@ final class Phase8b2PackagePathTest extends TestCase
         $this->assertFileDoesNotExist($project . '/.htaccess');
     }
 
+    public function testCopyScaffoldFileRejectsEscapingParentDirectorySymlink(): void
+    {
+        $pkg = $this->makeMinimalLibraryFixture('copy-escape-parent');
+        file_put_contents($pkg . '/src/startup/apache/index.php', "<?php\ninside\n");
+
+        $outside = $this->root . '/outside-apache-templates';
+        mkdir($outside, 0777, true);
+        file_put_contents($outside . '/index.php', "<?php\nESCAPED\n");
+        file_put_contents($outside . '/.htaccess', "evil\n");
+
+        // Replace runtime startup dir with escaping parent symlink; leaf files are regular.
+        $this->removeTree($pkg . '/src/startup/apache');
+        if (!@symlink($outside, $pkg . '/src/startup/apache')) {
+            $this->markTestSkipped('Unable to create escaping parent-directory symlink');
+        }
+
+        $project = $this->root . '/copy-escape-project';
+        mkdir($project, 0777, true);
+        $init = $this->bootScaffoldInit($project, $pkg);
+        $source = $pkg . '/src/startup/apache/index.php';
+        $this->assertTrue(is_file($source));
+        $this->assertFalse(is_link($source));
+
+        try {
+            ob_start();
+            (new ReflectionClass($init))->getMethod('copyScaffoldFile')->invoke(
+                $init,
+                $source,
+                $project . '/index.php',
+                'index.php',
+                true
+            );
+            ob_end_clean();
+            $this->fail('Expected escaping parent-directory source to fail copyScaffoldFile');
+        } catch (\RuntimeException $e) {
+            ob_end_clean();
+            $this->assertStringContainsString('escapes the verified package root', $e->getMessage());
+        }
+        $this->assertFileDoesNotExist($project . '/index.php');
+    }
+
+    public function testCopyScaffoldFileCopiesValidContainedPackageSource(): void
+    {
+        $pkg = $this->makeMinimalLibraryFixture('copy-valid');
+        file_put_contents($pkg . '/src/startup/apache/index.php', "<?php\nuse Gemvc\\Http\\StandardHttpRequest;\n");
+        $project = $this->root . '/copy-valid-project';
+        mkdir($project, 0777, true);
+        $init = $this->bootScaffoldInit($project, $pkg);
+
+        ob_start();
+        (new ReflectionClass($init))->getMethod('copyScaffoldFile')->invoke(
+            $init,
+            $pkg . '/src/startup/apache/index.php',
+            $project . '/index.php',
+            'index.php',
+            true
+        );
+        ob_end_clean();
+        $this->assertFileExists($project . '/index.php');
+        $this->assertStringContainsString('StandardHttpRequest', (string) file_get_contents($project . '/index.php'));
+    }
+
+    public function testCopyScaffoldFilePreservesUsableDestinationWhenSourceMissing(): void
+    {
+        $pkg = $this->makeMinimalLibraryFixture('copy-preserve');
+        // No index.php template in package.
+        $project = $this->root . '/copy-preserve-project';
+        mkdir($project, 0777, true);
+        file_put_contents($project . '/index.php', "<?php\n// customized\nuse Gemvc\\Http\\StandardHttpRequest;\n");
+        $init = $this->bootScaffoldInit($project, $pkg);
+
+        ob_start();
+        (new ReflectionClass($init))->getMethod('copyScaffoldFile')->invoke(
+            $init,
+            $pkg . '/src/startup/apache/index.php',
+            $project . '/index.php',
+            'index.php',
+            true
+        );
+        ob_end_clean();
+        $this->assertSame(
+            "<?php\n// customized\nuse Gemvc\\Http\\StandardHttpRequest;\n",
+            (string) file_get_contents($project . '/index.php')
+        );
+    }
+
+    public function testCopyScaffoldFileMissingOptionalRemainsOptional(): void
+    {
+        $pkg = $this->makeMinimalLibraryFixture('copy-optional');
+        file_put_contents($pkg . '/src/startup/apache/index.php', "<?php\nok\n");
+        $project = $this->root . '/copy-optional-project';
+        mkdir($project, 0777, true);
+        $init = $this->bootScaffoldInit($project, $pkg);
+
+        ob_start();
+        (new ReflectionClass($init))->getMethod('copyScaffoldFile')->invoke(
+            $init,
+            $pkg . '/src/startup/apache/.htaccess',
+            $project . '/.htaccess',
+            '.htaccess',
+            false
+        );
+        $out = ob_get_clean() ?: '';
+        $this->assertFileDoesNotExist($project . '/.htaccess');
+        $this->assertStringContainsString('Optional scaffold source missing', $out);
+    }
+
+    public function testCopyScaffoldFileUnsafePresentOptionalIsNotTreatedAsMissing(): void
+    {
+        $pkg = $this->makeMinimalLibraryFixture('copy-unsafe-optional');
+        $outside = $this->root . '/outside-optional';
+        mkdir($outside, 0777, true);
+        file_put_contents($outside . '/index.php', "<?php\nok\n");
+        file_put_contents($outside . '/.htaccess', "evil\n");
+        $this->removeTree($pkg . '/src/startup/apache');
+        if (!@symlink($outside, $pkg . '/src/startup/apache')) {
+            $this->markTestSkipped('Unable to create escaping parent-directory symlink');
+        }
+
+        $project = $this->root . '/copy-unsafe-optional-project';
+        mkdir($project, 0777, true);
+        $init = $this->bootScaffoldInit($project, $pkg);
+        $source = $pkg . '/src/startup/apache/.htaccess';
+        $this->assertTrue(is_file($source));
+        $this->assertFalse(is_link($source));
+
+        try {
+            ob_start();
+            (new ReflectionClass($init))->getMethod('copyScaffoldFile')->invoke(
+                $init,
+                $source,
+                $project . '/.htaccess',
+                '.htaccess',
+                false
+            );
+            ob_end_clean();
+            $this->fail('Expected unsafe present optional source to fail, not skip as missing');
+        } catch (\RuntimeException $e) {
+            ob_end_clean();
+            $this->assertStringContainsString('escapes the verified package root', $e->getMessage());
+            $this->assertStringNotContainsString('Optional scaffold source missing', $e->getMessage());
+        }
+        $this->assertFileDoesNotExist($project . '/.htaccess');
+    }
+
     public function testInvalidPackagePathFailsBeforeFilesystemMutation(): void
     {
         $project = $this->root . '/early-project';
@@ -592,6 +738,31 @@ final class Phase8b2PackagePathTest extends TestCase
         $this->assertIsArray($json);
 
         return (string) ($json['name'] ?? '');
+    }
+
+    /**
+     * Boot InitApache with project/package paths for production copyScaffoldFile exercises.
+     */
+    private function bootScaffoldInit(string $project, string $packageRoot): InitApache
+    {
+        $init = new InitApache(['--non-interactive']);
+        $ref = new ReflectionClass($init);
+        ob_start();
+        $ref->getMethod('initializeProject')->invoke($init);
+        ob_end_clean();
+        $ref->getProperty('basePath')->setValue($init, $project);
+        $ref->getProperty('packagePath')->setValue($init, $packageRoot);
+        $ref->getProperty('initFiles')->setValue(
+            $init,
+            new InitFileOperations(
+                true,
+                static function (string $m): void {},
+                static function (string $m): void {},
+                $project,
+            )
+        );
+
+        return $init;
     }
 
     private function makeMinimalLibraryFixture(string $name): string
