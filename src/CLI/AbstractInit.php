@@ -799,53 +799,60 @@ abstract class AbstractInit extends Command
     /**
      * Whether an existing App\CLI\Commands\ path may be left unchanged vs the canonical mapping.
      *
-     * Uses realpath / is_dir evidence only — never strcasecmp as filesystem proof (F-130).
-     * Throws when both case-variant directories exist as distinct directories (ambiguity).
-     *
-     * @throws \RuntimeException
+     * Uses directory identity evidence only — never strcasecmp as filesystem proof (F-130).
+     * Ambiguity between app/CLI/commands/ and app/CLI/Commands/ is enforced separately via
+     * {@see assertCliCommandsDirectoriesNotAmbiguous()} (F-133) before mapping branches.
      */
     protected function isPreservableCliCommandsPsr4Path(string $existing, string $required): bool
     {
-        if ($this->cliCommandsDirectoriesAreAmbiguous()) {
-            throw new \RuntimeException(
-                'Ambiguous application CLI command directories: both app/CLI/commands/ and '
-                . 'app/CLI/Commands/ exist as distinct paths. Keep one directory and align '
-                . 'composer.json autoload.psr-4 App\\CLI\\Commands\\ before re-running init.'
-            );
-        }
+        $existingId = $this->directoryIdentity($this->absoluteProjectPath($existing));
+        $requiredId = $this->directoryIdentity($this->absoluteProjectPath($required));
 
-        $existingFs = $this->absoluteProjectPath($existing);
-        $requiredFs = $this->absoluteProjectPath($required);
-        $existingIsDir = is_dir($existingFs);
-        $requiredIsDir = is_dir($requiredFs);
-        $existingInode = $existingIsDir ? @fileinode($existingFs) : false;
-        $requiredInode = $requiredIsDir ? @fileinode($requiredFs) : false;
-
-        if ($existingInode !== false && $requiredInode !== false) {
-            // Same directory object (inode) — preserve user spelling (case-insensitive volumes).
-            return $existingInode === $requiredInode;
+        if ($existingId !== null && $requiredId !== null) {
+            // Same directory object — preserve user spelling (case-insensitive volumes).
+            return $existingId === $requiredId;
         }
-        if ($existingInode !== false && $requiredInode === false) {
+        if ($existingId !== null) {
             // Only the mapped directory exists — preserve (uppercase Commands projects).
             return true;
         }
-        if ($existingInode === false && $requiredInode === false) {
-            // Neither exists yet — preserve explicit mapping; ensureCliCommandsDirectory
-            // will create only the mapped path, not both spellings.
-            return true;
+        if ($requiredId !== null) {
+            // Required (canonical) directory exists but mapped path does not — autoload would miss commands.
+            return false;
         }
 
-        // Required (canonical) directory exists but mapped path does not — autoload would miss commands.
-        // On case-insensitive volumes requiredIsDir may be true via folding while existingIsDir
-        // is also true; that case is handled by the inode equality branch above.
-        return false;
+        // Neither exists yet — preserve explicit mapping; ensureCliCommandsDirectory
+        // will create only the mapped path, not both spellings.
+        return true;
+    }
+
+    /**
+     * Reject when lowercase and uppercase CLI command directories both exist as distinct directories.
+     *
+     * Invoked unconditionally from {@see setupPsr4Autoload()} so exact canonical mappings,
+     * multi-directory lists, and missing mappings cannot bypass the check (F-133).
+     *
+     * @throws \RuntimeException
+     */
+    protected function assertCliCommandsDirectoriesNotAmbiguous(): void
+    {
+        if (!$this->cliCommandsDirectoriesAreAmbiguous()) {
+            return;
+        }
+
+        throw new \RuntimeException(
+            'Ambiguous application CLI command directories: both app/CLI/commands/ and '
+            . 'app/CLI/Commands/ exist as distinct paths. Keep one directory and align '
+            . 'composer.json autoload.psr-4 App\\CLI\\Commands\\ before re-running init.'
+        );
     }
 
     /**
      * True when lowercase and uppercase CLI command directories both exist as distinct directories.
      *
-     * Uses inode identity — on case-insensitive volumes, realpath() may preserve different
-     * case spellings while referring to the same directory object.
+     * Uses device+inode identity. On case-insensitive volumes both spellings resolve to the
+     * same directory object. When identity cannot be established for either path, do not claim
+     * they are the same directory (treat as ambiguous).
      */
     protected function cliCommandsDirectoriesAreAmbiguous(): bool
     {
@@ -854,10 +861,33 @@ abstract class AbstractInit extends Command
         if (!is_dir($lower) || !is_dir($upper)) {
             return false;
         }
-        $lowerInode = @fileinode($lower);
-        $upperInode = @fileinode($upper);
+        $lowerId = $this->directoryIdentity($lower);
+        $upperId = $this->directoryIdentity($upper);
+        if ($lowerId === null || $upperId === null) {
+            // Cannot prove sameness — fail closed for ambiguity policy.
+            return true;
+        }
 
-        return $lowerInode !== false && $upperInode !== false && $lowerInode !== $upperInode;
+        return $lowerId !== $upperId;
+    }
+
+    /**
+     * Stable directory identity for ambiguity / preservation checks (F-130 / F-133).
+     *
+     * @return array{dev: int|string, ino: int|string}|null
+     */
+    private function directoryIdentity(string $absolutePath): ?array
+    {
+        clearstatcache(true, $absolutePath);
+        if (!is_dir($absolutePath)) {
+            return null;
+        }
+        $stat = @stat($absolutePath);
+        if ($stat === false) {
+            return null;
+        }
+
+        return ['dev' => $stat['dev'], 'ino' => $stat['ino']];
     }
 
     /**
@@ -943,6 +973,9 @@ abstract class AbstractInit extends Command
         }
 
         $psr4 = $composerJson->autoload->{'psr-4'};
+        // F-133: ambiguity is independent of mapping-selection branches (exact match,
+        // multi-directory inclusion, missing key, or preservation helper).
+        $this->assertCliCommandsDirectoriesNotAmbiguous();
         $changed = $createdNew;
         foreach (self::BASE_PSR4_AUTOLOAD as $namespace => $path) {
             if (!property_exists($psr4, $namespace)) {

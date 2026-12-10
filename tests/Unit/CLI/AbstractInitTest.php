@@ -247,15 +247,8 @@ JSON;
 
     public function testPsr4RejectsAmbiguousDistinctCliCommandsDirectories(): void
     {
-        $directory = sys_get_temp_dir() . '/gemvc-psr4-cli-amb-' . bin2hex(random_bytes(6));
-        mkdir($directory);
-        if (!$this->isCaseSensitiveFilesystem($directory)) {
-            $this->removeTreeIfExists($directory);
-            $this->markTestSkipped('Requires a case-sensitive filesystem');
-        }
-        mkdir($directory . '/app/CLI/commands', 0777, true);
-        mkdir($directory . '/app/CLI/Commands', 0777, true);
-        $raw = <<<'JSON'
+        $this->assertAmbiguousCliCommandsRejected(
+            <<<'JSON'
 {
     "name": "acme/app",
     "autoload": {
@@ -268,7 +261,137 @@ JSON;
         }
     }
 }
+JSON
+        );
+    }
+
+    /**
+     * F-133: exact canonical lowercase mapping must not bypass ambiguity validation.
+     */
+    public function testPsr4RejectsAmbiguityWithExactCanonicalLowercaseMapping(): void
+    {
+        $this->assertAmbiguousCliCommandsRejected(
+            <<<'JSON'
+{
+    "name": "acme/app",
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": "app/api/",
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/",
+            "App\\CLI\\Commands\\": "app/CLI/commands/"
+        }
+    }
+}
+JSON
+        );
+    }
+
+    /**
+     * F-133: multi-directory list already containing the canonical path must not bypass ambiguity.
+     */
+    public function testPsr4RejectsAmbiguityWithArrayMappingContainingCanonicalPath(): void
+    {
+        $this->assertAmbiguousCliCommandsRejected(
+            <<<'JSON'
+{
+    "name": "acme/app",
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": "app/api/",
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/",
+            "App\\CLI\\Commands\\": [
+                "app/CLI/commands/",
+                "app/CLI/extra/"
+            ]
+        }
+    }
+}
+JSON
+        );
+    }
+
+    /**
+     * F-133: missing App\CLI\Commands\ mapping must still reject distinct case-variant dirs.
+     */
+    public function testPsr4RejectsAmbiguityWhenCliCommandsMappingMissing(): void
+    {
+        $this->assertAmbiguousCliCommandsRejected(
+            <<<'JSON'
+{
+    "name": "acme/app",
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": "app/api/",
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/"
+        }
+    }
+}
+JSON
+        );
+    }
+
+    /**
+     * On case-insensitive volumes, both spellings refer to one directory — preserve mapping.
+     */
+    public function testPsr4AcceptsCaseInsensitiveSameDirectorySpellings(): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-cli-fold-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        if ($this->isCaseSensitiveFilesystem($directory)) {
+            $this->removeTreeIfExists($directory);
+            $this->markTestSkipped('Requires a case-insensitive filesystem');
+        }
+        mkdir($directory . '/app/CLI/commands', 0777, true);
+        $this->assertDirectoryExists($directory . '/app/CLI/Commands');
+        $raw = <<<'JSON'
+{
+    "name": "acme/app",
+    "extra": {},
+    "autoload": {
+        "psr-4": {
+            "App\\Api\\": "app/api/",
+            "App\\Controller\\": "app/controller/",
+            "App\\Model\\": "app/model/",
+            "App\\Table\\": "app/table/",
+            "App\\CLI\\Commands\\": "app/CLI/commands/"
+        }
+    }
+}
 JSON;
+        file_put_contents($directory . '/composer.json', $raw);
+        $init = $this->bootPsr4Init($directory, InitFrankenPHP::class);
+        ob_start();
+        (new ReflectionClass($init))->getMethod('setupPsr4Autoload')->invoke($init);
+        ob_end_clean();
+        $this->assertSame($raw, (string) file_get_contents($directory . '/composer.json'));
+        $this->removeTreeIfExists($directory);
+    }
+
+    /**
+     * @throws \RuntimeException when production path rejects ambiguity
+     */
+    private function assertAmbiguousCliCommandsRejected(string $raw): void
+    {
+        $directory = sys_get_temp_dir() . '/gemvc-psr4-cli-amb-' . bin2hex(random_bytes(6));
+        mkdir($directory);
+        if (!$this->isCaseSensitiveFilesystem($directory)) {
+            $this->removeTreeIfExists($directory);
+            $this->markTestSkipped('Requires a case-sensitive filesystem');
+        }
+        mkdir($directory . '/app/CLI/commands', 0777, true);
+        mkdir($directory . '/app/CLI/Commands', 0777, true);
+        file_put_contents($directory . '/app/CLI/commands/lower.txt', 'l');
+        file_put_contents($directory . '/app/CLI/Commands/upper.txt', 'u');
+        $this->assertNotSame(
+            fileinode($directory . '/app/CLI/commands'),
+            fileinode($directory . '/app/CLI/Commands')
+        );
         file_put_contents($directory . '/composer.json', $raw);
         $init = $this->bootPsr4Init($directory, InitNginx::class);
         $this->expectOutputRegex('/Configuring PSR-4/');
@@ -279,6 +402,8 @@ JSON;
             $this->assertStringContainsString('Ambiguous application CLI command directories', $e->getMessage());
         }
         $this->assertSame($raw, (string) file_get_contents($directory . '/composer.json'));
+        $this->assertDirectoryExists($directory . '/app/CLI/commands');
+        $this->assertDirectoryExists($directory . '/app/CLI/Commands');
         $this->removeTreeIfExists($directory);
     }
 
