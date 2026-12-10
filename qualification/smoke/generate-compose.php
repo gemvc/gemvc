@@ -19,6 +19,14 @@ if ($services === []) {
     fwrite(STDERR, "NO_SERVICES\n");
     exit(2);
 }
+// DockerComposeInit selectable keys are redis/db/phpmyadmin/pgadmin — not "webserver".
+// "webserver" is accepted as a synonym for redis so callers keep a readable profile label,
+// but empty intersection after setSelectedServices must still fail closed.
+$normalized = [];
+foreach ($services as $s) {
+    $normalized[] = ($s === 'webserver') ? 'redis' : $s;
+}
+$services = array_values(array_unique($normalized));
 
 // Ensure .env exists for credential reconciliation (production path).
 $envPath = $root . '/.env';
@@ -49,6 +57,15 @@ if ($ref->hasMethod('setSelectedServices')) {
 } else {
     $ref->getProperty('selectedServices')->setValue($init, $services);
 }
+
+$selected = $ref->hasMethod('getSelectedServices')
+    ? $init->getSelectedServices()
+    : $ref->getProperty('selectedServices')->getValue($init);
+if (!is_array($selected) || $selected === []) {
+    fwrite(STDERR, "SELECTED_SERVICES_EMPTY after normalize keys=" . implode(',', $services) . "\n");
+    exit(5);
+}
+echo 'SELECTED_SERVICES=' . implode(',', $selected) . "\n";
 
 ob_start();
 $ref->getMethod('createDockerComposeFile')->invoke($init);

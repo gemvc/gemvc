@@ -12,7 +12,7 @@ rq_path_composer_project "$work"
 composer update --no-interaction --prefer-dist
 php "${SCRIPT_DIR}/verify-clidev-origin.php" "$work" "$CLIDEV_ROOT"
 php vendor/bin/gemvc init --frankenphp --mysql --non-interactive
-php "${SCRIPT_DIR}/generate-compose.php" "$work" frankenphp mysql "webserver,db"
+php "${SCRIPT_DIR}/generate-compose.php" "$work" frankenphp mysql "db"
 
 php <<'PHP'
 <?php

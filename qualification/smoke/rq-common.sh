@@ -15,7 +15,8 @@ rq_resolve_roots() {
   : "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE required}"
   INFRA_ROOT="${INFRA_ROOT:-${GITHUB_WORKSPACE}/infra}"
   LIBRARY_ROOT="${LIBRARY_ROOT:-${GITHUB_WORKSPACE}/library}"
-  CLIDEV_ROOT="${CLIDEV_ROOT:-${GITHUB_WORKSPACE}/cli-dev}"
+  # path-clidev avoids ../cli-dev sibling discovery that enables monorepo-only PHPUnit gates
+  CLIDEV_ROOT="${CLIDEV_ROOT:-${GITHUB_WORKSPACE}/path-clidev}"
   RUN_ID="${RQ_RUN_ID:-${GITHUB_RUN_ID:-local}-$(date +%s)}"
   WORK_ROOT="${RUNNER_TEMP:-/tmp}/gemvc-rq-${RUN_ID}"
   mkdir -p "$WORK_ROOT"

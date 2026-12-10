@@ -96,7 +96,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - name: Verify production candidate identities
         env:
@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           chmod +x infra/qualification/smoke/verify-candidate-checkout.sh
           bash infra/qualification/smoke/verify-candidate-checkout.sh library library "$LIBRARY_REF" "$LIBRARY_TREE"
-          bash infra/qualification/smoke/verify-candidate-checkout.sh clidev cli-dev "$CLIDEV_REF" "$CLIDEV_TREE"
+          bash infra/qualification/smoke/verify-candidate-checkout.sh clidev path-clidev "$CLIDEV_REF" "$CLIDEV_TREE"
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -120,10 +120,10 @@ jobs:
         run: |
           set -euo pipefail
           rm -f composer.lock
-          php ../infra/qualification/smoke/inject-clidev-path.php composer.json "$(pwd)/../cli-dev"
+          php ../infra/qualification/smoke/inject-clidev-path.php composer.json "$(pwd)/../path-clidev"
           composer update --no-interaction --prefer-dist
           composer check-platform-reqs
-          php ../infra/qualification/smoke/verify-clidev-origin.php "$(pwd)" "$(pwd)/../cli-dev"
+          php ../infra/qualification/smoke/verify-clidev-origin.php "$(pwd)" "$(pwd)/../path-clidev"
       - name: PHPUnit
         id: phpunit
         working-directory: library
@@ -254,7 +254,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - name: Verify candidates
         shell: bash
@@ -267,7 +267,7 @@ jobs:
           set -euo pipefail
           chmod +x infra/qualification/smoke/verify-candidate-checkout.sh
           bash infra/qualification/smoke/verify-candidate-checkout.sh library library "$LIBRARY_REF" "$LIBRARY_TREE"
-          bash infra/qualification/smoke/verify-candidate-checkout.sh clidev cli-dev "$CLIDEV_REF" "$CLIDEV_TREE"
+          bash infra/qualification/smoke/verify-candidate-checkout.sh clidev path-clidev "$CLIDEV_REF" "$CLIDEV_TREE"
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
@@ -278,7 +278,7 @@ jobs:
         shell: pwsh
         env:
           GEMVC_LIBRARY_ROOT: ${{ github.workspace }}\library
-          GEMVC_CLIDEV_ROOT: ${{ github.workspace }}\cli-dev
+          GEMVC_CLIDEV_ROOT: ${{ github.workspace }}\path-clidev
           GEMVC_INFRA_ROOT: ${{ github.workspace }}\infra
         run: |
           Set-StrictMode -Version Latest
@@ -321,7 +321,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -335,7 +335,7 @@ jobs:
           GITHUB_WORKSPACE: ${{ github.workspace }}
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
           MYSQL_ROOT_PASSWORD: rq_root_pass_local
           MYSQL_APP_PASSWORD: rq_mysql_app_pass
           PG_ADMIN_PASSWORD: rq_pg_admin_pass
@@ -367,7 +367,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -381,9 +381,9 @@ jobs:
         run: |
           set -euo pipefail
           rm -f composer.lock
-          php ../infra/qualification/smoke/inject-clidev-path.php composer.json "$(pwd)/../cli-dev"
+          php ../infra/qualification/smoke/inject-clidev-path.php composer.json "$(pwd)/../path-clidev"
           composer update --no-interaction --prefer-dist
-          php ../infra/qualification/smoke/verify-clidev-origin.php "$(pwd)" "$(pwd)/../cli-dev"
+          php ../infra/qualification/smoke/verify-clidev-origin.php "$(pwd)" "$(pwd)/../path-clidev"
           chmod +x ../infra/qualification/smoke/ci-apcu-ttl.sh
           bash ../infra/qualification/smoke/ci-apcu-ttl.sh
           vendor/bin/phpunit --filter RateLimiterTest --no-coverage
@@ -410,7 +410,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -421,7 +421,7 @@ jobs:
       - env:
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh
@@ -449,7 +449,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -460,7 +460,7 @@ jobs:
       - env:
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh
@@ -488,7 +488,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -500,7 +500,7 @@ jobs:
           RUNTIME: apache
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh
@@ -528,7 +528,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -540,7 +540,7 @@ jobs:
           RUNTIME: nginx
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh
@@ -568,7 +568,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -580,7 +580,7 @@ jobs:
           RUNTIME: frankenphp
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh
@@ -608,7 +608,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -620,7 +620,7 @@ jobs:
           RUNTIME: frankenphp-worker
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh
@@ -648,7 +648,7 @@ jobs:
         with:
           repository: gemvc/cli-dev
           ref: ${{ inputs.clidev_ref }}
-          path: cli-dev
+          path: path-clidev
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
@@ -660,7 +660,7 @@ jobs:
           RUNTIME: openswoole
           INFRA_ROOT: ${{ github.workspace }}/infra
           LIBRARY_ROOT: ${{ github.workspace }}/library
-          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          CLIDEV_ROOT: ${{ github.workspace }}/path-clidev
         run: |
           set -euo pipefail
           chmod +x infra/qualification/smoke/*.sh

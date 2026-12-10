@@ -74,8 +74,10 @@ if (!$store->hit($k3, 1, 2)) {
 echo "expiration_ok=1\n";
 
 // Injected write failures are a test seam on the in-memory store path (not genuine APCu exhaustion).
+// hit() recovers once (first increment null → recover → second increment). Two forced failures
+// are required so both attempts fail and hit() returns false.
 RateLimiter::useInMemoryStoreForTests(true);
-RateLimiter::forceWriteFailuresForTests(1);
+RateLimiter::forceWriteFailuresForTests(2);
 $injectedKey = 'ip:inj-' . bin2hex(random_bytes(2));
 $injected = RateLimiter::hit($injectedKey, 10, 30);
 echo 'injected_write_failure_hit=' . ($injected ? '1' : '0') . "\n";
@@ -85,6 +87,7 @@ if ($injected !== false) {
 }
 echo "injected_failure_asserted=1\n";
 echo "injected_failure_kind=in_memory_test_seam_not_cache_exhaustion\n";
+echo "injected_failure_forced_writes=2\n";
 
 RateLimiter::forceWriteFailuresForTests(0);
 RateLimiter::useInMemoryStoreForTests(false);

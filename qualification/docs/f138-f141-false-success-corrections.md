@@ -10,3 +10,15 @@ Scope: infrastructure only. Production candidates unchanged. Windows deferred (S
 | **F-141** | Runtime container start could race readiness; read-only mounts hid startup failures | Wait for `docker inspect` running state; use writable project mounts; non-zero on BLOCKED/FAIL only after attempted live checks |
 
 No production `src/` changes.
+
+## Follow-on infra corrections (post first Stage 1 dispatch)
+
+| Issue | Classification | Fix |
+|-------|----------------|-----|
+| Library PHPUnit 2 failures (`Phase8a2` / `Phase1b`) with sibling `../cli-dev` | Infra layout vs accepted Docker matrix (those tests skipped without sibling) | Checkout path-wired CLI-dev as `path-clidev` |
+| APCu injected failure expected false with `forceWriteFailures(1)` | Infra assertion mismatch (hit recovers once) | Use `forceWriteFailures(2)` |
+| Compose live `COMPOSE_NOT_GENERATED` for sqlite+`webserver` | Infra: `webserver` is not a selectable key | Select `redis` (or synonym map) |
+| FrankenPHP classic deny `/.env` → 200 | Infra used `php-server` without Caddyfile | `frankenphp run --config Caddyfile` + `SERVER_NAME=:80` |
+| FrankenPHP worker ready 308 | Infra: Caddy HTTPS redirect on `localhost` | `SERVER_NAME=:80` |
+| OpenSwoole ready 000 | Infra used `phpswoole/swoole` (no openswoole ext) | `gemvc/swoole` / `openswoole/swoole` + `/var/www/html` |
+

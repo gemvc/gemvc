@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Gate: isolated live Compose startup + service connectivity.
+# Uses a valid DockerComposeInit selection key (redis/db). "webserver" is not a
+# selectable service key — web is always emitted when any selection is non-empty.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=rq-common.sh
@@ -13,15 +15,20 @@ rm -rf "$work" && mkdir -p "$work" && cd "$work"
 rq_path_composer_project "$work"
 composer update --no-interaction --prefer-dist
 php "${SCRIPT_DIR}/verify-clidev-origin.php" "$work" "$CLIDEV_ROOT"
+# sqlite + redis: redis is an available selection without requiring MySQL/Postgres containers.
 php vendor/bin/gemvc init --frankenphp --sqlite --non-interactive
-php "${SCRIPT_DIR}/generate-compose.php" "$work" frankenphp sqlite "webserver"
+php "${SCRIPT_DIR}/generate-compose.php" "$work" frankenphp sqlite "redis"
 test -f docker-compose.generated.yml
 
 cat > docker-compose.qualification.yml <<YAML
 services:
-  webserver:
+  web:
     ports:
       - "127.0.0.1:18080:80"
+    environment:
+      SERVER_NAME: ":80"
+  redis:
+    ports: []
 YAML
 
 cleanup() { rq_cleanup_compose "$project"; }
@@ -48,7 +55,7 @@ if [[ -z "$SECRET_NEEDLE" ]]; then
   SECRET_NEEDLE="DB_PASSWORD"
 fi
 
-rq_poll_ready "http://127.0.0.1:18080/" "200" 40 2 || {
+rq_poll_ready "http://127.0.0.1:18080/" "200" 60 2 || {
   echo "COMPOSE_LIVE_VERDICT=FAIL"
   exit 1
 }

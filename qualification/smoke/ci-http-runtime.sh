@@ -110,9 +110,14 @@ NGX
     if ! docker pull "$img" >/dev/null; then
       start_blocked "frankenphp_image_unavailable"
     fi
+    if [[ ! -f Caddyfile ]]; then
+      start_blocked "missing_frankenphp_caddyfile_after_init"
+    fi
+    # SERVER_NAME=:80 disables Caddy's localhost→HTTPS 308 so deny/public probes stay HTTP.
     docker run -d --name "$cname" -p "127.0.0.1:${PORT}:80" \
+      -e SERVER_NAME=':80' \
       -v "$work:/app" -w /app \
-      "$img" frankenphp php-server --listen :80 --root /app \
+      "$img" frankenphp run --config /app/Caddyfile \
       || start_blocked "frankenphp_start_failed"
     rq_require_docker_running "$cname" || start_blocked "frankenphp_not_running"
     ;;
@@ -127,15 +132,20 @@ NGX
     caddyfile="Caddyfile"
     [[ -f Caddyfile.worker ]] && caddyfile="Caddyfile.worker"
     docker run -d --name "$cname" -p "127.0.0.1:${PORT}:80" \
+      -e SERVER_NAME=':80' \
       -v "$work:/app" -w /app \
       "$img" frankenphp run --config "/app/${caddyfile}" \
       || start_blocked "frankenphp_worker_start_failed"
     rq_require_docker_running "$cname" || start_blocked "frankenphp_worker_not_running"
     ;;
   openswoole)
-    img="phpswoole/swoole:php8.4"
+    # Production requires the openswoole extension (not pecl swoole). Prefer gemvc/swoole.
+    img="gemvc/swoole:latest"
     if ! docker pull "$img" >/dev/null; then
-      start_blocked "openswoole_image_unavailable"
+      img="openswoole/swoole:latest"
+      if ! docker pull "$img" >/dev/null; then
+        start_blocked "openswoole_image_unavailable"
+      fi
     fi
     # Production OpenSwoole startup copies index.php to project root.
     srv=""
@@ -148,12 +158,21 @@ NGX
     if [[ -z "$srv" ]]; then
       start_blocked "missing_openswoole_server_entrypoint"
     fi
-    echo "openswoole_entrypoint=${srv}"
+    echo "openswoole_entrypoint=${srv} image=${img}"
+    # gemvc/swoole WORKDIR is /var/www/html (matches production Dockerfile).
     docker run -d --name "$cname" -p "127.0.0.1:${PORT}:9501" \
-      -v "$work:/app" -w /app \
+      -v "$work:/var/www/html" -w /var/www/html \
+      -e SWOOLE_SERVER_HOST=0.0.0.0 \
+      -e SWOOLE_SERVER_PORT=9501 \
       "$img" php "$srv" \
       || start_blocked "openswoole_start_failed"
     rq_require_docker_running "$cname" || start_blocked "openswoole_not_running"
+    # Surface early die() / extension errors instead of silent READY_TIMEOUT.
+    sleep 2
+    if ! docker inspect -f '{{.State.Running}}' "$cname" 2>/dev/null | grep -qx true; then
+      docker logs "$cname" 2>&1 | tail -40 || true
+      start_blocked "openswoole_exited_after_start"
+    fi
     ;;
 esac
 
