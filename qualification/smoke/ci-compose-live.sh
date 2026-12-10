@@ -44,8 +44,24 @@ docker compose -p "$project" \
   -f docker-compose.qualification.yml \
   up -d --pull missing
 
-# Connectivity: compose ps + HTTP readiness on public app path
+# F-139: prove services are actually running (up exit alone is insufficient).
 docker compose -p "$project" -f docker-compose.generated.yml -f docker-compose.qualification.yml ps
+rq_require_compose_service_running "$project" || {
+  echo "COMPOSE_LIVE_VERDICT=FAIL"
+  exit 1
+}
+
+# Deny probe requires a real secret file (missing .env must not yield a fake 404 PASS).
+if [[ ! -f .env ]]; then
+  echo "MISSING_ENV_FOR_DENY_PROBE" >&2
+  echo "COMPOSE_LIVE_VERDICT=FAIL"
+  exit 1
+fi
+SECRET_NEEDLE="$(grep -E '^DB_PASSWORD=' .env | head -1 | cut -d= -f2- | tr -d '"' || true)"
+if [[ -z "$SECRET_NEEDLE" ]]; then
+  SECRET_NEEDLE="DB_PASSWORD"
+fi
+
 rq_poll_ready "http://127.0.0.1:18080/" "200" 40 2 || {
   echo "COMPOSE_LIVE_VERDICT=FAIL"
   exit 1
@@ -54,8 +70,7 @@ rq_assert_public_ok "http://127.0.0.1:18080/" || {
   echo "COMPOSE_LIVE_VERDICT=FAIL"
   exit 1
 }
-# Private path must not succeed as connection failure
-rq_assert_denied "http://127.0.0.1:18080/.env" "DB_PASSWORD" || {
+rq_assert_denied "http://127.0.0.1:18080/.env" "$SECRET_NEEDLE" || {
   echo "COMPOSE_LIVE_VERDICT=FAIL"
   exit 1
 }

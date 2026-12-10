@@ -129,6 +129,7 @@ jobs:
         working-directory: library
         run: |
           set +e
+          test -x vendor/bin/phpunit || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
           vendor/bin/phpunit --no-coverage | tee phpunit.log
           ec=${PIPESTATUS[0]}
           echo "phpunit_exit=$ec" | tee -a phpunit.log
@@ -136,23 +137,30 @@ jobs:
           exit 0
       - name: PHPStan level 9 (always run)
         id: phpstan
+        if: always()
         working-directory: library
         run: |
           set +e
+          test -x vendor/bin/phpstan || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
           vendor/bin/phpstan analyse src bin/gemvc --level=9 --memory-limit=1G | tee phpstan.log
           ec=${PIPESTATUS[0]}
           echo "phpstan_exit=$ec" | tee -a phpstan.log
           echo "exit_code=$ec" >> "$GITHUB_OUTPUT"
           exit 0
       - name: Propagate suite failures
+        if: always()
         working-directory: library
+        env:
+          PU: ${{ steps.phpunit.outputs.exit_code }}
+          PS: ${{ steps.phpstan.outputs.exit_code }}
         run: |
+          # F-138: fail closed if recorded exits are missing/empty.
           set -euo pipefail
-          pu="${{ steps.phpunit.outputs.exit_code }}"
-          ps="${{ steps.phpstan.outputs.exit_code }}"
-          echo "recorded phpunit_exit=$pu phpstan_exit=$ps"
-          test "$pu" = "0"
-          test "$ps" = "0"
+          echo "recorded phpunit_exit=${PU:-} phpstan_exit=${PS:-}"
+          test -n "${PU:-}"
+          test -n "${PS:-}"
+          test "$PU" = "0"
+          test "$PS" = "0"
       - name: Dispatcher help
         working-directory: library
         run: php bin/gemvc --help
@@ -191,6 +199,7 @@ jobs:
         id: phpunit
         run: |
           set +e
+          test -x vendor/bin/phpunit || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
           vendor/bin/phpunit --no-coverage | tee phpunit.log
           ec=${PIPESTATUS[0]}
           echo "phpunit_exit=$ec" | tee -a phpunit.log
@@ -198,18 +207,27 @@ jobs:
           exit 0
       - name: PHPStan
         id: phpstan
+        if: always()
         run: |
           set +e
+          test -x vendor/bin/phpstan || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
           vendor/bin/phpstan analyse src --level=9 --memory-limit=256M | tee phpstan.log
           ec=${PIPESTATUS[0]}
           echo "phpstan_exit=$ec" | tee -a phpstan.log
           echo "exit_code=$ec" >> "$GITHUB_OUTPUT"
           exit 0
       - name: Propagate suite failures
+        if: always()
+        env:
+          PU: ${{ steps.phpunit.outputs.exit_code }}
+          PS: ${{ steps.phpstan.outputs.exit_code }}
         run: |
           set -euo pipefail
-          test "${{ steps.phpunit.outputs.exit_code }}" = "0"
-          test "${{ steps.phpstan.outputs.exit_code }}" = "0"
+          echo "recorded phpunit_exit=${PU:-} phpstan_exit=${PS:-}"
+          test -n "${PU:-}"
+          test -n "${PS:-}"
+          test "$PU" = "0"
+          test "$PS" = "0"
 
   # Stage 1: Windows is NOT YET QUALIFIED and is not a mandatory release blocker.
   # Stage 2 (post-publication): set run_windows=true on a genuine Windows runner.

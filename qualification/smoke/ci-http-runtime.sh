@@ -52,11 +52,13 @@ case "$RUNTIME" in
     # Prefer php apache image; apache2 vs httpd naming is image-internal.
     img="php:8.4-apache"
     docker pull "$img" >/dev/null
+    # F-141: writable mount — read-only can hide startup/config failures.
     docker run -d --name "$cname" -p "127.0.0.1:${PORT}:80" \
-      -v "$work:/var/www/html:ro" \
+      -v "$work:/var/www/html" \
       "$img" \
       bash -lc 'a2enmod rewrite >/dev/null; sed -i "s/AllowOverride None/AllowOverride All/g" /etc/apache2/apache2.conf; apache2-foreground' \
       || start_blocked "apache_container_start_failed"
+    rq_require_docker_running "$cname" || start_blocked "apache_not_running"
     ;;
   nginx)
     img="nginx:1.27-alpine"
@@ -71,8 +73,9 @@ case "$RUNTIME" in
       docker network rm "$net" >/dev/null 2>&1 || true
     }
     trap cleanup EXIT
-    docker run -d --name "${cname}-fpm" --network "$net" -v "$work:/var/www/html:ro" "$fpm" \
+    docker run -d --name "${cname}-fpm" --network "$net" -v "$work:/var/www/html" "$fpm" \
       || start_blocked "php_fpm_start_failed"
+    rq_require_docker_running "${cname}-fpm" || start_blocked "php_fpm_not_running"
     cat > /tmp/rq-nginx.conf <<NGX
 server {
   listen 80;
@@ -93,9 +96,10 @@ server {
 }
 NGX
     docker run -d --name "$cname" --network "$net" -p "127.0.0.1:${PORT}:80" \
-      -v "$work:/var/www/html:ro" \
+      -v "$work:/var/www/html" \
       -v /tmp/rq-nginx.conf:/etc/nginx/conf.d/default.conf:ro \
       "$img" || start_blocked "nginx_start_failed"
+    rq_require_docker_running "$cname" || start_blocked "nginx_not_running"
     ;;
   frankenphp)
     img="dunglas/frankenphp:1-php8.4"
@@ -103,9 +107,10 @@ NGX
       start_blocked "frankenphp_image_unavailable"
     fi
     docker run -d --name "$cname" -p "127.0.0.1:${PORT}:80" \
-      -v "$work:/app:ro" -w /app \
+      -v "$work:/app" -w /app \
       "$img" frankenphp php-server --listen :80 --root /app \
       || start_blocked "frankenphp_start_failed"
+    rq_require_docker_running "$cname" || start_blocked "frankenphp_not_running"
     ;;
   frankenphp-worker)
     img="dunglas/frankenphp:1-php8.4"
@@ -121,6 +126,7 @@ NGX
       -v "$work:/app" -w /app \
       "$img" frankenphp run --config "/app/${caddyfile}" \
       || start_blocked "frankenphp_worker_start_failed"
+    rq_require_docker_running "$cname" || start_blocked "frankenphp_worker_not_running"
     ;;
   openswoole)
     img="phpswoole/swoole:php8.4"
@@ -140,8 +146,7 @@ NGX
       -v "$work:/app" -w /app \
       "$img" php "$srv" \
       || start_blocked "openswoole_start_failed"
-    PORT_INTERNAL=9501
-    # remap poll URL port already host PORT
+    rq_require_docker_running "$cname" || start_blocked "openswoole_not_running"
     ;;
 esac
 

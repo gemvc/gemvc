@@ -68,6 +68,7 @@ rq_poll_ready() {
 }
 
 rq_assert_public_ok() {
+  # F-140: mandatory public success is HTTP 200 only. 000/timeout/redirect-only are not PASS.
   local url="$1" needle="${2:-}"
   local code body
   code="$(rq_http_code "$url")"
@@ -77,7 +78,7 @@ rq_assert_public_ok() {
     echo "PUBLIC_CONNECTION_FAILURE" >&2
     return 1
   fi
-  if [[ "$code" != "200" && "$code" != "301" && "$code" != "302" ]]; then
+  if [[ "$code" != "200" ]]; then
     echo "PUBLIC_UNEXPECTED_CODE=${code}" >&2
     return 1
   fi
@@ -86,6 +87,35 @@ rq_assert_public_ok() {
     return 1
   fi
   echo "PUBLIC_OK=1"
+}
+
+rq_require_docker_running() {
+  # F-141: container must be in running state before HTTP polls count.
+  local name="$1" attempts="${2:-30}" sleep_s="${3:-1}"
+  local i st
+  for ((i=1; i<=attempts; i++)); do
+    st="$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || echo false)"
+    echo "container_running_poll name=${name} attempt=${i} running=${st}"
+    if [[ "$st" == "true" ]]; then
+      return 0
+    fi
+    sleep "$sleep_s"
+  done
+  echo "CONTAINER_NOT_RUNNING name=${name}" >&2
+  return 1
+}
+
+rq_require_compose_service_running() {
+  # F-139: at least one service must be running for the compose project.
+  local project="$1"
+  local lines
+  lines="$(docker compose -p "$project" ps --status running --format json 2>/dev/null | wc -l | tr -d ' ')"
+  echo "compose_running_lines=${lines}"
+  if [[ "${lines}" -lt 1 ]]; then
+    echo "COMPOSE_NO_RUNNING_SERVICES project=${project}" >&2
+    docker compose -p "$project" ps || true
+    return 1
+  fi
 }
 
 rq_assert_denied() {
