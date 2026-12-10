@@ -65,11 +65,13 @@ abstract class AbstractInit extends Command
     protected array $optionalOperationOutcomes = [];
     
     // Base PSR-4 autoload configuration (common for all webservers)
+    // App\CLI\Commands\ is explicit so lowercase app/CLI/commands/ resolves on case-sensitive FS (F-130).
     protected const BASE_PSR4_AUTOLOAD = [
         'App\\Api\\' => 'app/api/',
         'App\\Controller\\' => 'app/controller/',
         'App\\Model\\' => 'app/model/',
-        'App\\Table\\' => 'app/table/'
+        'App\\Table\\' => 'app/table/',
+        'App\\CLI\\Commands\\' => 'app/CLI/commands/',
     ];
     
     // Base required directories (common for all webservers)
@@ -79,6 +81,8 @@ abstract class AbstractInit extends Command
         'app/controller',
         'app/model',
         'app/table',
+        'app/CLI',
+        // app/CLI/commands is created after PSR-4 merge from the effective mapping (F-130).
         'app/graphql',
         'app/mockResponse',
         'app/response_example',
@@ -133,6 +137,7 @@ abstract class AbstractInit extends Command
             $this->copyWebserverSpecificFiles();
             $this->assertRuntimeEntryCompatibility();
             $this->setupPsr4Autoload();
+            $this->ensureCliCommandsDirectory();
             $this->createEnvFile();
             // 9. Mandatory Composer autoload
             $this->finalizeAutoload();
@@ -728,6 +733,142 @@ abstract class AbstractInit extends Command
     }
     
     /**
+     * Ensure the application CLI commands directory exists for the effective PSR-4 path (F-130).
+     *
+     * Creates only one directory — the mapped path when present, otherwise the canonical
+     * lowercase convention — so case-sensitive filesystems never get both Commands/ and commands/.
+     */
+    protected function ensureCliCommandsDirectory(): void
+    {
+        $relative = $this->resolveEffectiveCliCommandsDirectory();
+        $this->ensureProjectDirectory($this->basePath . '/' . $relative);
+    }
+
+    /**
+     * Relative directory for App\CLI\Commands\ from composer.json, or the canonical default.
+     */
+    protected function resolveEffectiveCliCommandsDirectory(): string
+    {
+        $default = 'app/CLI/commands';
+        $composerJsonPath = $this->basePath . '/composer.json';
+        if (!is_file($composerJsonPath) || is_link($composerJsonPath)) {
+            return $default;
+        }
+        $raw = file_get_contents($composerJsonPath);
+        if ($raw === false) {
+            return $default;
+        }
+        $decoded = json_decode($raw, false);
+        if (!$decoded instanceof \stdClass
+            || !isset($decoded->autoload)
+            || !$decoded->autoload instanceof \stdClass
+            || !isset($decoded->autoload->{'psr-4'})
+            || !$decoded->autoload->{'psr-4'} instanceof \stdClass
+        ) {
+            return $default;
+        }
+        $psr4 = $decoded->autoload->{'psr-4'};
+        $ns = 'App\\CLI\\Commands\\';
+        if (!property_exists($psr4, $ns)) {
+            return $default;
+        }
+        $mapped = $psr4->{$ns};
+        if (is_string($mapped) && $mapped !== '') {
+            return trim(str_replace('\\', '/', $mapped), '/');
+        }
+        if (is_array($mapped)) {
+            foreach ($mapped as $entry) {
+                if (!is_string($entry) || $entry === '') {
+                    continue;
+                }
+                $norm = trim(str_replace('\\', '/', $entry), '/');
+                if ($norm === $default) {
+                    return $default;
+                }
+            }
+            foreach ($mapped as $entry) {
+                if (is_string($entry) && $entry !== '') {
+                    return trim(str_replace('\\', '/', $entry), '/');
+                }
+            }
+        }
+
+        return $default;
+    }
+
+    /**
+     * Whether an existing App\CLI\Commands\ path may be left unchanged vs the canonical mapping.
+     *
+     * Uses realpath / is_dir evidence only — never strcasecmp as filesystem proof (F-130).
+     * Throws when both case-variant directories exist as distinct directories (ambiguity).
+     *
+     * @throws \RuntimeException
+     */
+    protected function isPreservableCliCommandsPsr4Path(string $existing, string $required): bool
+    {
+        if ($this->cliCommandsDirectoriesAreAmbiguous()) {
+            throw new \RuntimeException(
+                'Ambiguous application CLI command directories: both app/CLI/commands/ and '
+                . 'app/CLI/Commands/ exist as distinct paths. Keep one directory and align '
+                . 'composer.json autoload.psr-4 App\\CLI\\Commands\\ before re-running init.'
+            );
+        }
+
+        $existingFs = $this->absoluteProjectPath($existing);
+        $requiredFs = $this->absoluteProjectPath($required);
+        $existingIsDir = is_dir($existingFs);
+        $requiredIsDir = is_dir($requiredFs);
+        $existingInode = $existingIsDir ? @fileinode($existingFs) : false;
+        $requiredInode = $requiredIsDir ? @fileinode($requiredFs) : false;
+
+        if ($existingInode !== false && $requiredInode !== false) {
+            // Same directory object (inode) — preserve user spelling (case-insensitive volumes).
+            return $existingInode === $requiredInode;
+        }
+        if ($existingInode !== false && $requiredInode === false) {
+            // Only the mapped directory exists — preserve (uppercase Commands projects).
+            return true;
+        }
+        if ($existingInode === false && $requiredInode === false) {
+            // Neither exists yet — preserve explicit mapping; ensureCliCommandsDirectory
+            // will create only the mapped path, not both spellings.
+            return true;
+        }
+
+        // Required (canonical) directory exists but mapped path does not — autoload would miss commands.
+        // On case-insensitive volumes requiredIsDir may be true via folding while existingIsDir
+        // is also true; that case is handled by the inode equality branch above.
+        return false;
+    }
+
+    /**
+     * True when lowercase and uppercase CLI command directories both exist as distinct directories.
+     *
+     * Uses inode identity — on case-insensitive volumes, realpath() may preserve different
+     * case spellings while referring to the same directory object.
+     */
+    protected function cliCommandsDirectoriesAreAmbiguous(): bool
+    {
+        $lower = $this->basePath . '/app/CLI/commands';
+        $upper = $this->basePath . '/app/CLI/Commands';
+        if (!is_dir($lower) || !is_dir($upper)) {
+            return false;
+        }
+        $lowerInode = @fileinode($lower);
+        $upperInode = @fileinode($upper);
+
+        return $lowerInode !== false && $upperInode !== false && $lowerInode !== $upperInode;
+    }
+
+    /**
+     * @param string $relative composer.json PSR-4 path entry
+     */
+    private function absoluteProjectPath(string $relative): string
+    {
+        return $this->basePath . '/' . trim(str_replace('\\', '/', $relative), '/');
+    }
+
+    /**
      * Merge required App\* PSR-4 mappings into composer.json without replacing the file.
      *
      * Uses object-preserving JSON decode/encode so empty objects (`{}`) are not rewritten
@@ -811,13 +952,20 @@ abstract class AbstractInit extends Command
             }
             $existing = $psr4->{$namespace};
             if (is_string($existing)) {
-                if ($existing !== $path) {
-                    throw new \RuntimeException(
-                        "Conflicting PSR-4 mapping for {$namespace}: existing '{$existing}' is incompatible with "
-                        . "required '{$path}'. Generated App classes would not autoload. Fix composer.json and re-run init."
-                    );
+                if ($existing === $path) {
+                    continue;
                 }
-                continue;
+                // F-130: never treat strcasecmp as filesystem equivalence. Leave only when
+                // filesystem evidence shows the existing mapping is safe to preserve.
+                if ($namespace === 'App\\CLI\\Commands\\'
+                    && $this->isPreservableCliCommandsPsr4Path($existing, $path)
+                ) {
+                    continue;
+                }
+                throw new \RuntimeException(
+                    "Conflicting PSR-4 mapping for {$namespace}: existing '{$existing}' is incompatible with "
+                    . "required '{$path}'. Generated App classes would not autoload. Fix composer.json and re-run init."
+                );
             }
             if (is_array($existing)) {
                 $paths = [];
@@ -830,10 +978,21 @@ abstract class AbstractInit extends Command
                     $paths[] = $entry;
                 }
                 if (!in_array($path, $paths, true)) {
-                    throw new \RuntimeException(
-                        "Conflicting PSR-4 mapping for {$namespace}: existing multi-directory list does not include "
-                        . "required '{$path}'. Refusing to silently modify the mapping."
-                    );
+                    $preservable = false;
+                    if ($namespace === 'App\\CLI\\Commands\\') {
+                        foreach ($paths as $entry) {
+                            if ($this->isPreservableCliCommandsPsr4Path($entry, $path)) {
+                                $preservable = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!$preservable) {
+                        throw new \RuntimeException(
+                            "Conflicting PSR-4 mapping for {$namespace}: existing multi-directory list does not include "
+                            . "required '{$path}'. Refusing to silently modify the mapping."
+                        );
+                    }
                 }
                 // Compatible multi-directory mapping — leave untouched.
                 continue;

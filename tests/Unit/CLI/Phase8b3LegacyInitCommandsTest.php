@@ -392,7 +392,10 @@ PHP);
             ],
             'autoload' => [
                 'psr-4' => [
+                    // Mirror AbstractInit BASE_PSR4 (F-130): explicit Commands map for
+                    // lowercase app/CLI/commands/ on case-sensitive filesystems.
                     'App\\' => 'app/',
+                    'App\\CLI\\Commands\\' => 'app/CLI/commands/',
                 ],
             ],
             'repositories' => [

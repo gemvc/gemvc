@@ -668,6 +668,31 @@ if (isset($commandMappings[$command])) {
     }
 }
 
+// F-117: framework Init* spellings must resolve on case-sensitive filesystems.
+// ucfirst(strtolower("InitApache")) → "Initapache", which fails class_exists when the
+// file is InitApache.php. Recognize known runtime Init* names without a filesystem search.
+$frameworkInitFlagByLower = [];
+foreach ($frameworkRuntimeInitFlags as $shortName => $flag) {
+    $frameworkInitFlagByLower[strtolower($shortName)] = $flag;
+}
+$classNameLower = strtolower($className);
+if (isset($frameworkInitFlagByLower[$classNameLower])) {
+    if ($hasEmptyCommandSegment) {
+        fwrite(STDERR, "\033[31mError: Malformed command '{$command}'.\033[0m\n");
+        exit(1);
+    }
+    checkEnvironment();
+    array_unshift($args, $frameworkInitFlagByLower[$classNameLower]);
+    try {
+        $commandObj = new \Gemvc\CLI\Commands\InitProject($args);
+        $result = $commandObj->execute();
+        exit($result === true ? 0 : 1);
+    } catch (\Throwable $e) {
+        fwrite(STDERR, "\033[31mError: {$e->getMessage()}\033[0m\n");
+        exit(1);
+    }
+}
+
 foreach ($paths as $context => $config) {
     $commandClass = $config['namespace'] . $className;
 
