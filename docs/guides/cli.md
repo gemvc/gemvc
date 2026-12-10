@@ -95,7 +95,7 @@ What `create:crud` generates (layer roles):
 | `db:migrate` | library | Create/update **table** or **VIEW** (`Table` / `ViewTable`); supports `--all` |
 | `create:crud` | cli-dev | Full 4-layer scaffold |
 | `create:service\|controller\|model\|table` | cli-dev | Partial scaffold |
-| `db:init\|list\|describe\|drop\|unique` | cli-dev **^1.3** | DB introspection / constraints (`db:list` = **tables + views**; `db:describe` / `db:drop` work on views; `db:drop --force` skips confirm). Developer UI list is still BASE TABLE only |
+| `db:init\|list\|describe\|drop\|unique` | cli-dev (dev dependency) | DB introspection / constraints (`db:list` = **tables + views**; `db:describe` / `db:drop` work on views; `db:drop --force` skips confirm). Developer UI list is still BASE TABLE only |
 | `admin:setpassword\|setadmin` | cli-dev | Bootstrap admin user |
 
 Flags, examples, troubleshooting, custom commands → **[cli-reference.md](cli-reference.md)**.
@@ -116,5 +116,5 @@ Flags, examples, troubleshooting, custom commands → **[cli-reference.md](cli-r
 - Assume `create:crud` exists without cli-dev  
 - Put business rules only in generated Controllers  
 - Skip reading [cli-reference.md](cli-reference.md) when debugging a specific flag  
-- Assume the **Developer UI** table list shows views — it is still **BASE TABLE only** (use `db:list` from cli-dev ≥ 1.3)  
+- Assume the **Developer UI** table list shows views — it is still **BASE TABLE only** (use `db:list` from `gemvc/cli-dev`)  
 - Migrate a plain `Table` that only points at a view name  

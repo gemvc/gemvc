@@ -67,7 +67,7 @@
 |--|--|
 | **Role** | REST microservice framework: HttpKernel / Bootstrap / FrankenPhpBootstrap / SwooleBootstrap, ApiService, Controller, Table/ViewTable ORM, Request/Response, JWT, dialects, `bin/gemvc` entry |
 | **Pulls in** | helper, connection-*, response-contracts, response-json, apm-*, http-client, cli-base (see `composer.json` `require`) |
-| **Optional** | `gemvc/cli-dev` (`^1.3`), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{html,toon,file,csv,xml,ai,mcp,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
+| **Optional** | `gemvc/cli-dev` (`^2.0`, require-dev), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{html,toon,file,csv,xml,ai,mcp,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
 | **Docs** | [docs/README.md](../README.md), [ai/CANONICAL.md](../ai/CANONICAL.md) |
 
 ---
@@ -205,7 +205,7 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 | **AI docs** | **`vendor/gemvc/cli-base/AI-Assistant.md`** (mandatory before changing cli-base) |
 | **Docs** | `vendor/gemvc/cli-base/README.md` |
 
-#### `gemvc/cli-dev` (^1.3) — **require-dev**
+#### `gemvc/cli-dev` (`^2.0`) — **require-dev**
 
 | | |
 |--|--|
@@ -260,7 +260,7 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 4. **Prefer Composer packages** already required by `library` over copying helper/DB/APM code into `app/`.
 5. **Read package READMEs** under `vendor/gemvc/<pkg>/` when changing connection, APM, CLI, TypeChecker, or outbound HTTP.
 6. **Contracts first:** new DB drivers or APM providers implement contracts packages; do not patch Table/Bootstrap with vendor-specific ifs when a package already exists.
-7. **Versions matter:** `helper ^1.1` for new schema types; `connection-contracts ^2.0`, `connection-pdo ^2.0`, and `connection-openswoole ^2.0` (`2.0.1+`) for contract transactions, `$discard` eviction, and pooling fixes; `apm-contracts ^1.6` / `apm-tracekit ^2.2`; `cli-dev ^1.3` for view-aware `db:list`.
+7. **Versions matter:** `helper ^1.1` for new schema types; `connection-contracts ^2.0`, `connection-pdo ^2.0`, and `connection-openswoole ^2.0` (`2.0.1+`) for contract transactions, `$discard` eviction, and pooling fixes; `apm-contracts ^1.6` / `apm-tracekit ^2.2`; `gemvc/cli-dev` `^2.0` for view-aware `db:list` (2.0.0 removes the duplicate `CommandCategories` FQCN).
 8. **cli-dev is optional** in production apps — codegen is a *dev* dependency by design.
 
 ---

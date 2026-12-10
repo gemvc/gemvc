@@ -61,7 +61,7 @@
     "prefer-stable": true,
     "extra": {
         "branch-alias": {
-            "dev-main": "5.21.x-dev"
+            "dev-main": "5.22.x-dev"
         }
     },
     "suggest": {
@@ -79,7 +79,7 @@
         "webonyx/graphql-php": "GraphQL endpoint POST /api/Graphql/query. Install with: composer require webonyx/graphql-php"
     },
     "require-dev": {
-        "gemvc/cli-dev": "^1.3",
+        "gemvc/cli-dev": "^2.0",
         "gemvc/dev-ui": "^1.0",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^10.1",

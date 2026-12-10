@@ -109,7 +109,7 @@ Install with `composer require --dev gemvc/cli-dev` (never in production):
 | `create:service <Name> [-cmt]` | Generate API service (optional `-c`, `-m`, `-t`) |
 | `create:controller\|model\|table <Name>` | Generate a single layer |
 | `db:init` | Create database from `.env` |
-| `db:list` | List tables and views (`cli-dev` ≥ 1.3) |
+| `db:list` | List tables and views (`gemvc/cli-dev`) |
 | `db:describe <name>` | Inspect table or view definition |
 | `db:drop <name> [--force]` | Drop table or view |
 | `db:unique <table>/<column>` | Add unique constraint |
