@@ -720,7 +720,14 @@ PHP;
         $stderr .= (string) stream_get_contents($pipes[2]);
         fclose($pipes[1]);
         fclose($pipes[2]);
-        $code = proc_close($proc);
+        // After proc_get_status() observes a finished child, the exit code lives in
+        // $status['exitcode']; proc_close() often returns -1 (PHP runtime quirk),
+        // which falsely failed these large-pipe tests on Linux PHP 8.2.
+        $code = $status['exitcode'];
+        $closed = proc_close($proc);
+        if ($code < 0) {
+            $code = $closed;
+        }
         @unlink($tmp);
 
         $combined = $stdout . $stderr;

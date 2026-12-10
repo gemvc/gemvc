@@ -689,6 +689,8 @@ final class InitFileOperations
             ($this->warning)("Failed to apply permissions ({$label}): {$path}");
             return false;
         }
+        // PHP 8.2 caches fileperms()/stat after chmod; 8.3+ refreshes. Always clear (F-131).
+        clearstatcache(true, $path);
         $perms = @fileperms($path);
         if ($perms === false || ($perms & 0777) !== ($mode & 0777)) {
             ($this->warning)("Permission verification failed ({$label}): {$path}");
