@@ -14,7 +14,7 @@ on:
       infra_ref:
         description: "Infrastructure branch containing full workflow + smoke scripts"
         required: true
-        default: "caaea120d73807faedcc86fda414642b5be4b7e2"
+        default: "ci/release-qualification-5.22.0"
       library_ref:
         required: true
         default: "02653648f33208b3e1a63ff7a313e26a1cb70cf9"
