@@ -108,6 +108,9 @@ Framework internals and request flow: `src/` tree; design principles; Apache vs 
 ### [installation.md](guides/installation.md)
 Empty folder → first API call: Composer, `gemvc init`, `.env`, Docker vs bare metal, sample User, Product CRUD, troubleshooting.
 
+### [installation-recovery.md](guides/installation-recovery.md)
+Failed or partial `gemvc init`: mandatory vs optional failures, file/`.env`/Composer recovery, F-05/F-07 policies, safe rerun without recursive rollback.
+
 ### [ecosystem.md](guides/ecosystem.md)
 Multi-package map under `vendor/gemvc/`. **Core:** **`gemvc/helper`**, **`gemvc/http-client`**, plus connections, APM, cli-base / cli-dev. Read before inventing replacements.
 

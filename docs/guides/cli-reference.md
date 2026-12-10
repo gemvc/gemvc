@@ -64,6 +64,8 @@ Malformed spellings with empty command segments (for example `init::apache`) are
 
 **Notes:**
 - `init` writes `.env` for the chosen `DB_DRIVER` when missing (SQLite creates a local `database/` folder).
+- Mandatory failures may leave a partial scaffold; there is no automatic recursive rollback. Existing customized files are generally preserved. Recovery: [installation-recovery.md](installation-recovery.md).
+- Non-interactive mode skips optional Docker automation (F-05). Init does not provision remote databases; use explicit `db:init` / `db:migrate` (F-07).
 - FrankenPHP uses **`Caddyfile`** (not `.htaccess`) for edge path security — see [frankenphp.md](frankenphp.md).
 - For codegen templates (`create:*`), install `gemvc/cli-dev` — see [templates.md](templates.md).
 - **Release-validation items:** Windows `.bat`/`.cmd` Composer launchers under shell-free `proc_open` (prefer `COMPOSER_BINARY` → real executable or project-local `composer.phar` via PHP); custom Composer vendor layouts beyond standard `vendor/composer/installed.json`; remaining executable-resolution edge cases (non-PATH absolute launchers, unusual PHAR wrappers).

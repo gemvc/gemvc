@@ -1,6 +1,6 @@
 # GEMVC Installation & Quick Start
 
-**Related:** [cli.md](cli.md) · [cli-reference.md](cli-reference.md) · [openswoole.md](openswoole.md) · [frankenphp.md](frankenphp.md) · [database.md](database.md)
+**Related:** [cli.md](cli.md) · [cli-reference.md](cli-reference.md) · [installation-recovery.md](installation-recovery.md) · [openswoole.md](openswoole.md) · [frankenphp.md](frankenphp.md) · [database.md](database.md)
 
 ---
 
@@ -49,6 +49,8 @@ This creates:
 - Optional `public/` is **not** created empty; if you add it, use it for static assets only — DocumentRoot remains the project root
 
 **Do not** use `php -S` against the project root for Apache/Nginx/FrankenPHP — the built-in server does not enforce `.htaccess` / `nginx.conf` / Caddyfile denies. Prefer Docker (`docker compose up -d --build`) or a properly configured host webserver.
+
+Init is not an atomic filesystem transaction: mandatory failures exit non-zero and may leave a partial scaffold. Existing customized files and `.env` credentials are generally preserved; there is no automatic recursive rollback. Non-interactive runs skip optional Docker automation. Database creation remains an explicit `db:init` step (`cli-dev`). Full recovery guidance: [installation-recovery.md](installation-recovery.md).
 
 ### Phase 4 security migration (existing installs)
 
@@ -106,8 +108,9 @@ Live API docs + Postman export are immediately available at `/api/index/document
 
 ## Troubleshooting
 
+- **Failed or partial `gemvc init`:** see [installation-recovery.md](installation-recovery.md) (mandatory vs optional failures, `.env` / Composer recovery, safe rerun). Do not recursively delete the project or Docker volumes to “roll back.”
 - **`create:crud` / `db:init` not found:** run `composer require --dev gemvc/cli-dev`.
-- **Database connection failed:** verify `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` in `.env` (in Docker, use the DB service hostname, not `localhost`).
+- **Database connection failed:** verify `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` in `.env` (in Docker, use the DB service hostname, not `localhost`). Never paste full `.env` contents into issue reports.
 - **Port 9501 in use (OpenSwoole):** change `SWOOLE_SERVER_PORT` in `.env` or stop the conflicting process.
 - **Class not found:** run `composer dump-autoload` and verify the lowercase layer PSR-4 mappings in `composer.json` (`"App\\Api\\": "app/api/"`, `"App\\Controller\\": "app/controller/"`, `"App\\Model\\": "app/model/"`, `"App\\Table\\": "app/table/"`).
 - **Rate limit errors (`429`):** ensure `ext-apcu` (`apc.enable_cli=1` for CLI/Swoole) or Redis (`REDIS_*`) is available for your chosen `REQUEST_RATE_LIMIT_DRIVER`. Unavailable backends fail closed with **429** unless `REQUEST_RATE_LIMIT_FAIL_MODE=open`.

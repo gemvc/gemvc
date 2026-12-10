@@ -2,7 +2,7 @@
 
 **Audience:** using / extending `gemvc` CLI · AI assistants (read this file first — not the full catalog).
 
-**Related:** [cli-reference.md](cli-reference.md) (full flags & examples) · [templates.md](templates.md) · [ecosystem.md](ecosystem.md) · [installation.md](installation.md)
+**Related:** [cli-reference.md](cli-reference.md) (full flags & examples) · [templates.md](templates.md) · [ecosystem.md](ecosystem.md) · [installation.md](installation.md) · [installation-recovery.md](installation-recovery.md)
 
 ---
 

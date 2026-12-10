@@ -26,6 +26,7 @@
 | **FrankenPHP** (classic + worker, Caddyfile) | [../guides/frankenphp.md](../guides/frankenphp.md) |
 | **HTTP lifecycle / adapters** | [../guides/http-lifecycle.md](../guides/http-lifecycle.md) |
 | **Install → first API call** | [../guides/installation.md](../guides/installation.md) |
+| **Init failure / partial install recovery** | [../guides/installation-recovery.md](../guides/installation-recovery.md) |
 | **CLI** (`init`, `db:migrate`, `gemvc/cli-dev`) | [../guides/cli.md](../guides/cli.md) · flags: [../guides/cli-reference.md](../guides/cli-reference.md) |
 | **Codegen templates** (`cli-dev`) | [../guides/templates.md](../guides/templates.md) |
 | **APM** (`gemvc/apm-contracts`, `callController`/`createModel`) | [../guides/apm.md](../guides/apm.md) |

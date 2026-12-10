@@ -1,24 +1,25 @@
 # GEMVC Phase 8 — Final CLI Audit Investigation & Design
 
 **Mode:** Living Phase 8 design tracker.  
-**Date:** 2026-12-10 (updated after Phase 8c.1 / F-02 final acceptance)  
-**Status:** Phase 0–7 **CLOSED**. F-60 **CLOSED**. F-97 / F-104–F-113 **CLOSED**. F-13 **CLOSED**. F-12 / F-114–F-116 **CLOSED**. F-11 / F-117 **CLOSED** (pushed `3fced38`). Phase 8c.1 (F-02) **local commits; awaiting push approval**.
+**Date:** 2026-12-10 (updated after F-06 acceptance + final doc corrections)  
+**Status:** Phase 0–7 **CLOSED**. All seven primary Phase 8 findings **CLOSED** (F-60, F-97, F-11, F-12, F-13, F-02, F-06). F-118 **CLOSED**. F-05 / F-07 remain **intentional product policies**. Remaining gates: PHPStan diagnostics + operational release validation.
 
 ---
 
 ## 1. Executive summary
 
-Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit findings against current source shows a **small set of confirmed defects**, several **intentional policies**, one **architectural/BC constraint** that must not touch `cli-base` production, and items that are **already mitigated** or suitable for **documentation-only closure**.
+Phase 0–7 baselines are intact. All Phase 8a/8b/8c.1 correctness findings and Phase 8c.2 F-06 recovery documentation are **CLOSED**. F-06 remains an intentional preserve-and-guide policy (no transactional FS rollback); user guidance lives in `docs/guides/installation-recovery.md`.
 
 | Finding | Disposition | Implement in Phase 8? |
 |---------|-------------|------------------------|
 | **F-60** MySQL identifier safety | **CLOSED** — cli-dev on GitHub | Done (8a.1) |
 | **F-97** Project root / autoload | **CLOSED** — library on GitHub | Done (8a.2) |
-| **F-11** Legacy setup / `init:*` bypass | **CLOSED** — InitProject routing + F-117; library `3fced38` on GitHub | Done (8b.3) |
+| **F-11** Legacy setup / `init:*` bypass | **CLOSED** — InitProject routing + F-117; library on GitHub | Done (8b.3) |
 | **F-12** Package path resolution | **CLOSED** — library on GitHub | Done (8b.2) |
-| **F-13** Duplicate `CommandCategories` | **CLOSED** — cli-dev `fa5f304` + library tests on GitHub | Done (8b.1) |
-| **F-02** Hard-exit / nested CLI safety | **CLOSED locally (8c.1)** — soft-fail nestable paths + genuine SetAdmin/DbInit cross-package; await push | **8c.1** |
-| **F-06** Installation rollback | **Intentional policy** (preserve + guide; no transactional FS) | Docs / recovery messaging only — **8c.2** |
+| **F-13** Duplicate `CommandCategories` | **CLOSED** — cli-dev + library tests on GitHub | Done (8b.1) |
+| **F-02** Hard-exit / nested CLI safety | **CLOSED** — soft-fail nestable paths + cross-package evidence; on GitHub | Done (8c.1) |
+| **F-118** Independent library test suite | **CLOSED** — opt-in cross-package tests; on GitHub | Done (8c.1 follow-up) |
+| **F-06** Installation rollback | **CLOSED** — intentional policy; recovery docs on GitHub | Docs only — **8c.2 done** |
 
 **Do not reopen** accepted policies: F-05 (non-interactive skips Docker automation), F-07 (explicit DB provisioning), customized file preservation, optional failures ≠ mandatory failure, independent package ownership, stable public/protected signatures.
 
@@ -31,11 +32,12 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/gemvc` |
-| **Approved / GitHub HEAD** | `3fced38f311858731af349c7a2d7241ad2124e61` |
-| Message | `fix(cli): route legacy initialization commands through runtime validation` |
-| PHPUnit (Phase 8c.1 final, independent) | **2190 tests, 6295 assertions, 3 skipped** |
-| PHPUnit (WT cli-dev bootstrap) | **2190 tests, 6297 assertions, 3 skipped** |
-| Explicit `bin/gemvc` + affected CLI PHPStan | **OK — zero diagnostics** |
+| **Approved / GitHub HEAD** | `5d0f3948a1c2c72482e41c3a212075a121db0849` |
+| Messages | F-02 `c366af1` nest soft-fail; F-118 `5d0f394` independent suite opt-in |
+| PHPUnit (independent) | **2191 tests, 6275 assertions, 6 skipped** |
+| PHPUnit (WT cli-dev bootstrap) | **2191 tests, 6277 assertions, 6 skipped** |
+| Explicit F-02 cross-package integration | **3 tests, 24 assertions** (opt-in) |
+| Isolated independent execution (no sibling cli-dev) | **exit 0** |
 | `src` PHPStan level 9 | **2 pre-existing diagnostics** (separate release items) |
 
 ### CLI-dev (`gemvc/cli-dev`)
@@ -43,26 +45,27 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/cli-dev` |
-| **Approved / GitHub HEAD** | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
-| Message | `fix(cli): eliminate duplicate command categories class ownership` |
-| PHPUnit (Phase 8c.1 validation) | **441 tests, 1165 assertions, 7 skipped** |
+| **Approved / GitHub HEAD** | `e79f47cda5321acc1c5ca08698b71b8ada3573cd` |
+| Message | `fix(cli): preserve parent control when database initialization fails` |
+| PHPUnit | **441 tests, 1165 assertions, 7 skipped** |
 | PHPStan | **OK — zero diagnostics** |
 | Semver for F-13 | **Deferred** until release review (no version bump) |
 
-### GitHub synchronization (2026-12-10, post–F-11/F-117 push)
+### GitHub synchronization (2026-12-10, post–F-02/F-118 push)
 
 | Repo | Remote `origin/main` |
 |------|----------------------|
-| `gemvc/cli-dev` | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
-| `gemvc/gemvc` (library) | `3fced38f311858731af349c7a2d7241ad2124e61` |
+| `gemvc/gemvc` (library) | `5d0f3948a1c2c72482e41c3a212075a121db0849` |
+| `gemvc/cli-dev` | `e79f47cda5321acc1c5ca08698b71b8ada3573cd` |
 
-Authorized push completed: F-11/F-117 `3fced38`. No force, tags, or Packagist publish. **No F-02 push.**
+Authorized push completed (library first, then cli-dev): F-02 `c366af1` + F-118 `5d0f394`; cli-dev F-02 `e79f47c`. No force, tags, or Packagist publish. **Git push order is not Composer publication order.**
 
 ### Cross-package
 
 | Item | Value |
 |------|-------|
 | WT cli-dev prepend | `GEMVC_CLI_DEV_SRC` / `phase5_library_phpunit_bootstrap.php` |
+| Cross-package opt-in | `GEMVC_PHASE8C1_CROSSPKG=1` (+ valid cli-dev path) |
 | `DbInit` origin under WT | `/Users/ali/projects/cli-dev/src/Commands/DbInit.php` |
 | `DbMigrate` / `DbConnect` origin under WT | library `src/CLI/commands/` |
 | `CommandCategories` origin | library-owned `Gemvc\CLI\CommandCategories` |
@@ -71,12 +74,12 @@ Authorized push completed: F-11/F-117 `3fced38`. No force, tags, or Packagist pu
 | Init dispatch (F-11 / F-117) | Case-insensitive `init:*` + framework Init* class guard → `InitProject` |
 | Nested CLI (F-02) | Soft-fail nestable DbConnect/DbMigrate/DbInit; cli-base unchanged |
 
-### Working-tree status (Phase 8c.1 / F-118)
+### Working-tree status (post–F-06 closure)
 
-**Library:** F-02 `c366af1` + F-118 follow-up commit ahead of `origin/main` (`3fced38`); **no push**.  
-**CLI-dev:** F-02 `e79f47c` ahead of `origin/main` (`fa5f304`); **no push**.  
-**Remaining Phase 8:** F-06 recovery documentation (8c.2); deferred cli-dev semver; known PHPStan pair.  
-**Release planning:** F-13 prefers cli-dev-first (CommandCategories collision); F-02 prefers library-first (nest-killing DbConnect/DbMigrate). **Ecosystem-wide order deferred** to final compatibility review.
+**Library / cli-dev production HEADs:** F-02/F-118 synced as above; F-06 documentation commit follows Stage A acceptance.  
+**F-06:** **CLOSED** (docs only; no production `src/` changes).  
+**Remaining:** known PHPStan pair (`DockerInitSupport`, `ApcuRateLimitStore`); deferred cli-dev semver; Packagist / live runtime gates.  
+**Release planning:** F-13 finding-specific reason prefers **cli-dev first** (duplicate `CommandCategories` collision if old cli-dev loads first). F-02 finding-specific reason prefers **library first** (nest-killing `DbConnect`/`DbMigrate` hard-exit). **Ecosystem-wide Composer publication order remains deferred** until final package compatibility review. Do not claim every cross-version combination was executed when evidence is source inspection.
 
 ---
 
@@ -89,8 +92,8 @@ Authorized push completed: F-11/F-117 `3fced38`. No force, tags, or Packagist pu
 | F-11 | **CLOSED** (pushed `3fced38`) | Was Medium/High | library | 8b.3 done |
 | F-12 | **CLOSED** (pushed) | Was Medium | library | 8b.2 done |
 | F-13 | **CLOSED** (pushed `fa5f304` / library tests) | Was Medium→High | both | 8b.1 done |
-| F-02 | **CLOSED locally (8c.1)** — nestable soft-fail + cross-package SetAdmin/DbInit; await push | Medium (nested) | library + cli-dev; **not** cli-base | **8c.1** |
-| F-06 | Intentional product policy | Info | library (docs/messaging) | 8c |
+| F-02 | **CLOSED** (pushed; F-118 independence follow-up closed) | Medium (nested) | library + cli-dev; **not** cli-base | **8c.1** |
+| F-06 | **CLOSED** — intentional policy; recovery docs shipped | Info | library (docs only) | **8c.2** |
 
 ---
 
@@ -399,14 +402,16 @@ Consumer autoload origin assertion; `--help` with both packages installed; WT pr
 
 **Intentional product policy.** Do not implement automatic recursive deletion or a general rollback framework. Prefer preservation + clearer recovery guidance.
 
-**Minimal 8c correction**
+**8c.2 implementation (docs only) — CLOSED**
 
-- Docs + optional failure epilogue listing “safe to rerun”; point to preserved `.env` / divergent files.  
-- No FS deletion APIs.
+- Canonical user guide: [`docs/guides/installation-recovery.md`](docs/guides/installation-recovery.md).  
+- Linked from [`installation.md`](docs/guides/installation.md), [`cli-reference.md`](docs/guides/cli-reference.md), [`cli.md`](docs/guides/cli.md), [`docs/README.md`](docs/README.md), [`docs/ai/INDEX.md`](docs/ai/INDEX.md).  
+- Final corrections: no routine `.env` deletion; accurate PSR-4 reconciliation wording; Composer `install` for metadata (no hand-edit `installed.json` / no blind deletes / no `update` for repair).  
+- **No production `src/` changes.** No FS deletion APIs.
 
-**Tests**
+**Tests / evidence**
 
-Existing mandatory Composer failure / preserve tests; optional assert message contains recovery hint if messaging changes.
+Existing Phase 2 preservation, Phase 3 integrity, Phase 7 optional-outcome, and F-12 package-path regressions support recovery claims (direct + indirect). A complete failed-init-then-successful-rerun end-to-end is **not** claimed as executed; see `phase8c2-recovery-evidence.md`.
 
 ---
 
@@ -471,10 +476,10 @@ Validate (F-12): see `phase8b2-validation.md`.
 
 ### Phase 8c — Contracts & guidance
 
-1. **F-02** local nestable hygiene (no cli-base).  
-2. **F-06** recovery messaging / docs-only.
+1. **F-02 / F-118** — **CLOSED** (pushed).  
+2. **F-06** recovery documentation — **CLOSED** (`installation-recovery.md`).
 
-Validate: nested admin/db tests; init failure message tests if touched.
+Validate: existing init preservation / integrity / optional-outcome / F-12 suites; F-118 independent skip behavior.
 
 ---
 
@@ -509,13 +514,15 @@ Validate: nested admin/db tests; init failure message tests if touched.
 ### Remaining runtime / package-validation gates
 
 - **Semantic-versioning decision for cli-dev F-13** (deferred; do not bump in-repo until release review).  
-- Packagist publish of corrected cli-dev so consumers leave locked 1.3.0 collision residual.  
-- Optional library release including F-13 tests + F-12 package-path fix (after approval).  
+- **Ecosystem-wide Composer publication order** (deferred; F-13 vs F-02 finding-specific preferences recorded; not decided by git push order).  
+- Packagist publish of corrected packages after final compatibility review.  
 - Packagist (non-path) install checks after publish.  
 - Windows wrapper / Composer launcher matrix.  
 - Live MySQL/PostgreSQL `db:init` on disposable instances only.  
 - Native Nginx / FrankenPHP / OpenSwoole smoke.  
-- Isolated real Docker Compose smoke (no production mutations).
+- Isolated real Docker Compose smoke (no production mutations).  
+- **PHPStan:** `DockerInitSupport.php` (`notIdentical.alwaysTrue`) and `ApcuRateLimitStore.php` (`assign.propertyType`) — Stage B release preparation.  
+- F-06 documentation **CLOSED**.
 
 ---
 
@@ -625,7 +632,5 @@ Approved baselines after sync: library `3825bcf`, cli-dev `7de4efa`.
 
 ## 16. Stop condition (updated)
 
-- Phase 8 design + 8a.1 (F-60): **closed and on GitHub**.  
-- Phase 8a.2 (F-97 / F-104–F-113 + final F-110): library-only local commit after conditional approval; **no push until maintainers approve**.  
-- Phase 8b/8c: still await separate approval.  
-- Separate release gates: two pre-existing `src/` PHPStan diagnostics on PHP 8.5.6 / PHPStan 2.4.0.
+- Phase 8a–8c.2 (all seven primary findings + F-118): **CLOSED**.  
+- Separate release gates: two `src/` PHPStan diagnostics (Stage B); deferred cli-dev semver; deferred ecosystem publication order; live runtime / Packagist gates.

@@ -17,5 +17,8 @@
 
 ## Still deferred (not Phase 7b)
 
-- Broader non-Docker installer UX / F-60 / Phase 7d items remain outside this change set.
 - Live Docker runtime validation remains a release gate.
+
+## Phase 8c.2 (F-06) documentation
+
+Installation recovery policy is documented for users in [installation-recovery.md](../../guides/installation-recovery.md): preserve data and customized files; no automatic recursive rollback; mandatory failures leave possible partial scaffolds; optional Docker/tools failures do not redefine mandatory success; F-05/F-07 remain intentional.
