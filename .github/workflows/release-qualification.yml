@@ -1,0 +1,667 @@
+# Executable release qualification for pinned GEMVC production candidates.
+# Lives on qualification infrastructure branch; scripts come from this checkout.
+# Production library/cli-dev SHAs are checked out separately and must match inputs.
+#
+# GitHub requires workflow_dispatch entrypoints on the default branch for manual runs.
+# See qualification/docs/workflow-registration-and-dispatch-plan.md — do not assume
+# a workflow that exists only on this branch is always dispatchable.
+
+name: release-qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      infra_ref:
+        description: "Qualification infrastructure git ref"
+        required: true
+        default: "ci/release-qualification-5.22.0"
+      library_ref:
+        description: "Approved library production candidate SHA (40 hex)"
+        required: true
+        default: "02653648f33208b3e1a63ff7a313e26a1cb70cf9"
+      library_tree:
+        description: "Expected library tree SHA (40 hex)"
+        required: true
+        default: "2f02da6c4d72c5dcd02fcc606fd045753dbbdff2"
+      clidev_ref:
+        description: "Approved CLI-dev production candidate SHA (40 hex)"
+        required: true
+        default: "e897b51938e52ba16e17a67f232aad583c20d1ce"
+      clidev_tree:
+        description: "Expected CLI-dev tree SHA (40 hex)"
+        required: true
+        default: "df6a1cca597b7f981508d4170c72671afe5c7484"
+      run_windows:
+        description: "Stage 2 only — run Windows smoke (NOT part of Stage 1 mandatory gates)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-qualification-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  COMPOSER_NO_INTERACTION: "1"
+
+jobs:
+  validate-inputs:
+    name: Validate SHA inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Exact hex identifiers via env
+        env:
+          LIBRARY_REF: ${{ inputs.library_ref }}
+          LIBRARY_TREE: ${{ inputs.library_tree }}
+          CLIDEV_REF: ${{ inputs.clidev_ref }}
+          CLIDEV_TREE: ${{ inputs.clidev_tree }}
+        run: |
+          set -euo pipefail
+          for v in LIBRARY_REF LIBRARY_TREE CLIDEV_REF CLIDEV_TREE; do
+            val="${!v}"
+            echo "$v=$val"
+            [[ "$val" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "invalid $v"; exit 1; }
+          done
+
+  library-php-matrix:
+    name: library PHP ${{ matrix.php }}
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.3", "8.4", "8.5"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - name: Verify production candidate identities
+        env:
+          LIBRARY_REF: ${{ inputs.library_ref }}
+          LIBRARY_TREE: ${{ inputs.library_tree }}
+          CLIDEV_REF: ${{ inputs.clidev_ref }}
+          CLIDEV_TREE: ${{ inputs.clidev_tree }}
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/verify-candidate-checkout.sh
+          bash infra/qualification/smoke/verify-candidate-checkout.sh library library "$LIBRARY_REF" "$LIBRARY_TREE"
+          bash infra/qualification/smoke/verify-candidate-checkout.sh clidev cli-dev "$CLIDEV_REF" "$CLIDEV_TREE"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, curl, bcmath, pdo_sqlite, pdo_mysql, pdo_pgsql
+          coverage: none
+          tools: composer:v2
+      - name: Path-wire unpublished cli-dev and install
+        working-directory: library
+        run: |
+          set -euo pipefail
+          rm -f composer.lock
+          php ../infra/qualification/smoke/inject-clidev-path.php composer.json "$(pwd)/../cli-dev"
+          composer update --no-interaction --prefer-dist
+          composer check-platform-reqs
+          php ../infra/qualification/smoke/verify-clidev-origin.php "$(pwd)" "$(pwd)/../cli-dev"
+      - name: PHPUnit
+        id: phpunit
+        working-directory: library
+        run: |
+          set +e
+          test -x vendor/bin/phpunit || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
+          vendor/bin/phpunit --no-coverage | tee phpunit.log
+          ec=${PIPESTATUS[0]}
+          echo "phpunit_exit=$ec" | tee -a phpunit.log
+          echo "exit_code=$ec" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: PHPStan level 9 (always run)
+        id: phpstan
+        if: always()
+        working-directory: library
+        run: |
+          set +e
+          test -x vendor/bin/phpstan || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
+          vendor/bin/phpstan analyse src bin/gemvc --level=9 --memory-limit=1G | tee phpstan.log
+          ec=${PIPESTATUS[0]}
+          echo "phpstan_exit=$ec" | tee -a phpstan.log
+          echo "exit_code=$ec" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Propagate suite failures
+        if: always()
+        working-directory: library
+        env:
+          PU: ${{ steps.phpunit.outputs.exit_code }}
+          PS: ${{ steps.phpstan.outputs.exit_code }}
+        run: |
+          # F-138: fail closed if recorded exits are missing/empty.
+          set -euo pipefail
+          echo "recorded phpunit_exit=${PU:-} phpstan_exit=${PS:-}"
+          test -n "${PU:-}"
+          test -n "${PS:-}"
+          test "$PU" = "0"
+          test "$PS" = "0"
+      - name: Dispatcher help
+        working-directory: library
+        run: php bin/gemvc --help
+
+  clidev-php-matrix:
+    name: cli-dev PHP ${{ matrix.php }}
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.3", "8.4", "8.5"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          persist-credentials: false
+      - name: Verify cli-dev
+        env:
+          CLIDEV_REF: ${{ inputs.clidev_ref }}
+          CLIDEV_TREE: ${{ inputs.clidev_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CLIDEV_REF"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CLIDEV_TREE"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - run: composer validate && composer install --prefer-dist --no-interaction && composer check-platform-reqs
+      - name: PHPUnit
+        id: phpunit
+        run: |
+          set +e
+          test -x vendor/bin/phpunit || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
+          vendor/bin/phpunit --no-coverage | tee phpunit.log
+          ec=${PIPESTATUS[0]}
+          echo "phpunit_exit=$ec" | tee -a phpunit.log
+          echo "exit_code=$ec" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: PHPStan
+        id: phpstan
+        if: always()
+        run: |
+          set +e
+          test -x vendor/bin/phpstan || { echo "exit_code=127" >> "$GITHUB_OUTPUT"; exit 0; }
+          vendor/bin/phpstan analyse src --level=9 --memory-limit=256M | tee phpstan.log
+          ec=${PIPESTATUS[0]}
+          echo "phpstan_exit=$ec" | tee -a phpstan.log
+          echo "exit_code=$ec" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Propagate suite failures
+        if: always()
+        env:
+          PU: ${{ steps.phpunit.outputs.exit_code }}
+          PS: ${{ steps.phpstan.outputs.exit_code }}
+        run: |
+          set -euo pipefail
+          echo "recorded phpunit_exit=${PU:-} phpstan_exit=${PS:-}"
+          test -n "${PU:-}"
+          test -n "${PS:-}"
+          test "$PU" = "0"
+          test "$PS" = "0"
+
+  # Stage 1: Windows is NOT YET QUALIFIED and is not a mandatory release blocker.
+  # Stage 2 (post-publication): set run_windows=true on a genuine Windows runner.
+  windows-candidate-smoke:
+    name: Windows smoke (Stage 2 optional / NOT YET QUALIFIED)
+    if: ${{ inputs.run_windows == 'true' }}
+    needs: validate-inputs
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - name: Verify candidates
+        shell: bash
+        env:
+          LIBRARY_REF: ${{ inputs.library_ref }}
+          LIBRARY_TREE: ${{ inputs.library_tree }}
+          CLIDEV_REF: ${{ inputs.clidev_ref }}
+          CLIDEV_TREE: ${{ inputs.clidev_tree }}
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/verify-candidate-checkout.sh
+          bash infra/qualification/smoke/verify-candidate-checkout.sh library library "$LIBRARY_REF" "$LIBRARY_TREE"
+          bash infra/qualification/smoke/verify-candidate-checkout.sh clidev cli-dev "$CLIDEV_REF" "$CLIDEV_TREE"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, curl, bcmath, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Windows smoke
+        shell: pwsh
+        env:
+          GEMVC_LIBRARY_ROOT: ${{ github.workspace }}\library
+          GEMVC_CLIDEV_ROOT: ${{ github.workspace }}\cli-dev
+          GEMVC_INFRA_ROOT: ${{ github.workspace }}\infra
+        run: |
+          Set-StrictMode -Version Latest
+          & "${{ github.workspace }}\infra\qualification\smoke\ci-windows.ps1"
+
+  db-services-smoke:
+    name: MySQL+Postgres live smoke
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: rq_root_pass_local
+        ports: ["127.0.0.1:13306:3306"]
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -prq_root_pass_local" --health-interval=5s --health-timeout=5s --health-retries=30
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gemvc_admin
+          POSTGRES_PASSWORD: rq_pg_admin_pass
+          POSTGRES_DB: postgres
+        ports: ["127.0.0.1:15432:5432"]
+        options: --health-cmd="pg_isready -U gemvc_admin -d postgres" --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_mysql, pdo_pgsql, pdo_sqlite, bcmath
+          coverage: none
+          tools: composer:v2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mysql-client postgresql-client
+      - name: DB smoke
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+          MYSQL_ROOT_PASSWORD: rq_root_pass_local
+          MYSQL_APP_PASSWORD: rq_mysql_app_pass
+          PG_ADMIN_PASSWORD: rq_pg_admin_pass
+          PG_APP_PASSWORD: rq_pg_app_pass
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-db-services.sh
+
+  apcu-smoke:
+    name: APCu TTL + policy
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, apcu
+          ini-values: apc.enable_cli=1
+          coverage: none
+          tools: composer:v2
+      - name: APCu smoke
+        working-directory: library
+        run: |
+          set -euo pipefail
+          rm -f composer.lock
+          php ../infra/qualification/smoke/inject-clidev-path.php composer.json "$(pwd)/../cli-dev"
+          composer update --no-interaction --prefer-dist
+          php ../infra/qualification/smoke/verify-clidev-origin.php "$(pwd)" "$(pwd)/../cli-dev"
+          chmod +x ../infra/qualification/smoke/ci-apcu-ttl.sh
+          bash ../infra/qualification/smoke/ci-apcu-ttl.sh
+          vendor/bin/phpunit --filter RateLimiterTest --no-coverage
+
+  compose-validate:
+    name: Compose original config validation
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-compose-validate.sh
+
+  compose-live:
+    name: Live Compose startup
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-compose-live.sh
+
+  http-apache:
+    name: Apache HTTP
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          RUNTIME: apache
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-http-runtime.sh
+
+  http-nginx:
+    name: Nginx HTTP
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          RUNTIME: nginx
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-http-runtime.sh
+
+  http-frankenphp:
+    name: FrankenPHP classic HTTP
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          RUNTIME: frankenphp
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-http-runtime.sh
+
+  http-frankenphp-worker:
+    name: FrankenPHP worker HTTP
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          RUNTIME: frankenphp-worker
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-http-runtime.sh
+
+  http-openswoole:
+    name: OpenSwoole HTTP
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.infra_ref }}
+          path: infra
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/gemvc
+          ref: ${{ inputs.library_ref }}
+          path: library
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gemvc/cli-dev
+          ref: ${{ inputs.clidev_ref }}
+          path: cli-dev
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - env:
+          RUNTIME: openswoole
+          INFRA_ROOT: ${{ github.workspace }}/infra
+          LIBRARY_ROOT: ${{ github.workspace }}/library
+          CLIDEV_ROOT: ${{ github.workspace }}/cli-dev
+        run: |
+          set -euo pipefail
+          chmod +x infra/qualification/smoke/*.sh
+          bash infra/qualification/smoke/ci-http-runtime.sh
