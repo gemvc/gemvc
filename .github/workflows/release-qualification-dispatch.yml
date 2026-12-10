@@ -27,6 +27,14 @@ on:
       clidev_tree:
         required: true
         default: "df6a1cca597b7f981508d4170c72671afe5c7484"
+      run_windows:
+        description: "Stage 2 only (default false — Windows NOT YET QUALIFIED for Stage 1)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
   contents: read

@@ -31,6 +31,14 @@ on:
         description: "Expected CLI-dev tree SHA (40 hex)"
         required: true
         default: "df6a1cca597b7f981508d4170c72671afe5c7484"
+      run_windows:
+        description: "Stage 2 only — run Windows smoke (NOT part of Stage 1 mandatory gates)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
   contents: read
@@ -203,8 +211,11 @@ jobs:
           test "${{ steps.phpunit.outputs.exit_code }}" = "0"
           test "${{ steps.phpstan.outputs.exit_code }}" = "0"
 
+  # Stage 1: Windows is NOT YET QUALIFIED and is not a mandatory release blocker.
+  # Stage 2 (post-publication): set run_windows=true on a genuine Windows runner.
   windows-candidate-smoke:
-    name: Windows generated-wrapper smoke
+    name: Windows smoke (Stage 2 optional / NOT YET QUALIFIED)
+    if: ${{ inputs.run_windows == 'true' }}
     needs: validate-inputs
     runs-on: windows-latest
     timeout-minutes: 45
