@@ -78,7 +78,8 @@ if ($aliasExp !== '2.0.x-dev' || $aliasGot !== '2.0.x-dev') {
     exit(10);
 }
 
-$class = 'Gemvc\\CLI\\Commands\\DevCommandCategories';
+// Production FQCN after F-13: Gemvc\CLI\DevCommandCategories (not under Commands\).
+$class = 'Gemvc\\CLI\\DevCommandCategories';
 if (!class_exists($class)) {
     fwrite(STDERR, "missing {$class}\n");
     exit(11);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate: isolated live Compose startup + service connectivity (qualification overrides only for execution safety).
+# Gate: isolated live Compose startup + service connectivity.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=rq-common.sh
@@ -12,23 +12,11 @@ work="${WORK_ROOT}/compose-live"
 rm -rf "$work" && mkdir -p "$work" && cd "$work"
 rq_path_composer_project "$work"
 composer update --no-interaction --prefer-dist
+php "${SCRIPT_DIR}/verify-clidev-origin.php" "$work" "$CLIDEV_ROOT"
 php vendor/bin/gemvc init --frankenphp --sqlite --non-interactive
+php "${SCRIPT_DIR}/generate-compose.php" "$work" frankenphp sqlite "webserver"
+test -f docker-compose.generated.yml
 
-php <<'PHP'
-<?php
-require "vendor/autoload.php";
-use Gemvc\CLI\DockerComposeInit;
-@unlink("docker-compose.yml");
-$init = new DockerComposeInit(getcwd(), false, "frankenphp", 8080, "sqlite", true);
-$init->setSelectedServices(["webserver"]);
-$m = (new ReflectionClass($init))->getMethod("createDockerComposeFile");
-$m->setAccessible(true);
-$m->invoke($init);
-copy("docker-compose.yml", "docker-compose.generated.yml");
-echo "SAVED_ORIGINAL_GENERATED=1\n";
-PHP
-
-# Qualification-only override: loopback host port + unique project (not evidence of generation).
 cat > docker-compose.qualification.yml <<YAML
 services:
   webserver:
@@ -44,14 +32,12 @@ docker compose -p "$project" \
   -f docker-compose.qualification.yml \
   up -d --pull missing
 
-# F-139: prove services are actually running (up exit alone is insufficient).
 docker compose -p "$project" -f docker-compose.generated.yml -f docker-compose.qualification.yml ps
 rq_require_compose_service_running "$project" || {
   echo "COMPOSE_LIVE_VERDICT=FAIL"
   exit 1
 }
 
-# Deny probe requires a real secret file (missing .env must not yield a fake 404 PASS).
 if [[ ! -f .env ]]; then
   echo "MISSING_ENV_FOR_DENY_PROBE" >&2
   echo "COMPOSE_LIVE_VERDICT=FAIL"

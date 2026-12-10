@@ -85,9 +85,13 @@ server {
     try_files \$uri \$uri/ /index.php?\$query_string;
   }
   location ~ /\. { deny all; return 403; }
-  location ~* \.(env|sqlite|sqlite3|bak|lock|neon|yml|yaml)$ { deny all; return 403; }
+  location = /composer.json { deny all; return 403; }
+  location = /composer.lock { deny all; return 403; }
+  location ~* \.(env|sqlite|sqlite3|bak|lock|neon|yml|yaml|json)$ { deny all; return 403; }
   location ^~ /vendor/ { deny all; return 403; }
   location ^~ /app/ { deny all; return 403; }
+  location ^~ /database/ { deny all; return 403; }
+  location ^~ /bin/ { deny all; return 403; }
   location ~ \.php$ {
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
@@ -133,15 +137,18 @@ NGX
     if ! docker pull "$img" >/dev/null; then
       start_blocked "openswoole_image_unavailable"
     fi
-    if [[ ! -f swoole-server.php && ! -f bin/swoole.php && ! -f server.php ]]; then
-      # GEMVC init --swoole places startup scripts; locate
-      srv="$(find . -maxdepth 2 -type f \( -name 'swoole*.php' -o -name '*Server*.php' \) | head -1 || true)"
-      if [[ -z "$srv" ]]; then
-        start_blocked "missing_openswoole_server_entrypoint"
-      fi
-    else
-      srv="$(ls swoole-server.php bin/swoole.php server.php 2>/dev/null | head -1)"
+    # Production OpenSwoole startup copies index.php to project root.
+    srv=""
+    for cand in index.php swoole-server.php bin/swoole.php server.php; do
+      if [[ -f "$cand" ]]; then srv="$cand"; break; fi
+    done
+    if [[ -z "$srv" ]]; then
+      srv="$(find . -maxdepth 2 -type f \( -name 'swoole*.php' -o -name 'index.php' \) | head -1 || true)"
     fi
+    if [[ -z "$srv" ]]; then
+      start_blocked "missing_openswoole_server_entrypoint"
+    fi
+    echo "openswoole_entrypoint=${srv}"
     docker run -d --name "$cname" -p "127.0.0.1:${PORT}:9501" \
       -v "$work:/app" -w /app \
       "$img" php "$srv" \
