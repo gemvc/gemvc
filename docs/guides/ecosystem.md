@@ -66,8 +66,8 @@
 | | |
 |--|--|
 | **Role** | REST microservice framework: HttpKernel / Bootstrap / FrankenPhpBootstrap / SwooleBootstrap, ApiService, Controller, Table/ViewTable ORM, Request/Response, JWT, dialects, `bin/gemvc` entry |
-| **Pulls in** | helper, connection-*, response-contracts, response-json, apm-*, http-client, cli-base (see `composer.json` `require`) |
-| **Optional** | `gemvc/cli-dev` (`^2.0`, require-dev), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{html,toon,file,csv,xml,ai,mcp,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
+| **Pulls in** | helper, connection-contracts, connection-pdo, response-contracts, response-json, apm-*, http-client, cli-base (see `composer.json` `require`) |
+| **Optional** | **`gemvc/connection-openswoole`** (`^2.0`, suggest — OpenSwoole/Hyperf only; `gemvc init --swoole` installs it), `gemvc/cli-dev` (`^2.0`), `gemvc/dev-ui` (`^1.0`), `gemvc/documentation` (`^1.0`), `gemvc/response-{html,toon,file,csv,xml,ai,mcp,grpc}` (`^1.0`), and `webonyx/graphql-php` via `suggest` ([graphql.md](graphql.md)) |
 | **Docs** | [docs/README.md](../README.md), [ai/CANONICAL.md](../ai/CANONICAL.md) |
 
 ---
@@ -145,7 +145,7 @@ See the full stack in [database.md — Under the hood](database.md#under-the-hoo
 |--|--|
 | **Role** | **True connection pooling** for OpenSwoole (Hyperf pool), `O(1)` tracking, broken-connection discard, coroutine-safe errors, idle pool flush, and live pool stats |
 | **Drivers** | MySQL (primary), **PostgreSQL** supported; same contracts |
-| **When used** | `WebserverDetector` → `swoole` and class exists; else factory falls back to PDO |
+| **When used** | OpenSwoole only. **Not** a hard dependency of `gemvc/library` — install via `composer require gemvc/connection-openswoole` or `gemvc init --swoole`. `WebserverDetector` → `swoole` and class exists; else factory falls back to PDO |
 | **Docs** | `vendor/gemvc/connection-openswoole/README.md`, `RELEASE_NOTES.md`; library runtime behavior: [openswoole.md](openswoole.md) |
 
 **AI rules:**

@@ -99,11 +99,18 @@ There is **no** framework hook that walks and clears all application statics aft
 
 ### Database (OpenSwoole)
 
-- `DatabaseManagerFactory` detects OpenSwoole and uses **`gemvc/connection-openswoole`** (Hyperf-based pool).
+- Install the pool package explicitly (Hyperf is **not** pulled in for Apache/Nginx/FrankenPHP):
+
+```bash
+composer require gemvc/connection-openswoole
+# or: gemvc init --swoole   # installs it during OpenSwoole init
+```
+
+- `DatabaseManagerFactory` detects OpenSwoole and uses **`gemvc/connection-openswoole`** (Hyperf-based pool) when that package is present; otherwise it falls back to PDO.
 - Table / `UniversalQueryExecuter` **get** a connection for work and **release** it afterward (including error paths).
 - Pool env (see Swoole `example.env` / connection package README): `MIN_DB_CONNECTION_POOL`, `MAX_DB_CONNECTION_POOL`, `DB_CONNECTION_MAX_AGE` (idle), optional `DB_HEARTBEAT`.
 
-Apache/Nginx/CLI use **`gemvc/connection-pdo`** (not the same pooling model). Same Table API in `app/`.
+Apache/Nginx/FrankenPHP/CLI use **`gemvc/connection-pdo`** only (not the same pooling model; no Hyperf). Same Table API in `app/`.
 
 ### Redis
 

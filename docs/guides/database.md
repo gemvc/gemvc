@@ -15,7 +15,7 @@ You do **not** need to implement or worry about:
 | Concern | Handled by |
 |---------|------------|
 | Opening / closing DB connections | Connection packages via `DatabaseManagerFactory` |
-| Connection **pooling** (OpenSwoole) or cached/persistent PDO (Apache/Nginx/FrankenPHP) | `connection-openswoole` / `connection-pdo` — automatic by server |
+| Connection **pooling** (OpenSwoole) or cached/persistent PDO (Apache/Nginx/FrankenPHP) | `connection-pdo` always; `connection-openswoole` (Hyperf) only when installed for OpenSwoole |
 | get/release around every query | `UniversalQueryExecuter` |
 | Mapping object properties ↔ rows (cast, insert/update fields) | `Table` + `$_type_map` |
 | Prepared statements / SQL injection safety | Query builder + executer |

@@ -66,11 +66,15 @@ class InitSwooleTest extends TestCase
         $filename = $reflection->getFileName();
         $this->assertNotFalse($filename);
         $source = (string) file_get_contents($filename);
-        $this->assertStringNotContainsString('installPackage(', $source);
+        // F-23: constructor stays side-effect free. OpenSwoole may install
+        // gemvc/connection-openswoole later in assertRuntimePrerequisites only.
         $this->assertMatchesRegularExpression(
             '/public function __construct\(array \$args = \[\], array \$options = \[\]\)\s*\{\s*parent::__construct\(\$args, \$options\);\s*\$this->setPackageName\(\'swoole\'\);\s*\}/s',
             $source
         );
+        $this->assertStringContainsString('function assertRuntimePrerequisites', $source);
+        $this->assertStringContainsString('installPackage(', $source);
+        $this->assertStringContainsString('gemvc/connection-openswoole', $source);
     }
 
     public function testInitSwooleConstructionDoesNotMutateComposerManifest(): void

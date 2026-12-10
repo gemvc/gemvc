@@ -157,7 +157,7 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - `gemvc/apm-tracekit` — one APM provider (example); not the abstraction
 - **`gemvc/connection-contracts`** (`^2.0`) — `ConnectionInterface` / `ConnectionManagerInterface`
 - `gemvc/connection-pdo` (`^2.0`) — runtime PDO connections (Apache/Nginx/FrankenPHP/CLI)
-- `gemvc/connection-openswoole` (`^2.0`) — OpenSwoole Hyperf connection pooling
+- `gemvc/connection-openswoole` (`^2.0`, optional) — OpenSwoole Hyperf connection pooling (not installed for Apache/Nginx/FrankenPHP)
 - `gemvc/cli-base` — `vendor/gemvc/cli-base/AI-Assistant.md`
 - `gemvc/cli-dev` (`--dev`) — `create:*`, `db:init|list|describe|drop|unique`, `admin:*`
 - `gemvc/dev-ui` (`--dev`) — Developer SPA, Assistant, and Monitoring UI surfaces

@@ -2052,9 +2052,9 @@ abstract class AbstractInit extends Command
     }
 
     /**
-     * Install a package via composer (preserved for compatibility; not used by InitSwoole ctor).
+     * Install a package via composer in the target project (used by InitSwoole for connection-openswoole).
      *
-     * @param string $packageName
+     * @param string $packageName Package name, optionally with constraint (e.g. gemvc/connection-openswoole:^2.0)
      * @return bool True if installation succeeded, false otherwise
      */
     protected function installPackage(string $packageName): bool

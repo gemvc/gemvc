@@ -119,8 +119,8 @@ class InitSwoole extends AbstractInit
     }
 
     /**
-     * gemvc/library already requires gemvc/connection-openswoole.
-     * Fail explicitly when the installed package graph is missing it (no auto-require).
+     * OpenSwoole DB pooling (Hyperf) is optional at the library level.
+     * Install gemvc/connection-openswoole only for OpenSwoole init — Apache/Nginx/FrankenPHP use connection-pdo.
      *
      * @throws \RuntimeException
      */
@@ -128,10 +128,18 @@ class InitSwoole extends AbstractInit
     {
         parent::assertRuntimePrerequisites();
         $requiredPackage = 'gemvc/connection-openswoole';
-        if (!$this->isPackageInstalled($requiredPackage)) {
+        if ($this->isPackageInstalled($requiredPackage)) {
+            return;
+        }
+
+        $this->info(
+            "OpenSwoole requires {$requiredPackage} for Hyperf DB pooling "
+            . '(not installed with Apache/Nginx/FrankenPHP). Installing...'
+        );
+        if (!$this->installPackage($requiredPackage . ':^2.0') || !$this->isPackageInstalled($requiredPackage)) {
             throw new \RuntimeException(
                 "Required package {$requiredPackage} is not installed. "
-                . 'gemvc/library normally provides it; install or update dependencies with: '
+                . 'Install it for OpenSwoole projects with: '
                 . "composer require {$requiredPackage}"
             );
         }

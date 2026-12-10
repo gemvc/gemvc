@@ -12,7 +12,6 @@
         "gemvc/apm-contracts": "^1.6",
         "gemvc/apm-tracekit": "^2.2",
         "gemvc/http-client": "^1.2",
-        "gemvc/connection-openswoole": "^2.0",
         "gemvc/cli-base": "^1.0.1",
         "gemvc/helper": "^1.1",
         "gemvc/response-contracts": "^1.0",
@@ -65,6 +64,7 @@
         }
     },
     "suggest": {
+        "gemvc/connection-openswoole": "OpenSwoole Hyperf DB pooling only. Not needed for Apache/Nginx/FrankenPHP (they use connection-pdo). Install with: composer require gemvc/connection-openswoole (also auto-required by gemvc init --swoole)",
         "gemvc/cli-dev": "Development CLI (create:*, admin:*, db introspection). Install with: composer require --dev gemvc/cli-dev",
         "gemvc/dev-ui": "Development UI, Assistant, and Monitoring surfaces. Install with: composer require --dev gemvc/dev-ui",
         "gemvc/documentation": "Standalone sanitization-driven Auto-Documentation, OpenAPI 3.1, and Postman exporter. Install with: composer require gemvc/documentation",
@@ -81,6 +81,7 @@
     "require-dev": {
         "gemvc/cli-dev": "^2.0",
         "gemvc/dev-ui": "^1.0",
+        "gemvc/connection-openswoole": "^2.0",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^10.1",
         "webonyx/graphql-php": "^15"
