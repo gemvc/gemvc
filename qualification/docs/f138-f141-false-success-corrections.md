@@ -22,3 +22,18 @@ No production `src/` changes.
 | FrankenPHP worker ready 308 | Infra: Caddy HTTPS redirect on `localhost` | `SERVER_NAME=:80` |
 | OpenSwoole ready 000 | Infra used `phpswoole/swoole` (no openswoole ext) | `gemvc/swoole` / `openswoole/swoole` + `/var/www/html` |
 
+
+## F-140 body hardening (Stage 1 discovery)
+
+HTTP 200 with PHP Fatal/TypeError HTML (Apache/Franken classic) or JSON `response_code:500`
+(OpenSwoole/Franken worker) must not PASS. `rq_assert_public_ok` now rejects those bodies.
+
+## Confirmed production defect (release blocker)
+
+`Gemvc\Http\Request` constructor assigns `$_ENV['QUERY_LIMIT']` (string from Dotenv) to
+`private int $_per_page` → `TypeError` on every request after `gemvc init` example `.env`.
+
+- File: `src/http/Request.php:167`
+- Frozen library: `02653648f33208b3e1a63ff7a313e26a1cb70cf9`
+- Suggested fix (not applied — needs owner approval): `(int) ($_ENV['QUERY_LIMIT'] ?? 10)`
+

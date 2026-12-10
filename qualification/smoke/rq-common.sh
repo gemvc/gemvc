@@ -69,7 +69,8 @@ rq_poll_ready() {
 }
 
 rq_assert_public_ok() {
-  # F-140: mandatory public success is HTTP 200 only. 000/timeout/redirect-only are not PASS.
+  # F-140: mandatory public success is HTTP 200 with a non-fatal body.
+  # HTTP 200 + PHP Fatal/TypeError HTML is a false success (observed on Apache/Franken classic).
   local url="$1" needle="${2:-}"
   local code body
   code="$(rq_http_code "$url")"
@@ -81,6 +82,17 @@ rq_assert_public_ok() {
   fi
   if [[ "$code" != "200" ]]; then
     echo "PUBLIC_UNEXPECTED_CODE=${code}" >&2
+    echo "PUBLIC_BODY_HEAD=$(printf '%s' "$body" | head -c 240)" >&2
+    return 1
+  fi
+  if grep -Eiq 'Fatal error|Uncaught TypeError|Cannot assign string to property' <<<"$body"; then
+    echo "PUBLIC_BODY_CONTAINS_PHP_FATAL" >&2
+    echo "PUBLIC_BODY_HEAD=$(printf '%s' "$body" | head -c 240)" >&2
+    return 1
+  fi
+  if grep -Eiq '"response_code"\s*:\s*500' <<<"$body"; then
+    echo "PUBLIC_JSON_RESPONSE_CODE_500" >&2
+    echo "PUBLIC_BODY_HEAD=$(printf '%s' "$body" | head -c 240)" >&2
     return 1
   fi
   if [[ -n "$needle" ]] && ! grep -Fq "$needle" <<<"$body"; then

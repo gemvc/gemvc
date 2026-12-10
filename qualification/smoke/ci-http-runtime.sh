@@ -30,6 +30,9 @@ if [[ -f index.php ]]; then
   printf '\n<?php /* RQ_FRONT_CONTROLLER_MARKER_%s */\n' "$RUN_ID" >> index.php.marker.txt
 fi
 echo "RQ_SECRET_SHOULD_NOT_LEAK_${RUN_ID}" > .env.secret-marker
+test -f .env
+# Init creates .env as 0600; container users (www-data) cannot read it without this.
+chmod a+r .env
 grep -q . .env
 SECRET_NEEDLE="$(grep -E '^DB_PASSWORD=' .env | head -1 | cut -d= -f2- | tr -d '"' || true)"
 if [[ -z "$SECRET_NEEDLE" ]]; then SECRET_NEEDLE="RQ_SECRET_SHOULD_NOT_LEAK"; fi
