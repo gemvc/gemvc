@@ -1,8 +1,8 @@
 # GEMVC Phase 8 — Final CLI Audit Investigation & Design
 
 **Mode:** Living Phase 8 design tracker.  
-**Date:** 2026-12-10 (updated after Phase 8b.3 / F-11 + F-117 local commit)  
-**Status:** Phase 0–7 **CLOSED**. F-60 **CLOSED**. F-97 / F-104–F-113 **CLOSED**. F-13 **CLOSED**. F-12 / F-114–F-116 **CLOSED** (pushed). Phase 8b.3 (F-11 + F-117) **local commit; awaiting push approval**.
+**Date:** 2026-12-10 (updated after Phase 8c.1 / F-02 final acceptance)  
+**Status:** Phase 0–7 **CLOSED**. F-60 **CLOSED**. F-97 / F-104–F-113 **CLOSED**. F-13 **CLOSED**. F-12 / F-114–F-116 **CLOSED**. F-11 / F-117 **CLOSED** (pushed `3fced38`). Phase 8c.1 (F-02) **local commits; awaiting push approval**.
 
 ---
 
@@ -14,11 +14,11 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 |---------|-------------|------------------------|
 | **F-60** MySQL identifier safety | **CLOSED** — cli-dev on GitHub | Done (8a.1) |
 | **F-97** Project root / autoload | **CLOSED** — library on GitHub | Done (8a.2) |
-| **F-11** Legacy setup / `init:*` bypass | **CLOSED locally (8b.3)** — InitProject routing + F-117 spelling/class guard; await push | **8b.3** |
-| **F-12** Package path resolution | **CLOSED** — library `a5ef123` on GitHub | Done (8b.2) |
+| **F-11** Legacy setup / `init:*` bypass | **CLOSED** — InitProject routing + F-117; library `3fced38` on GitHub | Done (8b.3) |
+| **F-12** Package path resolution | **CLOSED** — library on GitHub | Done (8b.2) |
 | **F-13** Duplicate `CommandCategories` | **CLOSED** — cli-dev `fa5f304` + library tests on GitHub | Done (8b.1) |
-| **F-02** Hard-exit semantics | **Partially resolved**; nest gaps include `DbConnect`/`DbInit`/`DbMigrate`/`SetAdmin` | Local nestable hygiene only; **no cli-base change** — **8c** |
-| **F-06** Installation rollback | **Intentional policy** (preserve + guide; no transactional FS) | Docs / recovery messaging only — **8c** |
+| **F-02** Hard-exit / nested CLI safety | **CLOSED locally (8c.1)** — soft-fail nestable paths + genuine SetAdmin/DbInit cross-package; await push | **8c.1** |
+| **F-06** Installation rollback | **Intentional policy** (preserve + guide; no transactional FS) | Docs / recovery messaging only — **8c.2** |
 
 **Do not reopen** accepted policies: F-05 (non-interactive skips Docker automation), F-07 (explicit DB provisioning), customized file preservation, optional failures ≠ mandatory failure, independent package ownership, stable public/protected signatures.
 
@@ -31,13 +31,11 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/gemvc` |
-| **GitHub / pre–F-11 baseline** | `a5ef12365578186d602fac1343d59dafe6744928` |
-| **Local F-11+F-117 HEAD** | *(set after commit; ahead of origin/main)* |
-| Message (pending push) | `fix(cli): route legacy initialization commands through runtime validation` |
-| PHPUnit (independent) | **2180 tests, 6243 assertions, 3 skipped** |
-| PHPUnit (WT cli-dev bootstrap) | **2180 tests, 6245 assertions, 3 skipped** |
-| Explicit `bin/gemvc` PHPStan level 9 | **OK — zero diagnostics** |
-| Init* / AbstractInit PHPStan | **OK — zero diagnostics** |
+| **Approved / GitHub HEAD** | `3fced38f311858731af349c7a2d7241ad2124e61` |
+| Message | `fix(cli): route legacy initialization commands through runtime validation` |
+| PHPUnit (Phase 8c.1 final, independent) | **2190 tests, 6295 assertions, 3 skipped** |
+| PHPUnit (WT cli-dev bootstrap) | **2190 tests, 6297 assertions, 3 skipped** |
+| Explicit `bin/gemvc` + affected CLI PHPStan | **OK — zero diagnostics** |
 | `src` PHPStan level 9 | **2 pre-existing diagnostics** (separate release items) |
 
 ### CLI-dev (`gemvc/cli-dev`)
@@ -47,18 +45,18 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Directory | `/Users/ali/projects/cli-dev` |
 | **Approved / GitHub HEAD** | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
 | Message | `fix(cli): eliminate duplicate command categories class ownership` |
-| PHPUnit (approved baseline) | **436 tests, 1148 assertions, 7 skipped** |
+| PHPUnit (Phase 8c.1 validation) | **441 tests, 1165 assertions, 7 skipped** |
 | PHPStan | **OK — zero diagnostics** |
 | Semver for F-13 | **Deferred** until release review (no version bump) |
 
-### GitHub synchronization (2026-12-10, post–F-12 push)
+### GitHub synchronization (2026-12-10, post–F-11/F-117 push)
 
 | Repo | Remote `origin/main` |
 |------|----------------------|
 | `gemvc/cli-dev` | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
-| `gemvc/gemvc` (library) | `a5ef12365578186d602fac1343d59dafe6744928` |
+| `gemvc/gemvc` (library) | `3fced38f311858731af349c7a2d7241ad2124e61` |
 
-Authorized push completed: F-12 `5b20d5c` + `a5ef123`. No force, tags, or Packagist publish. **F-11/F-117 not pushed** (local commit only).
+Authorized push completed: F-11/F-117 `3fced38`. No force, tags, or Packagist publish. **No F-02 push.**
 
 ### Cross-package
 
@@ -66,16 +64,19 @@ Authorized push completed: F-12 `5b20d5c` + `a5ef123`. No force, tags, or Packag
 |------|-------|
 | WT cli-dev prepend | `GEMVC_CLI_DEV_SRC` / `phase5_library_phpunit_bootstrap.php` |
 | `DbInit` origin under WT | `/Users/ali/projects/cli-dev/src/Commands/DbInit.php` |
+| `DbMigrate` / `DbConnect` origin under WT | library `src/CLI/commands/` |
 | `CommandCategories` origin | library-owned `Gemvc\CLI\CommandCategories` |
 | Cli-dev categories | `Gemvc\CLI\DevCommandCategories` |
 | Package path (F-12) | Verified `gemvc/library` root via AbstractInit source + InstalledVersions |
 | Init dispatch (F-11 / F-117) | Case-insensitive `init:*` + framework Init* class guard → `InitProject` |
+| Nested CLI (F-02) | Soft-fail nestable DbConnect/DbMigrate/DbInit; cli-base unchanged |
 
-### Working-tree status (Phase 8b.3 final)
+### Working-tree status (Phase 8c.1 final)
 
-**Library:** local F-11+F-117 commit ahead of `origin/main` (`a5ef123`); review ZIP exported; **no push**.  
-**CLI-dev:** `fa5f304` matches `origin/main` (unchanged).  
-**Remaining Phase 8:** F-02 / F-06 (8c); deferred cli-dev semver; known PHPStan pair.
+**Library:** F-02 local commit ahead of `origin/main` (`3fced38`); **no push**.  
+**CLI-dev:** F-02 local commit ahead of `origin/main` (`fa5f304`); **no push**.  
+**Remaining Phase 8:** F-06 recovery documentation (8c.2); deferred cli-dev semver; known PHPStan pair.  
+**Release order:** publish corrected **library** first (DbConnect/DbMigrate nest kills), then corrected **cli-dev** (DbInit soft-fail).
 
 ---
 
@@ -85,10 +86,10 @@ Authorized push completed: F-12 `5b20d5c` + `a5ef123`. No force, tags, or Packag
 |----|-------------|----------|-------------|-------------|
 | F-60 | **CLOSED** (quoting + validation + PDO false; pushed) | Was High | cli-dev | 8a.1 done |
 | F-97 | **CLOSED** (project identity / autoload; pushed `24e116d`) | Was High | library | 8a.2 done |
-| F-11 | **CLOSED locally** — InitProject routing + F-117; await push | Was Medium/High | library | **8b.3** |
-| F-12 | **CLOSED** (pushed `a5ef123`) | Was Medium | library | 8b.2 done |
+| F-11 | **CLOSED** (pushed `3fced38`) | Was Medium/High | library | 8b.3 done |
+| F-12 | **CLOSED** (pushed) | Was Medium | library | 8b.2 done |
 | F-13 | **CLOSED** (pushed `fa5f304` / library tests) | Was Medium→High | both | 8b.1 done |
-| F-02 | cli-base contract + residual nestable call sites (`DbConnect`, etc.) | Medium (nested) | cli-dev + library; **not** cli-base | 8c |
+| F-02 | **CLOSED locally (8c.1)** — nestable soft-fail + cross-package SetAdmin/DbInit; await push | Medium (nested) | library + cli-dev; **not** cli-base | **8c.1** |
 | F-06 | Intentional product policy | Info | library (docs/messaging) | 8c |
 
 ---
@@ -362,17 +363,18 @@ Consumer autoload origin assertion; `--help` with both packages installed; WT pr
 
 **Disposition**
 
-Not a full production defect requiring cli-base redesign. Residual nestable call sites can soft-fail locally. Document a **future major** proposal only if a non-exiting `fail()` API is desired ecosystem-wide.
+**Phase 8c.1 implemented (awaiting approval):** nestable soft-fail without cli-base change. Standalone `Command::error()` / default `success()` remain intentional for top-level CLI UX. Future cli-base `fail()` API remains a separate major-version proposal.
 
-**Minimal Phase 8c correction (optional)**
+**Minimal Phase 8c.1 correction (applied locally, no commit yet)**
 
-- Soft-fail nest paths: `DbInit`/`SetAdmin`/`DbMigrate` nested failures; **`DbConnect` static helpers must return `null` without `error()`** when used as libraries.  
-- No cli-base change.  
-- Separate proposal doc for cli-base 2.x non-exit helpers — **out of Phase 8 implementation**.
+- Library `DbConnect` static helpers: `warning()` + `return null` (execute() still hard-fails via `error()`).
+- Library `DbMigrate`: failure paths `warning()` + `return false` (dispatcher maps bool → exit code).
+- CLI-dev `DbInit`: remaining MySQL/PG failure `error()` → `warning()` + `return false`.
+- No cli-base change. SetAdmin parent `error()` retained as standalone terminal handling.
 
 **Tests**
 
-Existing SetAdminPhase1b / DbInitPhase1b; add nested failure **without** suppressing child exits (subprocess or real child) if local fix applied.
+`Phase8c1NestedExecutionTest` (library + cli-dev) with parent continuation markers; existing Phase 1b / Phase 5 / Phase 6 / F-60 suites preserved.
 
 ---
 

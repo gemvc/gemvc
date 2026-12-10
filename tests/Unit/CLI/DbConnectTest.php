@@ -149,7 +149,14 @@ class DbConnectTest extends TestCase
         $this->assertSame(1, (int) $stmt->fetchColumn());
     }
 
-    // NOTE: connectAsRoot()'s sqlite branch (Command::error() -> exit(1)) cannot be exercised
-    // in-process - Command::error() terminates the PHP process, which would kill the PHPUnit
-    // runner itself. That branch is covered instead by code review / manual CLI verification.
+    public function testConnectAsRootSqliteReturnsNullWithoutExiting(): void
+    {
+        $this->writeTempRootEnvFile("DB_DRIVER=\"sqlite\"\nDB_NAME=\":memory:\"\n");
+
+        ob_start();
+        $pdo = DbConnect::connectAsRoot();
+        ob_end_clean();
+
+        $this->assertNull($pdo);
+    }
 }

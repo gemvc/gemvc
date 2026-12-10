@@ -17,6 +17,9 @@ use Gemvc\Helper\ProjectHelper;
 
 class DbMigrate extends Command
 {
+    // F-02: failure paths use warning() + return false so nested callers (e.g. SetAdmin)
+    // regain control. Standalone CLI still exits non-zero via bin/gemvc execute() bool mapping.
+
     protected string $description = "Create or update database tables/views from PHP class definitions.
     - Tables: create/sync columns and schema constraints
     - ViewTable: CREATE OR REPLACE VIEW from defineView()
@@ -49,14 +52,14 @@ class DbMigrate extends Command
             }
 
             if (empty($this->args[0]) || !is_string($this->args[0]) || str_starts_with($this->args[0], '--')) {
-                $this->error("Usage: gemvc db:migrate TableClassName [--force] [--sync-schema]  OR  gemvc db:migrate --all");
+                $this->warning("Usage: gemvc db:migrate TableClassName [--force] [--sync-schema]  OR  gemvc db:migrate --all");
                 return false;
             }
 
             $tableClass = $this->args[0];
             return $this->migrateOne($pdo, $tableClass, $force, $enforceNotNull, $syncSchema, $defaultValue);
         } catch (\Exception $e) {
-            $this->error("Migration failed: " . $e->getMessage());
+            $this->warning("Migration failed: " . $e->getMessage());
             return false;
         }
     }
@@ -70,7 +73,7 @@ class DbMigrate extends Command
     ): bool {
         $dir = ProjectHelper::rootDir() . '/app/table';
         if (!is_dir($dir)) {
-            $this->error("Table directory not found: {$dir}");
+            $this->warning("Table directory not found: {$dir}");
             return false;
         }
 
@@ -80,7 +83,7 @@ class DbMigrate extends Command
             require_once $file;
             $className = "App\\Table\\{$short}";
             if (!class_exists($className)) {
-                $this->error("Class not found after loading {$file}: {$className}");
+                $this->warning("Class not found after loading {$file}: {$className}");
                 return false;
             }
             $obj = new $className();
@@ -99,7 +102,7 @@ class DbMigrate extends Command
         try {
             $ordered = TableMigrateOrder::order($instances);
         } catch (\RuntimeException $e) {
-            $this->error($e->getMessage());
+            $this->warning($e->getMessage());
             return false;
         }
 
@@ -127,20 +130,20 @@ class DbMigrate extends Command
         $tableFile = ProjectHelper::rootDir() . '/app/table/' . $tableClass . '.php';
 
         if (!file_exists($tableFile)) {
-            $this->error("Table file not found: {$tableFile}");
+            $this->warning("Table file not found: {$tableFile}");
             return false;
         }
 
         require_once $tableFile;
         $className = "App\\Table\\{$tableClass}";
         if (!class_exists($className)) {
-            $this->error("Table class not found: {$className}");
+            $this->warning("Table class not found: {$className}");
             return false;
         }
 
         $table = new $className();
         if (!($table instanceof Table)) {
-            $this->error("Class {$className} must extend Table or ViewTable");
+            $this->warning("Class {$className} must extend Table or ViewTable");
             return false;
         }
 
@@ -170,7 +173,7 @@ class DbMigrate extends Command
                 $this->success("Table '{$tableName}' synchronized successfully!", false);
                 return true;
             }
-            $this->error('Failed to sync table: ' . $generator->getError());
+            $this->warning('Failed to sync table: ' . $generator->getError());
             return false;
         }
 
@@ -182,7 +185,7 @@ class DbMigrate extends Command
             $this->success("Table '{$tableName}' created successfully!", false);
             return true;
         }
-        $this->error('Failed to create table: ' . $generator->getError());
+        $this->warning('Failed to create table: ' . $generator->getError());
         return false;
     }
 
@@ -199,7 +202,7 @@ class DbMigrate extends Command
             $this->success("View '{$viewName}' created/replaced successfully!", false);
             return true;
         }
-        $this->error('Failed to migrate view: ' . $generator->getError());
+        $this->warning('Failed to migrate view: ' . $generator->getError());
         return false;
     }
 
@@ -224,7 +227,7 @@ class DbMigrate extends Command
         if (method_exists($table, 'defineSchema')) {
             $defined = $table->defineSchema();
             if (!is_array($defined)) {
-                $this->error("Table '{$tableName}' defineSchema() must return an array.");
+                $this->warning("Table '{$tableName}' defineSchema() must return an array.");
                 return false;
             }
             /** @var array<\Gemvc\Database\SchemaConstraint> $defined */
@@ -261,7 +264,7 @@ class DbMigrate extends Command
                 return true;
             }
         } else {
-            $this->error('Failed to apply schema constraints: ' . $schemaGenerator->getError());
+            $this->warning('Failed to apply schema constraints: ' . $schemaGenerator->getError());
             return false;
         }
 

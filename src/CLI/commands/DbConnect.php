@@ -27,7 +27,9 @@ class DbConnect extends Command
         $driver = self::resolveDriver();
 
         if ($driver === 'sqlite') {
-            $me->error("connectAsRoot() is not applicable for the 'sqlite' driver (SQLite has no separate root/admin connection).");
+            // Soft-fail: static helpers are nestable library APIs (F-02). Standalone
+            // `db:connect` still hard-fails via execute() → error().
+            $me->warning("connectAsRoot() is not applicable for the 'sqlite' driver (SQLite has no separate root/admin connection).");
             return null;
         }
 
@@ -64,7 +66,8 @@ class DbConnect extends Command
             $me->success("Connected to the database as root successfully", false);
             return $pdo;
         } catch (\Exception $e) {
-            $me->error("Failed to connect to the database as root: " . $e->getMessage());
+            // Soft-fail so nested callers (DbInit / SetAdmin) regain control (F-02).
+            $me->warning("Failed to connect to the database as root: " . $e->getMessage());
             return null;
         }
     }
@@ -127,7 +130,8 @@ class DbConnect extends Command
             $me->success("Connected to the database {$dbName} on the host {$dbHost} successfully", false);
             return $pdo;
         } catch (\Exception $e) {
-            $me->error("Failed to connect to the database {$dbName} on the host {$dbHost}: " . $e->getMessage());
+            // Soft-fail so nested callers regain control (F-02).
+            $me->warning("Failed to connect to the database {$dbName} on the host {$dbHost}: " . $e->getMessage());
             return null;
         }
     }
@@ -148,7 +152,8 @@ class DbConnect extends Command
             $me->success("Connected to the SQLite database {$dbName} successfully", false);
             return $pdo;
         } catch (\Exception $e) {
-            $me->error("Failed to connect to the SQLite database {$dbName}: " . $e->getMessage());
+            // Soft-fail so nested callers regain control (F-02).
+            $me->warning("Failed to connect to the SQLite database {$dbName}: " . $e->getMessage());
             return null;
         }
     }
