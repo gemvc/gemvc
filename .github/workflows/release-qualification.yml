@@ -14,7 +14,7 @@ on:
       infra_ref:
         description: "Qualification infrastructure git ref"
         required: true
-        default: "ci/release-qualification-5.22.0"
+        default: "b4a255d08333970db8ba50561f7bc9dd70bd4de7"
       library_ref:
         description: "Approved library production candidate SHA (40 hex)"
         required: true
