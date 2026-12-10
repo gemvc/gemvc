@@ -163,8 +163,8 @@ class Request
         $this->isAuthenticated = false;
         $this->isAuthorized = false;
         $this->_pageNumber = 1;
-        /**@phpstan-ignore-next-line */
-        $this->_per_page = $_ENV["QUERY_LIMIT"] ?? 10;
+        /** @phpstan-ignore cast.int (QUERY_LIMIT arrives as string from Dotenv) */
+        $this->_per_page = (int) ($_ENV['QUERY_LIMIT'] ?? 10);
         $this->post = [];
         $this->put = [];
         $this->patch = [];

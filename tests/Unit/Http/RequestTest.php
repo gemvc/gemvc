@@ -699,6 +699,43 @@ class RequestTest extends TestCase
         $this->assertIsInt($perPage);
         $this->assertGreaterThan(0, $perPage);
     }
+
+    /**
+     * Regression: Dotenv loads QUERY_LIMIT as string; typed int $_per_page must accept it.
+     */
+    public function testQueryLimitStringFromDotenvDoesNotThrowAndPreservesValue(): void
+    {
+        $previous = $_ENV['QUERY_LIMIT'] ?? null;
+        $_ENV['QUERY_LIMIT'] = '25'; // string, as Dotenv provides from example.env
+
+        try {
+            $request = new Request();
+            $this->assertSame(25, $request->getPerPage());
+        } finally {
+            if ($previous === null) {
+                unset($_ENV['QUERY_LIMIT']);
+            } else {
+                $_ENV['QUERY_LIMIT'] = $previous;
+            }
+        }
+    }
+
+    public function testQueryLimitAbsentDefaultsToTen(): void
+    {
+        $previous = $_ENV['QUERY_LIMIT'] ?? null;
+        unset($_ENV['QUERY_LIMIT']);
+
+        try {
+            $request = new Request();
+            $this->assertSame(10, $request->getPerPage());
+        } finally {
+            if ($previous === null) {
+                unset($_ENV['QUERY_LIMIT']);
+            } else {
+                $_ENV['QUERY_LIMIT'] = $previous;
+            }
+        }
+    }
     
     // ============================================
     // Getter Tests
