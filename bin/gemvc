@@ -598,17 +598,56 @@ function checkEnvironment(): void
     }
 }
 
-if ($command === 'init' || $command === 'setup') {
-    checkEnvironment();
+// F-11 / F-117: init aliases share one environment gate; obsolete setup has no special branch.
+// Runtime-specific Init* classes remain for InitProject delegation and direct PHP use — never
+// for dispatcher bypass of InitProject::resolveRuntimeChoice().
+$directInitRuntimeAliases = [
+    'init:apache' => '--apache',
+    'init:nginx' => '--nginx',
+    'init:swoole' => '--swoole',
+    'init:openswoole' => '--swoole',
+    'init:frankenphp' => '--frankenphp',
+];
+/** @var array<string, string> $frameworkRuntimeInitFlags short class name => runtime flag */
+$frameworkRuntimeInitFlags = [
+    'InitApache' => '--apache',
+    'InitNginx' => '--nginx',
+    'InitSwoole' => '--swoole',
+    'InitFrankenPHP' => '--frankenphp',
+];
 
-    if ($command === 'setup' && $args !== []) {
-        $platform = strtolower($args[0]);
-        if (!in_array($platform, ['apache', 'swoole'], true)) {
-            echo "\033[31mError: Unknown platform type: {$platform}\033[0m\n";
-            echo "Usage: gemvc setup [apache|swoole]\n";
-            exit(1);
+$commandKey = strtolower($command);
+$commandPartsForGate = explode(':', $command);
+$hasEmptyCommandSegment = count($commandPartsForGate) > 1
+    && in_array('', $commandPartsForGate, true);
+
+// F-117: reject empty colon segments that would otherwise collapse into an init alias
+// (e.g. init::apache, :init:apache) via ucfirst(strtolower) class resolution.
+if ($hasEmptyCommandSegment) {
+    $collapsedParts = [];
+    foreach ($commandPartsForGate as $part) {
+        if ($part !== '') {
+            $collapsedParts[] = $part;
         }
     }
+    $collapsedKey = strtolower(implode(':', $collapsedParts));
+    if ($collapsedKey === 'init' || isset($directInitRuntimeAliases[$collapsedKey])) {
+        fwrite(STDERR, "\033[31mError: Malformed command '{$command}'.\033[0m\n");
+        fwrite(STDERR, "Use: gemvc init --apache|--nginx|--swoole|--frankenphp\n");
+        fwrite(STDERR, "Or:  gemvc init:apache|init:nginx|init:swoole|init:frankenphp\n");
+        exit(1);
+    }
+}
+
+if ($commandKey === 'init' || str_starts_with($commandKey, 'init:')) {
+    checkEnvironment();
+}
+
+// F-11 / F-117: case-insensitive init:* alias → InitProject (do not grow the map for every spelling).
+if (isset($directInitRuntimeAliases[$commandKey])) {
+    array_unshift($args, $directInitRuntimeAliases[$commandKey]);
+    $command = 'init';
+    $commandKey = 'init';
 }
 
 $commandMappings = [
@@ -620,6 +659,9 @@ $commandParts = explode(':', $command);
 $className = '';
 if (isset($commandMappings[$command])) {
     $className = $commandMappings[$command];
+} elseif (isset($commandMappings[$commandKey])) {
+    // F-117: mapped commands accept case variants (e.g. INIT → InitProject).
+    $className = $commandMappings[$commandKey];
 } else {
     foreach ($commandParts as $part) {
         $className .= ucfirst(strtolower($part));
@@ -632,6 +674,21 @@ foreach ($paths as $context => $config) {
     try {
         if (!class_exists($commandClass)) {
             continue;
+        }
+
+        // F-117: if generic resolution lands on a framework runtime Init* class, force
+        // InitProject validation instead of executing the runtime class directly.
+        if ($context === 'framework') {
+            $shortName = (new \ReflectionClass($commandClass))->getShortName();
+            if (isset($frameworkRuntimeInitFlags[$shortName])) {
+                if ($hasEmptyCommandSegment) {
+                    fwrite(STDERR, "\033[31mError: Malformed command '{$command}'.\033[0m\n");
+                    exit(1);
+                }
+                checkEnvironment();
+                array_unshift($args, $frameworkRuntimeInitFlags[$shortName]);
+                $commandClass = \Gemvc\CLI\Commands\InitProject::class;
+            }
         }
 
         $commandObj = new $commandClass($args);
@@ -686,6 +743,14 @@ if ($command === '--help' || $command === '-h') {
 } else {
     echo "\033[31mError: Command '{$command}' not found.\033[0m\n";
     echo "Run 'gemvc --help' for available commands.\n";
+
+    // F-11: obsolete dispatcher remnant — do not resurrect setup. App-local Setup
+    // commands remain discoverable above when a matching class exists.
+    if ($command === 'setup' || str_starts_with($command, 'setup:')) {
+        echo "\033[33mHint: 'setup' is obsolete. Use the canonical initializer:\033[0m\n";
+        echo "  gemvc init --apache|--nginx|--swoole|--frankenphp [--non-interactive]\n";
+        echo "  (aliases: gemvc init:apache, init:nginx, init:swoole, init:frankenphp)\n";
+    }
 
     $devPackageInstalled = class_exists(\Composer\InstalledVersions::class)
         && \Composer\InstalledVersions::isInstalled('gemvc/cli-dev');

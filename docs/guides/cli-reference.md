@@ -30,7 +30,16 @@ gemvc init --swoole --non-interactive               # OpenSwoole + MySQL (defaul
 gemvc init --apache --db=postgres --non-interactive # Apache + PostgreSQL
 gemvc init --nginx --mysql --non-interactive        # Nginx + MySQL
 gemvc init --frankenphp --sqlite --non-interactive  # FrankenPHP classic + SQLite
+# Equivalent aliases (case-insensitive; routed through InitProject validation):
+gemvc init:apache --non-interactive
+gemvc init:nginx --non-interactive
+gemvc init:swoole --non-interactive
+gemvc init:frankenphp --non-interactive
 ```
+
+Malformed spellings with empty command segments (for example `init::apache`) are rejected. Framework runtime-specific Init classes are never executed directly by the dispatcher; they remain available for InitProject delegation and direct PHP use.
+
+`gemvc setup` is obsolete and is not an initializer. Use `gemvc init …` (or the `init:*` aliases above). A project-local `App\CLI\Commands\Setup` command, if present, still dispatches normally.
 
 ### Flags
 
@@ -44,7 +53,7 @@ gemvc init --frankenphp --sqlite --non-interactive  # FrankenPHP classic + SQLit
 
 **Validation (strict):**
 - Non-interactive without a runtime flag **fails** (no menu, no stdin).
-- Conflicting runtime or database selectors **fail** (no silent precedence).
+- Conflicting runtime or database selectors **fail** (no silent precedence), including `init:apache --nginx` and similar alias + flag conflicts.
 - Invalid / empty `--server=` or `--db=` values **fail** (no fallback to MySQL).
 - Malformed shorthand selectors such as `--mysql=invalid` or `--nginx=invalid` **fail**.
 - Repeated equivalent selectors (e.g. `--swoole --server=openswoole`) are accepted.

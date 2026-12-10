@@ -1,8 +1,8 @@
 # GEMVC Phase 8 — Final CLI Audit Investigation & Design
 
 **Mode:** Living Phase 8 design tracker.  
-**Date:** 2026-12-10 (updated after Phase 8b.2 / F-12 implementation)  
-**Status:** Phase 0–7 **CLOSED**. F-60 **CLOSED**. F-97 / F-104–F-113 **CLOSED**. F-13 **CLOSED** (pushed). Phase 8b.2 (F-12 + F-114–F-116) **conditionally approved corrections complete; local commit pending push approval**.
+**Date:** 2026-12-10 (updated after Phase 8b.3 / F-11 + F-117 local commit)  
+**Status:** Phase 0–7 **CLOSED**. F-60 **CLOSED**. F-97 / F-104–F-113 **CLOSED**. F-13 **CLOSED**. F-12 / F-114–F-116 **CLOSED** (pushed). Phase 8b.3 (F-11 + F-117) **local commit; awaiting push approval**.
 
 ---
 
@@ -14,9 +14,9 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 |---------|-------------|------------------------|
 | **F-60** MySQL identifier safety | **CLOSED** — cli-dev on GitHub | Done (8a.1) |
 | **F-97** Project root / autoload | **CLOSED** — library on GitHub | Done (8a.2) |
-| **F-11** Legacy setup commands | **Dead `setup` + undocumented `init:*` bypass** | Docs + optional cleanup/alias — **8b** (pending) |
-| **F-12** Package path resolution | **8b.2 corrections (F-114–F-116) complete** — local commit; await push approval | **8b.2** |
-| **F-13** Duplicate `CommandCategories` | **CLOSED** — cli-dev `fa5f304` + library `febbe94` on GitHub | Done (8b.1) |
+| **F-11** Legacy setup / `init:*` bypass | **CLOSED locally (8b.3)** — InitProject routing + F-117 spelling/class guard; await push | **8b.3** |
+| **F-12** Package path resolution | **CLOSED** — library `a5ef123` on GitHub | Done (8b.2) |
+| **F-13** Duplicate `CommandCategories` | **CLOSED** — cli-dev `fa5f304` + library tests on GitHub | Done (8b.1) |
 | **F-02** Hard-exit semantics | **Partially resolved**; nest gaps include `DbConnect`/`DbInit`/`DbMigrate`/`SetAdmin` | Local nestable hygiene only; **no cli-base change** — **8c** |
 | **F-06** Installation rollback | **Intentional policy** (preserve + guide; no transactional FS) | Docs / recovery messaging only — **8c** |
 
@@ -31,11 +31,13 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | Item | Value |
 |------|-------|
 | Directory | `/Users/ali/projects/gemvc` |
-| **Approved / GitHub HEAD** | `febbe9468b3f8780de59b2105ac4be3bafd3c252` |
-| Message | `test(cli): verify command categories ownership across package installations` |
-| PHPUnit (Phase 8b.2 final, independent) | **2150 tests, 6094 assertions, 3 skipped** |
-| PHPUnit (WT cli-dev bootstrap) | **2150 tests, 6096 assertions, 3 skipped** |
+| **GitHub / pre–F-11 baseline** | `a5ef12365578186d602fac1343d59dafe6744928` |
+| **Local F-11+F-117 HEAD** | *(set after commit; ahead of origin/main)* |
+| Message (pending push) | `fix(cli): route legacy initialization commands through runtime validation` |
+| PHPUnit (independent) | **2180 tests, 6243 assertions, 3 skipped** |
+| PHPUnit (WT cli-dev bootstrap) | **2180 tests, 6245 assertions, 3 skipped** |
 | Explicit `bin/gemvc` PHPStan level 9 | **OK — zero diagnostics** |
+| Init* / AbstractInit PHPStan | **OK — zero diagnostics** |
 | `src` PHPStan level 9 | **2 pre-existing diagnostics** (separate release items) |
 
 ### CLI-dev (`gemvc/cli-dev`)
@@ -49,14 +51,14 @@ Phase 0–7 baselines are intact. Reinspection of the seven deferred CLI audit f
 | PHPStan | **OK — zero diagnostics** |
 | Semver for F-13 | **Deferred** until release review (no version bump) |
 
-### GitHub synchronization (2026-12-10, post–F-13 push)
+### GitHub synchronization (2026-12-10, post–F-12 push)
 
 | Repo | Remote `origin/main` |
 |------|----------------------|
 | `gemvc/cli-dev` | `fa5f304c6e370baa285faec69f57687cd5869b5c` |
-| `gemvc/gemvc` (library) | `febbe9468b3f8780de59b2105ac4be3bafd3c252` |
+| `gemvc/gemvc` (library) | `a5ef12365578186d602fac1343d59dafe6744928` |
 
-Normal `git push origin main` only for F-13. No force, tags, or Packagist publish. **No F-12 push.**
+Authorized push completed: F-12 `5b20d5c` + `a5ef123`. No force, tags, or Packagist publish. **F-11/F-117 not pushed** (local commit only).
 
 ### Cross-package
 
@@ -67,12 +69,13 @@ Normal `git push origin main` only for F-13. No force, tags, or Packagist publis
 | `CommandCategories` origin | library-owned `Gemvc\CLI\CommandCategories` |
 | Cli-dev categories | `Gemvc\CLI\DevCommandCategories` |
 | Package path (F-12) | Verified `gemvc/library` root via AbstractInit source + InstalledVersions |
+| Init dispatch (F-11 / F-117) | Case-insensitive `init:*` + framework Init* class guard → `InitProject` |
 
-### Working-tree status (Phase 8b.2)
+### Working-tree status (Phase 8b.3 final)
 
-**Library:** `febbe94` was synced; F-12 final corrections committed locally (ahead of origin until push approval).  
-**CLI-dev:** `fa5f304` matches `origin/main` (no F-12 changes).  
-**Phase 8b.2:** local commit only; no push/tag/release.
+**Library:** local F-11+F-117 commit ahead of `origin/main` (`a5ef123`); review ZIP exported; **no push**.  
+**CLI-dev:** `fa5f304` matches `origin/main` (unchanged).  
+**Remaining Phase 8:** F-02 / F-06 (8c); deferred cli-dev semver; known PHPStan pair.
 
 ---
 
@@ -82,9 +85,9 @@ Normal `git push origin main` only for F-13. No force, tags, or Packagist publis
 |----|-------------|----------|-------------|-------------|
 | F-60 | **CLOSED** (quoting + validation + PDO false; pushed) | Was High | cli-dev | 8a.1 done |
 | F-97 | **CLOSED** (project identity / autoload; pushed `24e116d`) | Was High | library | 8a.2 done |
-| F-11 | Dead `setup`; `init:*` skips `InitProject` validation | Medium | library | 8b (pending) |
-| F-12 | **8b.2 + F-114–F-116** — local commit; await push | Was Medium | library | **8b.2** |
-| F-13 | **CLOSED** (pushed `fa5f304` / `febbe94`) | Was Medium→High | both | 8b.1 done |
+| F-11 | **CLOSED locally** — InitProject routing + F-117; await push | Was Medium/High | library | **8b.3** |
+| F-12 | **CLOSED** (pushed `a5ef123`) | Was Medium | library | 8b.2 done |
+| F-13 | **CLOSED** (pushed `fa5f304` / library tests) | Was Medium→High | both | 8b.1 done |
 | F-02 | cli-base contract + residual nestable call sites (`DbConnect`, etc.) | Medium (nested) | cli-dev + library; **not** cli-base | 8c |
 | F-06 | Intentional product policy | Info | library (docs/messaging) | 8c |
 
