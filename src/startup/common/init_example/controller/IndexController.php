@@ -24,8 +24,9 @@ class IndexController extends Controller
      */
     public function index(): JsonResponse
     {
-        if(!ProjectHelper::isDevEnvironment()){
-            return Response::success('server running',1,'server running');
+        // gemvc/dev-ui is optional; default APP_ENV=dev must still serve a healthy root.
+        if (!ProjectHelper::isDevEnvironment() || !class_exists(DeveloperController::class)) {
+            return Response::success('server running', 1, 'server running');
         }
         return new DeveloperController($this->request)->devInfo();
     }
