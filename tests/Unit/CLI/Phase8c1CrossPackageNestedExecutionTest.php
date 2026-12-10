@@ -8,12 +8,20 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Phase 8c.1 / F-02 final: genuine cross-package nested execution.
+ * Phase 8c.1 / F-02 / F-118: genuine cross-package nested execution (opt-in).
+ *
+ * Default independent library PHPUnit skips this class unless integration mode is
+ * explicitly enabled (same convention as Phase 7d Composer-proxy opt-in):
+ *
+ *   GEMVC_PHASE8C1_CROSSPKG=1
+ *
+ * When enabled, a valid cli-dev checkout is required (GEMVC_CLI_DEV_PATH or
+ * sibling ../cli-dev). Missing/invalid checkout or required PDO drivers fail —
+ * they are not converted into skips.
  *
  * Uses production cli-dev SetAdmin / DbInit and production library DbMigrate /
- * DbConnect via sibling checkout prepend (same mechanism as WT bootstrap).
- * Child exits are not suppressed. Parent SuppressesCliExit is disclosed where
- * used only to observe boolean results inside a bounded subprocess.
+ * DbConnect via sibling checkout prepend. Child exits are not suppressed.
+ * Parent SuppressesCliExit is disclosed where used only to observe boolean results.
  */
 final class Phase8c1CrossPackageNestedExecutionTest extends TestCase
 {
@@ -24,25 +32,16 @@ final class Phase8c1CrossPackageNestedExecutionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-            $this->fail('pdo_sqlite required for Phase 8c.1 cross-package nested execution');
+
+        if (getenv('GEMVC_PHASE8C1_CROSSPKG') !== '1') {
+            $this->markTestSkipped(
+                'Set GEMVC_PHASE8C1_CROSSPKG=1 to run genuine cli-dev cross-package F-02 nested execution.'
+            );
         }
 
         $this->libraryRoot = dirname(__DIR__, 3);
-        $cliDev = getenv('GEMVC_CLI_DEV_PATH');
-        if (!is_string($cliDev) || $cliDev === '' || !is_dir($cliDev . '/src/Commands')) {
-            $sibling = dirname($this->libraryRoot) . '/cli-dev';
-            $cliDev = is_dir($sibling . '/src/Commands') ? $sibling : '';
-        }
-        if ($cliDev === '' || !is_dir($cliDev . '/src/Commands')) {
-            $this->fail(
-                'Sibling cli-dev checkout required for genuine SetAdmin/DbInit cross-package F-02 regressions '
-                . '(set GEMVC_CLI_DEV_PATH or place ../cli-dev next to the library).'
-            );
-        }
-        $resolved = realpath($cliDev);
-        $this->assertNotFalse($resolved);
-        $this->cliDevRoot = $resolved;
+        $cliDev = $this->resolveRequiredCliDevRoot();
+        $this->cliDevRoot = $cliDev;
 
         $this->workspace = sys_get_temp_dir() . '/gemvc-p8c1x-' . bin2hex(random_bytes(4));
         mkdir($this->workspace, 0777, true);
@@ -58,6 +57,12 @@ final class Phase8c1CrossPackageNestedExecutionTest extends TestCase
 
     public function testActualSetAdminStopsAfterRealDbMigrateFailureOnSqlite(): void
     {
+        if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+            $this->fail(
+                'Missing prerequisite: pdo_sqlite required for enabled Phase 8c.1 SetAdmin/DbMigrate cross-package integration.'
+            );
+        }
+
         $project = $this->workspace . '/setadmin-migrate';
         mkdir($project . '/app/table', 0777, true);
         mkdir($project . '/app/model', 0777, true);
@@ -124,6 +129,78 @@ final class Phase8c1CrossPackageNestedExecutionTest extends TestCase
             $combined
         );
         $this->assertStringContainsString('Failed to connect to the database as root', $combined);
+    }
+
+    /**
+     * Integration mode must fail closed when cli-dev is missing/invalid (not skip).
+     *
+     * This method itself runs only under a valid enabled setup (setUp). It spawns a
+     * child PHPUnit with CROSSPKG=1 and an intentionally invalid GEMVC_CLI_DEV_PATH.
+     */
+    public function testEnabledIntegrationFailsWhenCliDevCheckoutInvalid(): void
+    {
+        $env = $this->currentProcessEnvironment();
+        $env['GEMVC_PHASE8C1_CROSSPKG'] = '1';
+        $env['GEMVC_CLI_DEV_PATH'] = '/tmp/gemvc-phase8c1-missing-cli-dev-does-not-exist';
+        unset($env['GEMVC_CLI_DEV_SRC']);
+
+        $result = $this->runBounded(
+            [
+                PHP_BINARY,
+                $this->libraryRoot . '/vendor/bin/phpunit',
+                '--configuration',
+                $this->libraryRoot . '/phpunit.xml',
+                '--no-coverage',
+                '--filter',
+                'testActualSetAdminStopsAfterRealDbMigrateFailureOnSqlite',
+                $this->libraryRoot . '/tests/Unit/CLI/Phase8c1CrossPackageNestedExecutionTest.php',
+            ],
+            $this->libraryRoot,
+            60,
+            $env
+        );
+        $combined = $result['stdout'] . $result['stderr'];
+        $this->assertNotSame(0, $result['code'], $combined);
+        $this->assertStringContainsString('GEMVC_CLI_DEV_PATH', $combined);
+        $this->assertStringContainsString('not a valid cli-dev checkout', $combined);
+        $this->assertStringNotContainsString('OK (1 test', $combined);
+        $this->assertDoesNotMatchRegularExpression('/OK, but some tests were skipped!/', $combined);
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private function resolveRequiredCliDevRoot(): string
+    {
+        $env = getenv('GEMVC_CLI_DEV_PATH');
+        if (is_string($env) && $env !== '') {
+            if (!is_dir($env . '/src/Commands')) {
+                $this->fail(
+                    'GEMVC_PHASE8C1_CROSSPKG=1 but GEMVC_CLI_DEV_PATH is not a valid cli-dev checkout '
+                    . '(expected .../src/Commands): ' . $env
+                );
+            }
+            $resolved = realpath($env);
+            if ($resolved === false) {
+                $this->fail('GEMVC_CLI_DEV_PATH could not be resolved: ' . $env);
+            }
+
+            return $resolved;
+        }
+
+        $sibling = dirname($this->libraryRoot) . '/cli-dev';
+        if (!is_dir($sibling . '/src/Commands')) {
+            $this->fail(
+                'GEMVC_PHASE8C1_CROSSPKG=1 requires a valid cli-dev checkout '
+                . '(set GEMVC_CLI_DEV_PATH or place ../cli-dev next to the library).'
+            );
+        }
+        $resolved = realpath($sibling);
+        if ($resolved === false) {
+            $this->fail('Sibling cli-dev path could not be resolved: ' . $sibling);
+        }
+
+        return $resolved;
     }
 
     private function buildSetAdminMigrateScript(string $project): string
@@ -249,10 +326,31 @@ PHP;
     }
 
     /**
+     * @return array<string, string>
+     */
+    private function currentProcessEnvironment(): array
+    {
+        $env = [];
+        foreach ($_ENV as $key => $value) {
+            if (is_string($key) && is_string($value)) {
+                $env[$key] = $value;
+            }
+        }
+        foreach ($_SERVER as $key => $value) {
+            if (is_string($key) && is_string($value) && !array_key_exists($key, $env)) {
+                $env[$key] = $value;
+            }
+        }
+
+        return $env;
+    }
+
+    /**
      * @param list<string> $command
+     * @param array<string, string>|null $env
      * @return array{code: int, stdout: string, stderr: string}
      */
-    private function runBounded(array $command, string $cwd, int $timeoutSec): array
+    private function runBounded(array $command, string $cwd, int $timeoutSec, ?array $env = null): array
     {
         $tag = bin2hex(random_bytes(3));
         $stdoutFile = $this->workspace . '/out-' . $tag . '.txt';
@@ -266,7 +364,7 @@ PHP;
             ],
             $pipes,
             $cwd,
-            null,
+            $env,
             ['bypass_shell' => true]
         );
         $this->assertIsResource($proc);

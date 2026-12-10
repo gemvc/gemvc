@@ -71,12 +71,12 @@ Authorized push completed: F-11/F-117 `3fced38`. No force, tags, or Packagist pu
 | Init dispatch (F-11 / F-117) | Case-insensitive `init:*` + framework Init* class guard → `InitProject` |
 | Nested CLI (F-02) | Soft-fail nestable DbConnect/DbMigrate/DbInit; cli-base unchanged |
 
-### Working-tree status (Phase 8c.1 final)
+### Working-tree status (Phase 8c.1 / F-118)
 
-**Library:** F-02 local commit ahead of `origin/main` (`3fced38`); **no push**.  
-**CLI-dev:** F-02 local commit ahead of `origin/main` (`fa5f304`); **no push**.  
+**Library:** F-02 `c366af1` + F-118 follow-up commit ahead of `origin/main` (`3fced38`); **no push**.  
+**CLI-dev:** F-02 `e79f47c` ahead of `origin/main` (`fa5f304`); **no push**.  
 **Remaining Phase 8:** F-06 recovery documentation (8c.2); deferred cli-dev semver; known PHPStan pair.  
-**Release order:** publish corrected **library** first (DbConnect/DbMigrate nest kills), then corrected **cli-dev** (DbInit soft-fail).
+**Release planning:** F-13 prefers cli-dev-first (CommandCategories collision); F-02 prefers library-first (nest-killing DbConnect/DbMigrate). **Ecosystem-wide order deferred** to final compatibility review.
 
 ---
 
