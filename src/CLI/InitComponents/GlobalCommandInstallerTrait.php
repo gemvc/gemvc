@@ -588,11 +588,15 @@ trait GlobalCommandInstallerTrait
     /**
      * Production PATH lookup via `command -v gemvc`.
      *
-     * Exit classification (F-70):
+     * Exit classification (F-70 / F-129):
      * - shell probe / proc_open failure → failed
      * - exit 0 + non-empty path → found
-     * - exit 1 + empty stdout → verified absent (command -v not-found)
+     * - exit 1 or 127 + empty stdout → verified absent after a successful shell probe
+     *   (bash: 1; Debian dash `command -v` not-found: 127)
      * - any other exit / unexpected output → failed (do not install)
+     *
+     * Exit 127 is treated as absence only when the shell probe already succeeded, so a
+     * missing interpreter or failed launch remains `failed` (probe never reaches command -v).
      *
      * @return array{status: 'absent'|'found'|'failed', path: ?string}
      */
@@ -634,8 +638,8 @@ trait GlobalCommandInstallerTrait
             return ['status' => 'found', 'path' => $path];
         }
 
-        // POSIX shells typically return 1 from `command -v` when the name is not found.
-        if ($code === 1 && $path === '') {
+        // bash: command -v not-found → 1; dash: often 127. Require empty stdout either way.
+        if (($code === 1 || $code === 127) && $path === '') {
             return ['status' => 'absent', 'path' => null];
         }
 
