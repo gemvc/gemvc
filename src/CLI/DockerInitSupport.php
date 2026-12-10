@@ -354,7 +354,7 @@ final class DockerInitSupport
             $isExact = isset($exactSet[$key]);
             $placeholders = $installerPlaceholders[$key] ?? [];
 
-            if ($exists && $current !== '' && $current !== null) {
+            if ($exists && $current !== '') {
                 if ($isExact && $current !== trim($desired)) {
                     return [
                         'ok' => false,

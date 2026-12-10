@@ -288,6 +288,25 @@ class RateLimiterTest extends TestCase
         $this->assertTrue(RateLimiter::isBlocked($key));
     }
 
+    /**
+     * Regression: in-memory block() must keep counters while storing blocks (full array reshape).
+     */
+    public function testBlockPreservesExistingInMemoryCounters(): void
+    {
+        $key = 'ip:block-preserve-' . uniqid('', true);
+        $this->assertTrue(RateLimiter::hit($key, 5, 30));
+        RateLimiter::block($key, 60);
+        $this->assertTrue(RateLimiter::isBlocked($key));
+        RateLimiter::unblock($key);
+        $this->assertFalse(RateLimiter::isBlocked($key));
+        // Same second window: prior counter must still apply (not wiped by block reshape).
+        $this->assertTrue(RateLimiter::hit($key, 5, 30));
+        $this->assertTrue(RateLimiter::hit($key, 5, 30));
+        $this->assertTrue(RateLimiter::hit($key, 5, 30));
+        $this->assertTrue(RateLimiter::hit($key, 5, 30));
+        $this->assertFalse(RateLimiter::hit($key, 5, 30));
+    }
+
     public function testBlockWithTwoForcedWriteFailuresSkipsStore(): void
     {
         $key = 'ip:block-deny-' . uniqid('', true);
