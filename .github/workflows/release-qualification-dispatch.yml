@@ -1,0 +1,51 @@
+# Thin default-branch registration entrypoint (F-134).
+# GitHub only lists workflow_dispatch workflows that exist on the default branch.
+# After approval, merge THIS file to main (or copy), keeping the full implementation
+# on ci/release-qualification-5.22.0 via workflow_call OR by setting infra_ref.
+#
+# This file is intentionally a dispatcher stub for documentation/review on the
+# infrastructure branch. It is not pushed/merged in this task.
+
+name: release-qualification-dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      infra_ref:
+        description: "Infrastructure branch containing full workflow + smoke scripts"
+        required: true
+        default: "ci/release-qualification-5.22.0"
+      library_ref:
+        required: true
+        default: "02653648f33208b3e1a63ff7a313e26a1cb70cf9"
+      library_tree:
+        required: true
+        default: "2f02da6c4d72c5dcd02fcc606fd045753dbbdff2"
+      clidev_ref:
+        required: true
+        default: "e897b51938e52ba16e17a67f232aad583c20d1ce"
+      clidev_tree:
+        required: true
+        default: "df6a1cca597b7f981508d4170c72671afe5c7484"
+
+permissions:
+  contents: read
+
+jobs:
+  handoff:
+    name: Documented handoff to infrastructure workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Instructions
+        env:
+          INFRA_REF: ${{ inputs.infra_ref }}
+          LIBRARY_REF: ${{ inputs.library_ref }}
+          CLIDEV_REF: ${{ inputs.clidev_ref }}
+        run: |
+          set -euo pipefail
+          echo "Dispatch the full workflow from ref=$INFRA_REF after it is registered,"
+          echo "or merge release-qualification.yml from that ref to default branch."
+          echo "library=$LIBRARY_REF clidev=$CLIDEV_REF"
+          echo "This stub must not be treated as qualification PASS."
+          exit 1
