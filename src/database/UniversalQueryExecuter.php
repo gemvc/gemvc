@@ -9,6 +9,7 @@ use PDOStatement;
 use Throwable;
 use Gemvc\Database\Connection\Contracts\ConnectionManagerInterface;
 use Gemvc\Database\Connection\Contracts\ConnectionInterface;
+use Gemvc\Database\Dialect\DialectResolver;
 use Gemvc\Http\Request;
 use Gemvc\Core\Apm\AbstractApm;
 use Gemvc\Core\Apm\ApmFactory;
@@ -439,11 +440,12 @@ class UniversalQueryExecuter
                 default => 'UNKNOWN'
             };
 
-            // Detect database system from connection (default to mysql)
-            $dbSystem = 'mysql'; // TODO: Detect from connection if needed
-
-            // Start database query span with error handling
+            // Start database query span with error handling.
+            // Driver detection stays inside this try so a tracing failure cannot fail the query.
             try {
+                $dbSystem = $this->db instanceof PDO
+                    ? DialectResolver::resolve($this->db)->getName()
+                    : 'mysql';
                 $dbSpan = $apm->startSpan('database-query', [
                     'db.system' => $dbSystem,
                     'db.operation' => $queryType,

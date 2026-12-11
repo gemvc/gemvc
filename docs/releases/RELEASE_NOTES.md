@@ -1,6 +1,22 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.21.0...5.21.1
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.22.2...5.22.3
 # GEMVC Framework - Release Notes
+
+## Version 5.22.3 - Database span driver name
+
+**Release Date**: 11 December 2026
+
+**Type**: Patch release (100% backward-compatible in `5.x`)
+
+**Tag**: `5.22.3`
+
+### Highlights
+
+- Database APM spans set `db.system` from the live PDO driver through `DialectResolver` (`mysql`, `pgsql`, or `sqlite`).
+- An unknown or missing driver still falls back to `mysql`.
+- Driver detection stays inside the existing tracing `try`, so a tracing failure cannot fail the query.
+
+---
 
 ## Version 5.21.1 - Opt-in `gemvc/response-html` & Core `HtmlResponse` Deprecation
 

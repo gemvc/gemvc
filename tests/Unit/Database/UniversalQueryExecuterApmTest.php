@@ -137,6 +137,7 @@ class UniversalQueryExecuterApmTest extends TestCase
                 'database-query',
                 $this->callback(function ($attributes) {
                     return isset($attributes['db.system']) &&
+                           $attributes['db.system'] === 'mysql' &&
                            isset($attributes['db.operation']) &&
                            isset($attributes['db.statement']) &&
                            $attributes['db.operation'] === 'SELECT';
@@ -381,6 +382,67 @@ class UniversalQueryExecuterApmTest extends TestCase
         $this->assertIsString($capturedAttributes['db.statement']);
         $this->assertLessThanOrEqual(2000, strlen($capturedAttributes['db.statement']));
         $this->assertStringEndsWith('...', $capturedAttributes['db.statement']);
+    }
+
+    public function testDbSystemSpanUsesLiveSqliteDriver(): void
+    {
+        $this->assertSame('sqlite', $this->captureDbSystem(new PDO('sqlite::memory:')));
+    }
+
+    public function testDbSystemSpanUsesPgsqlDriverName(): void
+    {
+        $pdo = $this->createMock(PDO::class);
+        $pdo->method('getAttribute')->willReturn('pgsql');
+        $statement = $this->createMock(PDOStatement::class);
+        $statement->method('execute')->willReturn(true);
+        $statement->method('rowCount')->willReturn(0);
+        $pdo->method('prepare')->willReturn($statement);
+
+        $this->assertSame('pgsql', $this->captureDbSystem($pdo));
+    }
+
+    public function testDbSystemSpanFallsBackToMysqlForUnknownDriver(): void
+    {
+        $pdo = $this->createMock(PDO::class);
+        $pdo->method('getAttribute')->willReturn('some_unknown_driver');
+        $statement = $this->createMock(PDOStatement::class);
+        $statement->method('execute')->willReturn(true);
+        $statement->method('rowCount')->willReturn(0);
+        $pdo->method('prepare')->willReturn($statement);
+
+        $this->assertSame('mysql', $this->captureDbSystem($pdo));
+    }
+
+    private function captureDbSystem(PDO $pdo): string
+    {
+        $_ENV['APM_TRACE_DB_QUERY'] = '1';
+        $captured = 'MISSING';
+        $mockApm = $this->createMock(ApmInterface::class);
+        $mockApm->method('isEnabled')->willReturn(true);
+        $mockApm->method('shouldTraceDbQuery')->willReturn(true);
+        $mockApm->method('startSpan')->willReturnCallback(
+            function (string $name, array $attributes) use (&$captured): array {
+                $system = $attributes['db.system'] ?? 'MISSING';
+                $captured = is_string($system) ? $system : 'MISSING';
+                return ['span_id' => 'driver-span'];
+            }
+        );
+        $this->request->apm = $mockApm;
+
+        $connection = $this->createMock(ConnectionInterface::class);
+        $connection->method('getConnection')->willReturn($pdo);
+        $manager = $this->createMock(ConnectionManagerInterface::class);
+        $manager->method('getConnection')->willReturn($connection);
+        $manager->method('getError')->willReturn(null);
+
+        $executer = new UniversalQueryExecuter($this->request);
+        $property = new \ReflectionProperty(UniversalQueryExecuter::class, 'dbManager');
+        $property->setValue($executer, $manager);
+
+        $executer->query('SELECT 1');
+        $this->assertTrue($executer->execute());
+
+        return $captured;
     }
 }
 

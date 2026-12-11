@@ -56,7 +56,7 @@ Run `php vendor/bin/tracekit init` for interactive setup. See `vendor/gemvc/apm-
 |---|---|---|
 | **Root HTTP span** | Created & flushed by `Bootstrap` / `FrankenPhpBootstrap` / `SwooleBootstrap` | None |
 | **Controller span** | `ApiService::callController(new UserController($this->request))->create()` (or magic `$this->UserController->create()`) when `APM_TRACE_CONTROLLER=1` | Use `callController()` |
-| **DB query spans** | `UniversalQueryExecuter` traces queries when `APM_TRACE_DB_QUERY=1` and the Table has `$request` | Use `$this->createModel(new UserModel())` |
+| **DB query spans** | `UniversalQueryExecuter` traces queries when `APM_TRACE_DB_QUERY=1` and the Table has `$request`. `db.system` is the live driver name: `mysql`, `pgsql`, or `sqlite` | Use `$this->createModel(new UserModel())` |
 | **Exceptions** | Recorded on active/root span automatically on uncaught errors | None (or `$this->recordApmException(...)`) |
 
 ---

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.22.3] - 2026-12-11
+
+### Fixed
+
+- Database spans set `db.system` from the live PDO driver (`mysql`, `pgsql`, or `sqlite`) instead of labeling every traced query as MySQL.
+
 ## [5.19.0] - 2026-12-05
 
 ### Changed (Breaking — `connection-contracts ^2.0`)
