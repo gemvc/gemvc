@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Gemvc\Core;
 
 use Gemvc\Helper\ProjectHelper;
+use Gemvc\Http\Emitter\SwooleResponseEmitter;
 use Gemvc\Http\SwooleRequest;
 use Gemvc\Core\SwooleBootstrap;
 use Gemvc\Core\SecurityManager;
 use Gemvc\Core\HotReloadManager;
+use Gemvc\Response\Contracts\ResponseInterface;
 
 /**
  * OpenSwoole HTTP Server Manager
@@ -162,31 +164,56 @@ class OpenSwooleServer
         $kernel = new HttpKernel();
 
         $this->server->on("request", function ($request, $response) use ($emitter, $kernel) {
-            $sr = null;
-            try {
-                // Security check
-                if (!$this->security->isRequestAllowed($request->server['request_uri'] ?? '')) {
-                    $this->security->sendSecurityResponse($response);
-                    return;
-                }
-
-                // Process request
-                $sr = new SwooleRequest($request);
-                $bs = new SwooleBootstrap($sr->request, $kernel);
-                $result = $bs->processRequest();
-
-                if ($result instanceof \Gemvc\Response\Contracts\ResponseInterface) {
-                    $emitter->emit($result, $sr->request, $response);
-                } else {
-                    ApiRequestDispatcher::flushApm($sr->request, 200);
-                }
-            } catch (\Throwable $e) {
-                $this->handleRequestError($e, $response);
-                if ($sr !== null) {
-                    ApiRequestDispatcher::flushApm($sr->request, 500);
-                }
-            }
+            self::processIncomingRequest($request, $response, $this->security, $kernel, $emitter);
         });
+    }
+
+    /**
+     * Handle one OpenSwoole HTTP request.
+     *
+     * A parse failure already stored on the GEMVC request is emitted and not dispatched.
+     * The kernel is stateless, so a rejected request does not affect the next one.
+     */
+    public static function processIncomingRequest(
+        object $incoming,
+        object $nativeResponse,
+        SecurityManager $security,
+        HttpKernel $kernel,
+        SwooleResponseEmitter $emitter
+    ): void {
+        $sr = null;
+        try {
+            $requestUri = '';
+            if (isset($incoming->server) && is_array($incoming->server)) {
+                $uri = $incoming->server['request_uri'] ?? '';
+                $requestUri = is_string($uri) ? $uri : '';
+            }
+            if (!$security->isRequestAllowed($requestUri)) {
+                $security->sendSecurityResponse($nativeResponse);
+                return;
+            }
+
+            $sr = new SwooleRequest($incoming);
+            $prepared = $sr->request->response;
+            if ($prepared instanceof ResponseInterface) {
+                $emitter->emit($prepared, $sr->request, $nativeResponse);
+                return;
+            }
+
+            $bs = new SwooleBootstrap($sr->request, $kernel);
+            $result = $bs->processRequest();
+
+            if ($result instanceof ResponseInterface) {
+                $emitter->emit($result, $sr->request, $nativeResponse);
+            } else {
+                ApiRequestDispatcher::flushApm($sr->request, 200);
+            }
+        } catch (\Throwable $e) {
+            self::emitRequestError($e, $nativeResponse);
+            if ($sr !== null) {
+                ApiRequestDispatcher::flushApm($sr->request, 500);
+            }
+        }
     }
 
     /**
@@ -202,12 +229,9 @@ class OpenSwooleServer
     /**
      * Handle request processing errors
      */
-    private function handleRequestError(\Throwable $e, object $response): void
+    private static function emitRequestError(\Throwable $e, object $response): void
     {
-        // Log the error
         error_log("Error processing request: " . $e->getMessage());
-
-        // Emit canonical GEMVC JsonResponse error envelope
         \Gemvc\Http\Response::internalError($e->getMessage())->showSwoole($response);
     }
 }

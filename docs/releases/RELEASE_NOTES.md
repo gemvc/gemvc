@@ -1,6 +1,22 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.22.2...5.22.3
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.22.3...5.22.4
 # GEMVC Framework - Release Notes
+
+## Version 5.22.4 - OpenSwoole parse failure response
+
+**Release Date**: 11 December 2026
+
+**Type**: Patch release (100% backward-compatible in `5.x`)
+
+**Tag**: not published
+
+### Highlights
+
+- When `SwooleRequest` stores a 400 for a failed parse, `OpenSwooleServer` emits that response and returns.
+- The dispatcher is not called for that request. The next request on the same kernel is handled normally.
+- Apache, Nginx, and FrankenPHP request handling is unchanged.
+
+---
 
 ## Version 5.22.3 - Database span driver name
 
