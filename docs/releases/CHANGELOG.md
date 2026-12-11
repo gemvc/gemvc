@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - OpenSwoole emits the HTTP 400 already stored by `SwooleRequest` when request parsing fails, and does not dispatch that request.
 
+### Notes
+
+- Live OpenSwoole runtime validation was not performed for this release.
+
 ## [5.22.3] - 2026-12-11
 
 ### Fixed

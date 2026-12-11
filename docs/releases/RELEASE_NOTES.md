@@ -8,13 +8,18 @@
 
 **Type**: Patch release (100% backward-compatible in `5.x`)
 
-**Tag**: not published
+**Tag**: `5.22.4`
 
 ### Highlights
 
 - When `SwooleRequest` stores a 400 for a failed parse, `OpenSwooleServer` emits that response and returns.
 - The dispatcher is not called for that request. The next request on the same kernel is handled normally.
 - Apache, Nginx, and FrankenPHP request handling is unchanged.
+
+### Validation
+
+- Live OpenSwoole runtime validation was not performed for this release. Docker and the OpenSwoole extension were not available in the publication environment.
+- The focused PHPUnit coverage for the parse-failure path passed. That is not a live worker smoke.
 
 ---
 
