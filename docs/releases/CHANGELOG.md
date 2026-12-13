@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.22.5] - unpublished
+
+### Added
+
+- Optional `TOKEN_AUDIENCE`. When set, `JWTToken` mints RFC 7519 `aud` and `verify()` requires a matching audience (string or array containing the expected value). When unset, tokens are minted and verified without an audience check. Issuer validation is unchanged and is not treated as audience validation.
+
 ## [5.22.4] - 2026-12-11
 
 ### Fixed

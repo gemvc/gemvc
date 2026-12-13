@@ -19,10 +19,14 @@ use Gemvc\Http\Auth\TokenVerifierInterface;
  *   `TOKEN_PUBLIC_KEY` / `TOKEN_PUBLIC_KEY_PATH`, or custom JWKS/OIDC verifier via
  *   {@see TokenVerifierFactory::setDefault()}). No automatic HS256↔RS256 fallback.
  *
- * Env: `TOKEN_SECRET`, `TOKEN_ISSUER`, `TOKEN_VERIFY_ALG` (`HS256`|`RS256`),
+ * Env: `TOKEN_SECRET`, `TOKEN_ISSUER`, optional `TOKEN_AUDIENCE`, `TOKEN_VERIFY_ALG` (`HS256`|`RS256`),
  * `TOKEN_PRIVATE_KEY` / `TOKEN_PRIVATE_KEY_PATH`, `TOKEN_PUBLIC_KEY` / `TOKEN_PUBLIC_KEY_PATH`,
  * `ACCESS_TOKEN_VALIDATION_IN_SECONDS` (300), `REFRESH_TOKEN_VALIDATION_IN_SECONDS` (3600),
  * `LOGIN_TOKEN_VALIDATION_IN_SECONDS` (604800).
+ *
+ * `TOKEN_AUDIENCE` is optional. When set, minted tokens include RFC 7519 `aud` and `verify()`
+ * requires a matching audience. When unset, minting and verification stay as they were:
+ * no `aud` claim, no audience check. Issuer validation is independent of audience validation.
  */
 class JWTToken
 {
@@ -36,6 +40,7 @@ class JWTToken
     public \stdClass     $payload;
     public ?string   $token_id;
     public ?string   $iss;
+    public ?string   $aud;
     public ?string   $role;
     public ?int      $role_id;
     public ?int      $company_id;
@@ -52,6 +57,7 @@ class JWTToken
         $this->_token = null;
         $this->error = null;
         $this->iss = is_string($_ENV['TOKEN_ISSUER'] ?? null) ? $_ENV['TOKEN_ISSUER'] : 'undefined';
+        $this->aud = $this->configuredAudience();
         $this->type = 'not defined';
         $this->user_id = 0;
         $this->employee_id = null;
@@ -268,7 +274,7 @@ class JWTToken
     private function buildPayloadArray(int $userId, int $timeToLiveSecond): array
     {
         $now = time();
-        return [
+        $claims = [
             'token_id' => bin2hex(random_bytes(16)),
             'user_id' => $userId,
             'company_id' => $this->company_id,
@@ -282,6 +288,12 @@ class JWTToken
             'role_id' => $this->role_id,
             'branch_id' => $this->branch_id,
         ];
+        $audience = $this->audForMint();
+        if ($audience !== null) {
+            $claims['aud'] = $audience;
+        }
+
+        return $claims;
     }
 
     private function envTtlSeconds(string $envKey, int $default): int
@@ -297,6 +309,76 @@ class JWTToken
             throw new \RuntimeException('TOKEN_SECRET is not defined or is empty. Define a non-empty string secret for HS256 tokens.');
         }
         return $secret;
+    }
+
+    /**
+     * Optional RFC 7519 audience from TOKEN_AUDIENCE. Null means do not mint or verify aud.
+     */
+    private function configuredAudience(): ?string
+    {
+        $aud = $_ENV['TOKEN_AUDIENCE'] ?? null;
+        if (!is_string($aud)) {
+            return null;
+        }
+        $trimmed = trim($aud);
+        if ($trimmed === '' || $trimmed === 'undefined' || strlen($trimmed) > 256) {
+            return null;
+        }
+
+        return $trimmed;
+    }
+
+    private function audForMint(): ?string
+    {
+        if (is_string($this->aud) && $this->aud !== '' && $this->aud !== 'undefined' && strlen($this->aud) <= 256) {
+            return $this->aud;
+        }
+
+        return $this->configuredAudience();
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     * @return list<string>|null Null means malformed; empty list means missing.
+     */
+    private function presentedAudiences(array $claims): ?array
+    {
+        if (!array_key_exists('aud', $claims) || $claims['aud'] === null) {
+            return [];
+        }
+        $raw = $claims['aud'];
+        if (is_string($raw)) {
+            return $raw === '' ? null : [$raw];
+        }
+        if (!is_array($raw) || $raw === []) {
+            return null;
+        }
+        $out = [];
+        foreach ($raw as $item) {
+            if (!is_string($item) || $item === '') {
+                return null;
+            }
+            $out[] = $item;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     */
+    private function hydratedAudience(array $claims): ?string
+    {
+        $presented = $this->presentedAudiences($claims);
+        if ($presented === null || $presented === []) {
+            return null;
+        }
+        $expected = $this->configuredAudience();
+        if ($expected !== null && in_array($expected, $presented, true)) {
+            return $expected;
+        }
+
+        return $presented[0];
     }
 
     /**
@@ -338,6 +420,22 @@ class JWTToken
                 return false;
             }
         }
+        $expectedAud = $this->configuredAudience();
+        if ($expectedAud !== null) {
+            $presented = $this->presentedAudiences($claims);
+            if ($presented === null) {
+                $this->error = 'JWT token audience is malformed';
+                return false;
+            }
+            if ($presented === []) {
+                $this->error = 'JWT token is missing an audience';
+                return false;
+            }
+            if (!in_array($expectedAud, $presented, true)) {
+                $this->error = 'JWT audience does not match TOKEN_AUDIENCE';
+                return false;
+            }
+        }
         return true;
     }
 
@@ -349,6 +447,7 @@ class JWTToken
         $this->user_id = isset($claims['user_id']) && is_numeric($claims['user_id']) ? (int) $claims['user_id'] : 0;
         $this->exp = isset($claims['exp']) && is_numeric($claims['exp']) ? (int) $claims['exp'] : 0;
         $this->iss = isset($claims['iss']) && is_string($claims['iss']) ? $claims['iss'] : $this->iss;
+        $this->aud = $this->hydratedAudience($claims);
         $payloadClaim = $claims['payload'] ?? null;
         if ($payloadClaim instanceof \stdClass) {
             $this->payload = $payloadClaim;

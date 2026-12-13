@@ -18,6 +18,7 @@ class JWTTokenTest extends TestCase
         // Set required environment variables
         $_ENV['TOKEN_SECRET'] = 'test-secret-key-for-testing-only';
         $_ENV['TOKEN_ISSUER'] = 'TestIssuer';
+        unset($_ENV['TOKEN_AUDIENCE']);
         $_ENV['ACCESS_TOKEN_VALIDATION_IN_SECONDS'] = '300';
         $_ENV['REFRESH_TOKEN_VALIDATION_IN_SECONDS'] = '3600';
         $_ENV['LOGIN_TOKEN_VALIDATION_IN_SECONDS'] = '604800';
@@ -747,6 +748,141 @@ class JWTTokenTest extends TestCase
         $verifyToken = new JWTToken();
         $this->assertFalse($verifyToken->verify($zero));
         $this->assertFalse($verifyToken->isTokenValid);
+    }
+
+    public function testAccessTokenOmitsAudienceWhenTokenAudienceIsUnset(): void
+    {
+        $token = $this->jwtToken->createAccessToken(123);
+        $payload = $this->decodePayload($token);
+        $this->assertArrayNotHasKey('aud', $payload);
+
+        $verifyToken = new JWTToken();
+        $this->assertInstanceOf(JWTToken::class, $verifyToken->verify($token));
+        $this->assertNull($verifyToken->aud);
+    }
+
+    public function testAccessTokenIncludesConfiguredAudience(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $mint = new JWTToken();
+        $token = $mint->createAccessToken(123);
+        $payload = $this->decodePayload($token);
+        $this->assertSame('customer-api', $payload['aud']);
+
+        $verifyToken = new JWTToken();
+        $this->assertInstanceOf(JWTToken::class, $verifyToken->verify($token));
+        $this->assertSame('customer-api', $verifyToken->aud);
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testVerifyAcceptsMatchingAudience(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $token = (new JWTToken())->createAccessToken(5);
+        $this->assertInstanceOf(JWTToken::class, (new JWTToken())->verify($token));
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testVerifyRejectsWrongAudience(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $token = (new JWTToken())->createAccessToken(5);
+        $_ENV['TOKEN_AUDIENCE'] = 'other-api';
+        $verifyToken = new JWTToken();
+        $this->assertFalse($verifyToken->verify($token));
+        $this->assertStringContainsString('audience', strtolower((string) $verifyToken->error));
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testVerifyRejectsMissingAudienceWhenRequired(): void
+    {
+        $token = $this->jwtToken->createAccessToken(5);
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $verifyToken = new JWTToken();
+        $this->assertFalse($verifyToken->verify($token));
+        $this->assertStringContainsString('missing', strtolower((string) $verifyToken->error));
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testVerifyRejectsMalformedAudienceWhenRequired(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $token = \Firebase\JWT\JWT::encode([
+            'token_id' => bin2hex(random_bytes(8)),
+            'user_id' => 5,
+            'iss' => 'TestIssuer',
+            'aud' => 123,
+            'exp' => time() + 300,
+            'type' => 'access',
+        ], $_ENV['TOKEN_SECRET'], 'HS256');
+        $verifyToken = new JWTToken();
+        $this->assertFalse($verifyToken->verify($token));
+        $this->assertStringContainsString('malformed', strtolower((string) $verifyToken->error));
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testVerifyAcceptsArrayAudienceContainingExpectedValue(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $token = \Firebase\JWT\JWT::encode([
+            'token_id' => bin2hex(random_bytes(8)),
+            'user_id' => 5,
+            'iss' => 'TestIssuer',
+            'aud' => ['other-api', 'customer-api'],
+            'exp' => time() + 300,
+            'type' => 'access',
+        ], $_ENV['TOKEN_SECRET'], 'HS256');
+        $verifyToken = new JWTToken();
+        $this->assertInstanceOf(JWTToken::class, $verifyToken->verify($token));
+        $this->assertSame('customer-api', $verifyToken->aud);
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testVerifyStillRejectsExpiredTokenWhenAudienceMatches(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $token = \Firebase\JWT\JWT::encode([
+            'token_id' => bin2hex(random_bytes(8)),
+            'user_id' => 5,
+            'iss' => 'TestIssuer',
+            'aud' => 'customer-api',
+            'exp' => time() - 120,
+            'type' => 'access',
+        ], $_ENV['TOKEN_SECRET'], 'HS256');
+        $verifyToken = new JWTToken();
+        $this->assertFalse($verifyToken->verify($token));
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    public function testAudienceCheckDoesNotReplaceIssuerCheck(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $token = (new JWTToken())->createAccessToken(5);
+        $_ENV['TOKEN_ISSUER'] = 'OtherIssuer';
+        $verifyToken = new JWTToken();
+        $this->assertFalse($verifyToken->verify($token));
+        $this->assertStringContainsString('issuer', strtolower((string) $verifyToken->error));
+        $_ENV['TOKEN_ISSUER'] = 'TestIssuer';
+        unset($_ENV['TOKEN_AUDIENCE']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decodePayload(string $token): array
+    {
+        $parts = explode('.', $token);
+        $b64 = strtr($parts[1], '-_', '+/');
+        $pad = strlen($b64) % 4;
+        if ($pad > 0) {
+            $b64 .= str_repeat('=', 4 - $pad);
+        }
+        $json = base64_decode($b64, true);
+        $this->assertIsString($json);
+        $payload = json_decode($json, true);
+        $this->assertIsArray($payload);
+
+        return $payload;
     }
 }
 

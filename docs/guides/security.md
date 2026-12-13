@@ -360,6 +360,7 @@ class User extends ApiService
 
 **Verification algorithms & custom verifiers (`src/http/Auth/`):**
 - Default is **HS256** (`TOKEN_SECRET`).
+- Optional **`TOKEN_AUDIENCE`**: when set, `JWTToken` mints `aud` and `verify()` requires that audience (string claim or array containing it). When unset, existing tokens without `aud` continue to verify. `TOKEN_ISSUER` is not an audience check.
 - To verify **RS256** tokens (minted via `JWTToken::createAsymmetric*()`), set `TOKEN_VERIFY_ALG=RS256` and `TOKEN_PUBLIC_KEY` (or `TOKEN_PUBLIC_KEY_PATH`). Each verifier enforces its own algorithm strictly (no HS256↔RS256 fallback; prevents algorithm confusion).
 - For **JWKS / OIDC / custom** providers, implement `Gemvc\Http\Auth\TokenVerifierInterface` and register it once at boot via `TokenVerifierFactory::setDefault($verifier)`.
 

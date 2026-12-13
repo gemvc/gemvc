@@ -28,7 +28,7 @@ final class TokenVerifierTest extends TestCase
 
         $_ENV['TOKEN_SECRET'] = 'test-hs256-secret-key-at-least-32-chars!!';
         $_ENV['TOKEN_ISSUER'] = 'gemvc-test';
-        unset($_ENV['TOKEN_VERIFY_ALG'], $_ENV['TOKEN_PRIVATE_KEY'], $_ENV['TOKEN_PRIVATE_KEY_PATH'], $_ENV['TOKEN_PUBLIC_KEY'], $_ENV['TOKEN_PUBLIC_KEY_PATH']);
+        unset($_ENV['TOKEN_VERIFY_ALG'], $_ENV['TOKEN_PRIVATE_KEY'], $_ENV['TOKEN_PRIVATE_KEY_PATH'], $_ENV['TOKEN_PUBLIC_KEY'], $_ENV['TOKEN_PUBLIC_KEY_PATH'], $_ENV['TOKEN_AUDIENCE']);
 
         $key = openssl_pkey_new([
             'private_key_bits' => 2048,
@@ -153,5 +153,29 @@ final class TokenVerifierTest extends TestCase
         $this->assertSame(777, $request->userId());
         $this->assertInstanceOf(Hs256TokenVerifier::class, new Hs256TokenVerifier('secret'));
         $this->assertInstanceOf(Rs256TokenVerifier::class, new Rs256TokenVerifier($this->publicKeyPem));
+    }
+
+    public function testHs256AccessTokenWithAudienceVerifies(): void
+    {
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+        $mint = new JWTToken();
+        $jwt = $mint->createAccessToken(42);
+        $verified = (new JWTToken())->verify($jwt);
+        $this->assertInstanceOf(JWTToken::class, $verified);
+        $this->assertSame('customer-api', $verified->aud);
+    }
+
+    public function testRs256AccessTokenWithAudienceVerifies(): void
+    {
+        $_ENV['TOKEN_PRIVATE_KEY'] = $this->privateKeyPem;
+        $_ENV['TOKEN_PUBLIC_KEY'] = $this->publicKeyPem;
+        $_ENV['TOKEN_VERIFY_ALG'] = 'RS256';
+        $_ENV['TOKEN_AUDIENCE'] = 'customer-api';
+
+        $jwt = (new JWTToken())->createAsymmetricAccessToken(11);
+        $verified = (new JWTToken())->verify($jwt);
+        $this->assertInstanceOf(JWTToken::class, $verified);
+        $this->assertSame(11, $verified->user_id);
+        $this->assertSame('customer-api', $verified->aud);
     }
 }
