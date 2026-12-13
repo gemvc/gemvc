@@ -15,7 +15,8 @@
 |------|------|
 | **Ecosystem packages (`gemvc/*`)** | [../guides/ecosystem.md](../guides/ecosystem.md) |
 | **`gemvc/helper`** (`TypeChecker`, `CryptHelper`, …) | [../guides/helper.md](../guides/helper.md) |
-| **`gemvc/http-client`** & **`ServiceCall`** mesh | [../guides/http-client.md](../guides/http-client.md) |
+| **`gemvc/http-client`** & **`ServiceCall`** (family HMAC) | [../guides/http-client.md](../guides/http-client.md) |
+| **GEMVC Mesh** (`mesh-contracts` / `mesh-identity`) | [../mesh/ARCHITECTURE.md](../mesh/ARCHITECTURE.md) |
 | **API layer** (schema, auth, list allowlists, rate limit) | [../guides/api.md](../guides/api.md) |
 | **GraphQL** (`POST /api/Graphql/query`) | [../guides/graphql.md](../guides/graphql.md) |
 | **Controller** (`createModel`, `createList`) | [../guides/controller.md](../guides/controller.md) |
@@ -43,6 +44,6 @@
 - **SQL views:** extend `ViewTable` + `defineView()` + `gemvc db:migrate`; never `db:migrate` a plain `Table` over a view or invent Eloquent relations.
 - **APM & lists:** use `callController()` + `createModel()`, and `findable`/`filterable`/`sortable` + `createList()`.
 - **Rate limit:** global `.env` (`REQUEST_RATE_LIMIT_*`) enforced by Bootstrap; per-service `requireRateLimit*()`. Drivers: `apcu|redis|both|none` — **no auto-fallback**.
-- **Family trust & mesh:** `requireInternalService()` (`GEMVC_INTERNAL_SECRET`) + `ServiceCall::to(...)->withInternalTrust()->run()`.
+- **Family trust:** `requireInternalService()` (`GEMVC_INTERNAL_SECRET`) + `ServiceCall::to(...)->withInternalTrust()->run()`. That is not GEMVC Mesh (`gemvc/mesh-*`).
 - **Money:** `public string` + `$_type_map` `decimal` — never `float`; concurrent transfers use `beginTransaction()` + `forUpdate()` + BCMath on `$this`.
 - **CLI split:** only `init` and `db:migrate` ship in `gemvc/library`; `create:*`, `db:list|describe|drop`, `admin:*` require `composer require --dev gemvc/cli-dev`.

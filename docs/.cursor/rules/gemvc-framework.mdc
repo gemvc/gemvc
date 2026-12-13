@@ -4,7 +4,7 @@ alwaysApply: false
 ---
 # GEMVC (not Laravel / Symfony)
 
-Installed: **`gemvc/library` 5.16.0** under `vendor/gemvc/`. Before inventing APIs, open:
+Installed under `vendor/gemvc/`. These generated-app rules are not the library version stamp. Before inventing APIs, open:
 
 1. `vendor/gemvc/library/.cursorrules` — hard Do/Don't (root AI front door)
 2. `vendor/gemvc/library/README.md` — architecture + AI reading order

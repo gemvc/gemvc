@@ -27,7 +27,7 @@ src/ (gemvc/library — this repo)
 ├── core/ # Bootstrap, ApiService, Controller, Security
 ├── http/ # Inbound Request/Response/JWT (+ ApiCall facades)
 ├── database/ # Table ORM, migrations, query builders
-├── startup/ # Platform-specific init (Apache/Swoole/Nginx)
+├── startup/ # Platform-specific init (Apache/Nginx/FrankenPHP/OpenSwoole)
 └── stubs/ # IDE type stubs (OpenSwoole, Redis, APCu)
 
 # NOT in library src/ anymore — separate Composer packages:
@@ -47,7 +47,7 @@ See [ecosystem.md](ecosystem.md) · [helper.md](helper.md) · [http-client.md](h
 ### 1. **Webserver-Agnostic Application Code**
 - `app/` folder code **never changes** when switching webservers
 - Framework handles all platform differences
-- Same API endpoints work on Apache, OpenSwoole, and Nginx
+- Same API endpoints work on Apache, Nginx, FrankenPHP, and OpenSwoole
 
 ### 2. **Automatic Security (90% Automatic)**
 - **No configuration needed** - Security works out of the box

@@ -25,6 +25,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Database spans set `db.system` from the live PDO driver (`mysql`, `pgsql`, or `sqlite`) instead of labeling every traced query as MySQL.
 
+## [5.22.2] - 2026-12-11
+
+### Changed
+
+- Removed completed phase and release working documents from the library tree. Product guides remain under `docs/`.
+
+## [5.22.1] - 2026-12-11
+
+### Changed
+
+- `gemvc/connection-openswoole` is a Composer `suggest` for OpenSwoole only. Apache, Nginx, and FrankenPHP installs do not require it.
+
+## [5.22.0] - 2026-12-10
+
+### Fixed
+
+- `ErrorHandler` path case and `gemvc init` root without `gemvc/dev-ui`.
+- CLI init, Docker, and command-directory reliability (see [RELEASE_NOTES.md](RELEASE_NOTES.md)).
+
+## [5.21.2] - 2026-12-09
+
+### Added
+
+- `composer.json` `suggest` for `gemvc/response-mcp`.
+
+## [5.21.1] - 2026-12-08
+
+### Changed
+
+- Deprecated core `Gemvc\Http\HtmlResponse` in favor of opt-in `gemvc/response-html`.
+
+## [5.21.0] - 2026-12-08
+
+### Added
+
+- Convention-based `app/mockResponse/{Service}/{method}.{ext}` examples.
+
+### Deprecated
+
+- `ApiService::mockResponse()` and `app/response_example/`.
+
+## [5.20.3] - 2026-12-07
+
+### Security
+
+- Hardened `Bootstrap::handleWebRequest()` against LFI/traversal and non-public dispatch.
+
+## [5.20.2] - 2026-12-07
+
+### Changed
+
+- Marked in-tree documentation generators deprecated in favor of `gemvc/documentation`. Removed stale PHPStan ignore annotations.
+
+## [5.20.1] - 2026-12-07
+
+### Added
+
+- Ecosystem catalog for `response-*` and `gemvc/documentation` in `composer.json` `suggest` and [ecosystem.md](../guides/ecosystem.md).
+
+## [5.20.0] - 2026-12-07
+
+### Changed
+
+- Default JSON responses come from `gemvc/response-json`. Emitters and docs use `gemvc/response-contracts`.
+
+## [5.19.2] - 2026-12-06
+
+### Changed
+
+- Sanitization-driven `ApiDocGenerator` and documentation UI hardening.
+
+## [5.19.1] - 2026-12-06
+
+### Changed
+
+- Service-layer dispatch hardening, strict types across `src/`, and Table/Request generator decomposition. See [RELEASE_NOTES.md](RELEASE_NOTES.md).
+
 ## [5.19.0] - 2026-12-05
 
 ### Changed (Breaking — `connection-contracts ^2.0`)
@@ -1182,9 +1259,9 @@ This release maintains **full backward compatibility** with 5.1.4. No breaking c
 
 ## Links
 
-- [GitHub Repository](https://github.com/gemvc/library)
+- [GitHub Repository](https://github.com/gemvc/gemvc)
 - [Documentation](https://gemvc.de)
-- [Issue Tracker](https://github.com/gemvc/library/issues)
+- [Issue Tracker](https://github.com/gemvc/gemvc/issues)
 
 ---
 

@@ -128,7 +128,9 @@ Prefer the package classes directly when writing new microservice clients; facad
 
 ---
 
-## ServiceCall (Phase 2b)
+## ServiceCall (family service calls)
+
+Library sibling HTTP with optional family HMAC (`GEMVC_INTERNAL_SECRET`). This is not GEMVC Mesh (`gemvc/mesh-contracts` / `gemvc/mesh-identity`).
 
 Family discovery + trust on top of `ApiCall` / `AsyncApiCall` (no second HTTP stack).
 

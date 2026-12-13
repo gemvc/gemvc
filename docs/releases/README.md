@@ -22,7 +22,17 @@ These narrative files are large (~1–2k lines). They are **not** part of the AI
 4. Drop finished rows from [`.cursor/improvements/`](../../.cursor/improvements/) (maintainer backlog); document shipped work in guides
 5. Optionally draft `github-X.Y.Z.md` → paste into GitHub Release → **delete the file** after publish
 
-Current framework version: **5.19.0** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md).
+Current framework version: **5.22.4** — see [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md). Live OpenSwoole was not run for 5.22.4.
+
+**5.22.4:** OpenSwoole emits the stored HTTP 400 on parse failure and does not dispatch that request.
+
+**5.22.3:** Database spans set `db.system` from the live PDO driver.
+
+**5.22.1:** `gemvc/connection-openswoole` is opt-in (`suggest`) for OpenSwoole only.
+
+**5.21.0:** Primary mock examples are `app/mockResponse/{Service}/{method}.{ext}`; `mockResponse()` is deprecated.
+
+**5.20.0:** Default JSON responses live in `gemvc/response-json`.
 
 **5.19.0:** Migrated `UniversalQueryExecuter` and Composer dependencies to `gemvc/connection-contracts ^2.0`, `gemvc/connection-pdo ^2.0`, and `gemvc/connection-openswoole ^2.0` (contract-level transactions + broken-connection `$discard` eviction). See [RELEASE_NOTES](RELEASE_NOTES.md).
 
@@ -36,7 +46,7 @@ Current framework version: **5.19.0** — see [CHANGELOG](CHANGELOG.md) and [REL
 
 **5.17.0:** Opt-in GraphQL (`GraphQlRunner`), JWT hardening + RS256 mint/verify (`TokenVerifierInterface`), `RateLimitStoreInterface`, `gemvc/dev-ui` dev extraction, `Table::payloadFields()`, and JSON response examples (`app/response_example/`). See [graphql.md](../guides/graphql.md), [security.md](../guides/security.md), [api-documentation.md](../guides/api-documentation.md).
 
-**5.16.0:** ServiceCall + `GEMVC_SERVICES_JSON` (Phase 2b mesh DX). See [RELEASE_NOTES](RELEASE_NOTES.md) and [http-client.md](../guides/http-client.md#servicecall-phase-2b).
+**5.16.0:** ServiceCall + `GEMVC_SERVICES_JSON` (family service calls). See [RELEASE_NOTES](RELEASE_NOTES.md) and [http-client.md](../guides/http-client.md#servicecall-phase-2b).
 
 **5.15.0:** Family trust — `requireInternalService()` / HMAC (`InternalTrust`). See [RELEASE_NOTES](RELEASE_NOTES.md) and [security.md](../guides/security.md#family-trust-phase-2a).
 

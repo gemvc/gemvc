@@ -73,7 +73,9 @@ vendor/bin/phpstan analyse -c phpstan.neon --memory-limit=512M
 
 ## 📊 Test Coverage
 
-Current test coverage (`5.19.0`) covers:
+The suite is larger than the tree sketch above (`tests/Unit/CLI/`, OpenSwoole parse-failure, APM driver name, and more). Known limits for library **5.22.4**: live OpenSwoole was not run; two pre-existing PHPUnit failures are recorded in `.cursor/improvements/README.md`.
+
+Coverage themes:
 
 ### ✅ Completed
 - **Security & Normalization**: REST-safe input normalization & null-byte stripping, CRLF header sanitization, path protection (`SecurityManager`), family trust (`InternalTrust`)

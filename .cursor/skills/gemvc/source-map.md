@@ -1,7 +1,7 @@
 # GEMVC source map (must-know)
 
 Follow [protocol.md](protocol.md): examine `vendor/gemvc` **and** `src/` before proposing changes. Confirm in these files before inventing APIs. Paths relative to repo root.
-Verified against `docs/` + source (2026-12, v5.21.1).
+Verified against `docs/` + source (2026-12, v5.22.4).
 
 ## Lifecycle / routing
 

@@ -1,6 +1,6 @@
 {
     "name": "gemvc/library",
-    "description": "Server Agnostic (openSwoole/Nginx/Apache) Rest Api Microservice ready Framework/Library",
+    "description": "Server-agnostic REST API microservice framework (Apache, Nginx, FrankenPHP, OpenSwoole)",
     "type": "library",
     "homepage": "https://gemvc.de",
     "require": {

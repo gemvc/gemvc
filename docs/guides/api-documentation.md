@@ -277,19 +277,8 @@ class User extends ApiService
 public function myMethod(): JsonResponse { ... }
 ```
 
-### 2. Use Mock Responses
-```php
-/**
- * @hidden
- */
-public static function mockResponse(string $method): array
-{
-    return match($method) {
-        'myMethod' => [/* response data */],
-        default => [/* default response */]
-    };
-}
-```
+### 2. Use mock files, not `mockResponse()`
+Put examples in `app/mockResponse/{Service}/{method}.{ext}`. `ApiService::mockResponse()` and `app/response_example/` are deprecated since 5.21.0.
 
 ### 3. Document Optional Parameters
 ```php

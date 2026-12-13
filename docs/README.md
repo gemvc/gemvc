@@ -8,7 +8,7 @@ Single entry point for humans and AI assistants.
 
 | Path | Audience | In Composer dist |
 |------|----------|------------------|
-| `docs/ai`, `docs/guides`, `docs/releases`, `docs/ARCHITECTURE.md`, `docs/AGENTS.md`, … | Framework users + AI | **No** (git / prefer-source / website) |
+| `docs/ai`, `docs/guides`, `docs/mesh`, `docs/releases`, `docs/ARCHITECTURE.md`, `docs/AGENTS.md`, … | Framework users + AI | **No** (git / prefer-source / website) |
 | Root `.cursorrules`, `llms.txt`, `README.md`, inline PHPDoc in `src/` | Root AI front door / class contracts | Yes |
 | `.cursor/improvements/` | Framework maintainers only | N/A — not product docs |
 
@@ -100,7 +100,10 @@ Covers: what `Table` / `ViewTable` abstract; skeleton; types/PKs; CRUD; soft del
 Use after the layer guides, or when onboarding / ops / tooling.
 
 ### [ARCHITECTURE.md](ARCHITECTURE.md)
-Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals.
+Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals. GEMVC Mesh identity is a different document: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md).
+
+### [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)
+Operational GEMVC Mesh (`gemvc/mesh-contracts` 0.4.0, `gemvc/mesh-identity` 0.1.2). Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh. There is no production mesh HTTP transport. HMAC Fast Internal Trust is proposed and deferred.
 
 ### [architecture.md](guides/architecture.md)
 Framework internals and request flow: `src/` tree; design principles; Apache vs OpenSwoole diagrams; Bootstrap, ApiService, Controller, Security, Request/Response, Table; URL mapping. *Where code lives* — not Table schemas or JWT deep-dives.
@@ -140,7 +143,7 @@ Adapters and hardening; **[openswoole.md](guides/openswoole.md)** for OpenSwoole
 When to open release notes vs changelog. **AI: skip unless version/migration task.**
 
 ### [releases/RELEASE_NOTES.md](releases/RELEASE_NOTES.md)
-Narrative notes (what/why/migration), including **5.19.0** `connection-contracts ^2.0`, **5.18.0–5.18.3** REST-safe normalization / `HttpKernel` / `ResponseEmitterInterface` / APM & DB fixes, **5.17.0** GraphQL / RS256 `TokenVerifierInterface` / `gemvc/dev-ui`, **5.16.0** ServiceCall mesh DX, **5.15.0** family trust, **5.14.0** FrankenPHP / `StandardHttpRequest`, **5.13.0** unified `ApiService`, **5.12.0** rate-limit drivers / Protected API / `forUpdate`, **5.11.0 ViewTable** / `db:migrate --all`, 5.9.x multi-DB, decimal, cli-dev, `requireAuth`.
+Narrative notes (what/why/migration). Current tag **5.22.4**. Earlier highlights: **5.22.1** opt-in `connection-openswoole`, **5.21.0** `app/mockResponse/`, **5.20.0** `response-json`, **5.19.0** `connection-contracts ^2.0`, **5.18.0** REST-safe normalization / `HttpKernel`, **5.17.0** GraphQL / RS256, **5.16.0** family `ServiceCall`, **5.15.0** family trust HMAC, **5.14.0** FrankenPHP, **5.13.0** unified `ApiService`, **5.12.0** rate-limit drivers, **5.11.0 ViewTable**.
 
 ### [releases/CHANGELOG.md](releases/CHANGELOG.md)
 Keep-a-Changelog bullets for “is feature X in version Y?”
@@ -161,3 +164,5 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - `gemvc/cli-base` — `vendor/gemvc/cli-base/AI-Assistant.md`
 - `gemvc/cli-dev` (`--dev`) — `create:*`, `db:init|list|describe|drop|unique`, `admin:*`
 - `gemvc/dev-ui` (`--dev`) — Developer SPA, Assistant, and Monitoring UI surfaces
+- `gemvc/mesh-contracts` (`0.4.0`) — mesh payload, membership, and invocation contracts (independent of this library)
+- `gemvc/mesh-identity` (`0.1.2`) — RS256 enrollment and workload authentication for GEMVC Mesh

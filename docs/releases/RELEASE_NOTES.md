@@ -39,6 +39,63 @@
 
 ---
 
+## Version 5.22.2 - Documentation cleanup
+
+**Release Date**: 11 December 2026
+
+**Type**: Patch release
+
+**Tag**: `5.22.2`
+
+### Highlights
+
+- Removed completed phase and release working documents. Product documentation stays under `docs/`.
+
+---
+
+## Version 5.22.1 - OpenSwoole connection package is opt-in
+
+**Release Date**: 11 December 2026
+
+**Type**: Patch release
+
+**Tag**: `5.22.1`
+
+### Highlights
+
+- `gemvc/connection-openswoole` is listed under Composer `suggest`. `gemvc init --swoole` still installs it. Apache, Nginx, and FrankenPHP do not require it.
+
+---
+
+## Version 5.22.0 - ErrorHandler path and init without Dev UI
+
+**Release Date**: 10 December 2026
+
+**Type**: Minor / tooling release
+
+**Tag**: `5.22.0`
+
+### Highlights
+
+- Corrected `ErrorHandler` path case and `gemvc init` when `gemvc/dev-ui` is absent.
+- CLI init, Docker, and command-directory reliability work from this series. Library suggests `gemvc/cli-dev ^2.0`.
+
+---
+
+## Version 5.21.2 - Suggest `gemvc/response-mcp`
+
+**Release Date**: 9 December 2026
+
+**Type**: Patch release
+
+**Tag**: `5.21.2`
+
+### Highlights
+
+- `composer.json` `suggest` includes `gemvc/response-mcp`.
+
+---
+
 ## Version 5.21.1 - Opt-in `gemvc/response-html` & Core `HtmlResponse` Deprecation
 
 **Release Date**: 8 December 2026

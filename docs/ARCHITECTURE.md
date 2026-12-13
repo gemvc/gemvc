@@ -1,6 +1,6 @@
 # The Architecture of GEMVC
 
-> **Version:** 5.19.0 (philosophy document)
+> **Version:** philosophy document (current library tag: **5.22.4**)
 >
 > This document defines the architectural philosophy behind GEMVC.
 >

@@ -187,7 +187,7 @@ See the full stack in [database.md — Under the hood](database.md#under-the-hoo
 | **Role** | Sync + async HTTP **client** (calling *other* APIs), environment-aware (native / Swoole coroutines) |
 | **Key classes** | `HttpClient`, `AsyncHttpClient`, `SwooleHttpClient`, typed exceptions |
 | **Also** | Usable outside GEMVC; library `ApiCall` / `AsyncApiCall` / **`ServiceCall`** use it internally |
-| **Library docs** | **[http-client.md](http-client.md)** (includes ServiceCall mesh DX) |
+| **Library docs** | **[http-client.md](http-client.md)** (includes family `ServiceCall`) |
 | **Docs** | `vendor/gemvc/http-client/README.md`, `CHANGELOG.md` |
 
 Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
@@ -243,7 +243,8 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 | Apache/Nginx/FrankenPHP DB connection | `gemvc/connection-pdo` |
 | OpenSwoole pooled DB | `gemvc/connection-openswoole` |
 | DB interfaces only | `gemvc/connection-contracts` |
-| Call external / sibling HTTP APIs | `gemvc/http-client` (+ library `ServiceCall` for family mesh) |
+| Call external / sibling HTTP APIs | `gemvc/http-client` (+ library `ServiceCall` for family HMAC) |
+| GEMVC Mesh contracts / identity | `gemvc/mesh-contracts` 0.4.0, `gemvc/mesh-identity` 0.1.2 (not required by library) |
 | Distributed tracing | `gemvc/apm-contracts` + `gemvc/apm-tracekit` |
 | Project init / migrate | `gemvc/library` CLI |
 | Codegen / db:list / admin | `gemvc/cli-dev` (`--dev`) |
@@ -272,5 +273,6 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 - [http-client.md](http-client.md) — **`gemvc/http-client`** (outbound HTTP)  
 - [cli.md](cli.md) — CLI entry (package split / workflows); [cli-reference.md](cli-reference.md) for full flags  
 - [database.md](database.md) — Table ORM + dialects (uses connection packages under the hood)  
-- [apm.md](apm.md) — tracing env flags; `callController` (Apache) / `createModel`  
+- [apm.md](apm.md) — tracing env flags; `callController` / `createModel` on all runtimes
+- [mesh/ARCHITECTURE.md](../mesh/ARCHITECTURE.md) — GEMVC Mesh packages (not family `ServiceCall`)  
 - [installation.md](installation.md) — first install pulls the ecosystem via Composer  

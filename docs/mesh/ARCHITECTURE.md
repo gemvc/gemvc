@@ -1,25 +1,35 @@
-# Operational mesh identity
+# GEMVC Mesh — framework index
 
-Owner decision, 13 December 2026. The versioned copy ships in `gemvc/mesh-identity` as `docs/ARCHITECTURE.md`.
+This file is the library-repo pointer. The operational identity document lives in [`gemvc/mesh-identity`](https://github.com/gemvc/mesh-identity) as `docs/ARCHITECTURE.md`. Wire rules live in [`gemvc/mesh-contracts`](https://github.com/gemvc/mesh-contracts) as `docs/WIRE.md`.
 
-Mesh Identity is the transport-independent security foundation of GEMVC Mesh.
+Library family HMAC (`InternalTrust`, `ServiceCall`, `GEMVC_INTERNAL_SECRET`) is a different product. It is not GEMVC Mesh workload authentication.
 
-## Dependencies
+## Published packages
 
-Every operational GEMVC Mesh package depends on both `gemvc/mesh-contracts` and `gemvc/mesh-identity`.
+| Package | Version | Commit | Role |
+|---|---|---|---|
+| `gemvc/mesh-contracts` | 0.4.0 | `fe96a95a1e084b2d9dd23bd2e22d145a5ba15a68` | Payloads, membership types, invocation/message/event DTOs, manifest version 2 |
+| `gemvc/mesh-identity` | 0.1.2 | `8eae9063cb637c498ab3dffcbcca547c57f7ccf7` | RS256 enrollment, membership, workload authentication. Requires `^0.4` |
 
-This applies to `mesh-http`, `mesh-registry`, `mesh-aggregator`, `mesh-sync`, `mesh-rabbitmq`, `mesh-kafka`, network-facing mesh-docs functionality, and later operational packages.
+Identity documentation on `main` after 0.1.2 includes [Fast Internal Trust](https://github.com/gemvc/mesh-identity/blob/main/docs/adr/ADR-FAST-INTERNAL-TRUST.md) (**Proposed — Deferred**). HMAC-SHA256 and Ed25519 are not implemented.
 
-`gemvc/mesh-contracts` stays independent of `gemvc/mesh-identity`. Do not add a dependency cycle. A pure contract consumer, an offline tool, or a static documentation generator is exempt when it does not take part in operational network communication. A central identity lookup is not required on every call.
+`gemvc/library` does not depend on either mesh package.
 
-## Duties of an operational package
+## Invariants
 
-An operational package reuses the shared identity and trust model. It authenticates participating workloads, validates membership and the authorized capabilities that apply, and enforces the signature, revocation, and replay checks that apply to that call. Failed verification fails closed. Workload identity stays independent of the transport. The package uses the authentication binding that fits that transport. Business authorization stays separate from workload authentication.
+- Application payloads are independent of serialization formats and of communication protocols.
+- Operational mesh packages depend on both contracts and identity. Identity verification is transport-independent.
+- Transport-specific bindings belong to adapters. Identity compares an opaque binding string. A version 2 policy does not accept a version 1 binding.
+- Both `http` and `https` are supported. Plain HTTP is allowed on an explicitly authorized private network and still requires authentication. Plain HTTP has no confidentiality and no TLS server authentication. A private address is not identity.
+- Live workload authentication and durable payload authenticity have different security semantics.
+- HTTP keeps request and response size limits. Message and event adapters must apply their own caps.
+- A request proof does not authenticate the response.
+- A current membership check is not publication-time authorization.
 
-An operational package does not add a second identity system or an unauthenticated bypass.
+## Not shipped
 
-## Limits
+There is no production HTTP mesh transport. HTTP response authentication is specified in contracts `docs/WIRE.md` and is not implemented. Streaming, distributed replay storage, registry, aggregator, RabbitMQ, and Kafka adapters do not exist. Do not treat those names as installed packages.
 
-In-memory replay protection covers one PHP process. Distributed replay storage is a later adapter. Identity does not replace TLS. Workload authentication does not replace endpoint authorization or business authorization. Transport-specific bindings belong in the operational package that speaks that transport.
+## Deferred
 
-`gemvc/mesh-contracts` 0.4.0 is the shared payload and manifest version. `gemvc/mesh-identity` 0.1.2 requires `^0.4`. Application bytes are `ApplicationPayload`. Identity compares an opaque workload binding and does not interpret HTTP or broker fields. Version 1 HTTP bindings stay valid and do not cover content metadata. A request proof does not authenticate the HTTP response. A payload statement plus a current membership check does not prove authorization at publication time. Both `http` and `https` are production base URLs. Plain HTTP does not provide confidentiality or TLS server authentication, and a private network address is not identity.
+Fast Internal Trust (optional HMAC-SHA256 for an explicitly configured peer) remains **Proposed — Deferred**. Implementation needs measured performance and a separate owner approval.
