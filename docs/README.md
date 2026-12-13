@@ -103,7 +103,7 @@ Use after the layer guides, or when onboarding / ops / tooling.
 Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals. GEMVC Mesh identity is a different document: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md).
 
 ### [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)
-Operational GEMVC Mesh (`gemvc/mesh-contracts` 0.4.0, `gemvc/mesh-identity` 0.1.2). Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh. There is no production mesh HTTP transport. HMAC Fast Internal Trust is proposed and deferred.
+Operational GEMVC Mesh (Packagist): contracts `0.4.0`, identity `0.1.2`, http `0.2.0`, registry `0.1.0`, sync `0.1.0`. Phase 5 complete. Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh. HMAC Fast Internal Trust is proposed and deferred. Aggregator is not started.
 
 ### [architecture.md](guides/architecture.md)
 Framework internals and request flow: `src/` tree; design principles; Apache vs OpenSwoole diagrams; Bootstrap, ApiService, Controller, Security, Request/Response, Table; URL mapping. *Where code lives* — not Table schemas or JWT deep-dives.
@@ -166,3 +166,6 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - `gemvc/dev-ui` (`--dev`) — Developer SPA, Assistant, and Monitoring UI surfaces
 - `gemvc/mesh-contracts` (`0.4.0`) — mesh payload, membership, and invocation contracts (independent of this library)
 - `gemvc/mesh-identity` (`0.1.2`) — RS256 enrollment and workload authentication for GEMVC Mesh
+- `gemvc/mesh-http` (`0.2.0`) — optional authenticated HTTP transport (independent of Registry)
+- `gemvc/mesh-registry` (`0.1.0`) — optional local Registry
+- `gemvc/mesh-sync` (`0.1.0`) — optional Direct Broadcast+ACK Registry synchronization
