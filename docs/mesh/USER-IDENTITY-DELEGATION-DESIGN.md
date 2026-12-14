@@ -9,13 +9,24 @@ Owner-approved direction (Phase 6A accepted): Option C; **D2 Delegator Grant**; 
 
 This document does not change published packages. Fast Internal Trust remains deferred. `mesh-aggregator` 0.1.0 is the optional HTTP Aggregator.
 
-Composer caret on current dependents: `gemvc/mesh-contracts` `^0.4` ≡ `>=0.4.0 <0.5.0`; `gemvc/mesh-identity` `^0.1.2` ≡ `>=0.1.2 <0.2.0`; `gemvc/mesh-http` `^0.2.0` ≡ `>=0.2.0 <0.3.0`. **0.5.0 / 0.2.0 / 0.3.0 are not installable** without coordinated require bumps on http, registry, and sync. The smallest compatible path is **additive 0.4.1 / 0.1.3 / 0.2.1**.
+The pre-release plan described dependents as `gemvc/mesh-contracts` `^0.4` (`>=0.4.0 <0.5.0`), `gemvc/mesh-identity` `^0.1.2` (`>=0.1.2 <0.2.0`), and `gemvc/mesh-http` `^0.2.0` (`>=0.2.0 <0.3.0`). That plan is not the published closure.
+
+Published production constraints, read from package `composer.json` on 2026-12-14:
+
+- `gemvc/mesh-identity` 0.1.3 requires `gemvc/mesh-contracts` `^0.4.1`. That caret rejects 0.4.0.
+- `gemvc/mesh-http` 0.2.1 requires contracts `^0.4.1` and identity `^0.1.3`.
+- `gemvc/mesh-aggregator` 0.1.0 requires contracts `^0.4.1`, identity `^0.1.3`, and http `^0.2.1`.
+- `gemvc/mesh-registry` 0.1.0 and `gemvc/mesh-sync` 0.1.0 still require contracts `^0.4` and identity `^0.1.2`. Sync also requires registry `^0.1`.
+
+**0.5.0 / identity 0.2.0 / http 0.3.0** stay outside these carets. A successful Composer solve is not, by itself, behavioral qualification. S5 on 2026-12-14 installed and ran the existing Registry and Sync suites for three resolvable pairs: contracts 0.4.0 with identity 0.1.2, contracts 0.4.1 with identity 0.1.2, and contracts 0.4.1 with identity 0.1.3. Those suites passed. Contracts 0.4.0 with identity 0.1.3 does not resolve, because identity 0.1.3 requires contracts `^0.4.1`. That is the tested scope. It is not unlimited backward compatibility, and it is not a distributed Mesh qualification. The production constraints stay `^0.4` and `^0.1.2` on Registry and Sync.
 
 ---
 
 ## 1. Executive summary
 
-Workload authentication is implemented. User identity on the Mesh hop is not. A valid workload JWS **must never** be treated as a user.
+The next sentences are the design-time gap. The status header is the published result: delegation shipped in contracts 0.4.1, identity 0.1.3, and http 0.2.1.
+
+Workload authentication is implemented. At design time, user identity on the Mesh hop was not. A valid workload JWS **must never** be treated as a user.
 
 **Proposed contract (additive, no NodeCapability enum change):**
 
@@ -585,21 +596,25 @@ Caret as Composer implements for 0.x:
 
 | Constraint in published composer.json | Allows | Rejects |
 |---|---|---|
-| http, registry, sync, identity: `gemvc/mesh-contracts` `^0.4` | 0.4.1 | **0.5.0** |
-| http, registry, sync: `gemvc/mesh-identity` `^0.1.2` | 0.1.3 | **0.2.0** |
-| registry/sync require-dev / suggest: `gemvc/mesh-http` `^0.2.0` | 0.2.1 | **0.3.0** |
+| identity 0.1.3, http 0.2.1, aggregator 0.1.0: `gemvc/mesh-contracts` `^0.4.1` | 0.4.1 | **0.4.0** and **0.5.0** |
+| registry 0.1.0, sync 0.1.0: `gemvc/mesh-contracts` `^0.4` | 0.4.0 and 0.4.1 | **0.5.0** |
+| http 0.2.1, aggregator 0.1.0: `gemvc/mesh-identity` `^0.1.3` | 0.1.3 | **0.1.2** and **0.2.0** |
+| registry 0.1.0, sync 0.1.0: `gemvc/mesh-identity` `^0.1.2` | 0.1.2 and 0.1.3 | **0.2.0** |
+| registry/sync require-dev: `gemvc/mesh-http` `^0.2.0` | 0.2.0 and 0.2.1 | **0.3.0** |
 | sync: `gemvc/mesh-registry` `^0.1` | 0.1.x | 0.2.0 |
+
+The first table is the published closure. The next table is the design-time release plan. Where they disagree, the published `composer.json` wins.
 
 | Package | Production source | composer.json require | Release |
 |---|---|---|---|
 | mesh-contracts | **Add** `src/Delegation/*` only | still PHP ≥8.2 | **0.4.1** |
-| mesh-identity | **Add** grant/statement verify/issue | keep `^0.4` (installs 0.4.1) | **0.1.3** |
-| mesh-http | **Add** headers, Profile D, evaluator, HTTPS-on-delegation | keep `^0.4` and `^0.1.2` | **0.2.1** |
-| mesh-registry | none required | no change | stay **0.1.0** |
-| mesh-sync | none required (do not overload Revoke) | no change | stay **0.1.0** |
-| gemvc/library | none | — | stay **5.22.4** |
+| mesh-identity | **Add** grant/statement verify/issue | published `gemvc/mesh-contracts` `^0.4.1` (the plan said keep `^0.4`; that is not what shipped) | **0.1.3** |
+| mesh-http | **Add** headers, Profile D, evaluator, HTTPS-on-delegation | published contracts `^0.4.1` and identity `^0.1.3` | **0.2.1** |
+| mesh-registry | none required for delegation | still contracts `^0.4` and identity `^0.1.2` | **0.1.0** |
+| mesh-sync | none required (do not overload Revoke) | still contracts `^0.4`, identity `^0.1.2`, registry `^0.1` | **0.1.0** |
+| gemvc/library | no mesh dependency | none | published **5.22.5** (this row originally said stay 5.22.4) |
 
-Nodes that pin exact `0.4.0` (lab) must bump pins to `0.4.1` when they want delegation. Workload-only nodes can stay on 0.4.0/0.1.2/0.2.0 indefinitely.
+Nodes that pin exact `0.4.0` must move to `0.4.1` when they want delegation types. Composer can still install contracts `0.4.0`, identity `0.1.2`, and http `0.2.0` for a registry or sync project that does not also require identity `0.1.3`, http `0.2.1`, or aggregator `0.1.0`. S5 installed that set and the Registry and Sync suites passed. The same suites also passed on 0.4.1+0.1.2 (HTTP stayed 0.2.0) and on 0.4.1+0.1.3 (HTTP 0.2.1). Passing those unit suites does not mean every older combination is compatible, and it does not mean HTTP 0.2.1 can select 0.4.0 or 0.1.2. Constraints were not raised. No later patch such as contracts 0.4.2 is published by this paragraph.
 
 **Do not** publish 0.5.0/0.2.0/0.3.0 for this feature: every operational package would need a **metadata** require bump even with zero registry/sync source changes.
 
@@ -614,7 +629,7 @@ If a future change **mutates** existing constructors (`DelegatedUserContext`, `N
 5. Lab pins 0.4.1/0.1.3/0.2.1; positive/negative tests.
 6. **Then** mesh-aggregator.
 
-No tags in this phase.
+No tags in this phase. That sentence is the pre-release plan. The tags in the status header now exist. Do not retag them. This file does not publish a later patch such as library 5.22.6.
 
 ### 6.14 Mandatory tests
 

@@ -1,0 +1,78 @@
+# Direct production-dependency floor for gemvc/library. Not a raw --prefer-lowest run.
+# Pins the S5 production floors and leaves PHPUnit and Hyperf on the resolver's current set.
+# No sibling cli-dev checkout, so the suite is expected to skip 31 tests, not 10.
+# Manual or weekly. Not a pull-request gate and not a release workflow.
+name: minimum-dependencies
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: "8.5"
+          extensions: mbstring, curl, dom, openssl, bcmath, pdo_sqlite
+          coverage: pcov
+          tools: composer
+
+      - name: Install pinned production floors
+        run: >
+          composer update --no-interaction --prefer-dist --no-progress
+          --with gemvc/helper:1.1.0
+          --with gemvc/http-client:1.2.0
+          --with gemvc/connection-contracts:2.0.0
+          --with gemvc/connection-pdo:2.0.0
+          --with gemvc/apm-contracts:1.6.0
+          --with gemvc/apm-tracekit:2.2.0
+          --with gemvc/cli-base:1.0.1
+          --with gemvc/response-contracts:1.0.0
+          --with gemvc/response-json:1.0.0
+          --with firebase/php-jwt:7.0.0
+          --with symfony/dotenv:6.4.0
+
+      - name: Assert production floors
+        run: |
+          php -r '
+          $lock = json_decode(file_get_contents("composer.lock"), true);
+          $want = [
+            "gemvc/helper" => "1.1.0",
+            "gemvc/http-client" => "1.2.0",
+            "gemvc/connection-contracts" => "2.0.0",
+            "gemvc/connection-pdo" => "2.0.0",
+            "gemvc/apm-contracts" => "1.6.0",
+            "gemvc/apm-tracekit" => "2.2.0",
+            "gemvc/cli-base" => "1.0.1",
+            "gemvc/response-contracts" => "1.0.0",
+            "gemvc/response-json" => "1.0.0",
+            "firebase/php-jwt" => "v7.0.0",
+            "symfony/dotenv" => "v6.4.0",
+          ];
+          $have = [];
+          foreach (array_merge($lock["packages"], $lock["packages-dev"]) as $package) {
+            $have[$package["name"]] = $package["version"];
+          }
+          foreach ($want as $name => $version) {
+            if (($have[$name] ?? null) !== $version) {
+              fwrite(STDERR, $name . " is " . ($have[$name] ?? "missing") . ", expected " . $version . PHP_EOL);
+              exit(1);
+            }
+          }
+          echo "production floors match\n";
+          '
+
+      - name: Check platform requirements
+        run: composer check-platform-reqs --no-interaction
+
+      - name: PHPUnit
+        run: vendor/bin/phpunit --do-not-cache-result --colors=never --display-skipped

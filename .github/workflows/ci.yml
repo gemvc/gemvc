@@ -1,0 +1,108 @@
+# Unit CI. Not a release, publish, or deploy workflow.
+# Action commits were resolved from GitHub tags on 2026-12-14.
+# actions/checkout v4, shivammathur/setup-php v2, actions/cache v4.
+# composer.lock is gitignored, so this job resolves composer.json instead of a developer lock. It does not check out sibling repositories. Existing opt-in skips stay skipped. This file does not replace release-qualification.yml.
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        php:
+          - "8.2"
+          - "8.5"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, curl, dom, openssl, bcmath, pdo_sqlite
+          coverage: pcov
+          tools: composer
+
+      - name: Cache Composer package downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ runner.os }}-php${{ matrix.php }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ matrix.php }}-
+
+      - name: Validate Composer metadata
+        run: composer validate --no-check-publish --no-interaction --ansi
+
+      - name: Install dependencies
+        run: composer update --no-interaction --prefer-dist --no-progress
+
+      - name: Check platform requirements
+        run: composer check-platform-reqs --no-interaction
+
+      - name: PHP syntax
+        run: |
+          set -euo pipefail
+          runtime_list="$(mktemp)"
+          stub_list="$(mktemp)"
+          all_list="$(mktemp)"
+          union_list="$(mktemp)"
+          find src -path 'src/stubs' -prune -o -name '*.php' -print | LC_ALL=C sort > "$runtime_list"
+          find src/stubs -name '*.php' -print | LC_ALL=C sort > "$stub_list"
+          find src -name '*.php' -print | LC_ALL=C sort > "$all_list"
+          if [ ! -s "$runtime_list" ] || [ ! -s "$stub_list" ]; then
+            echo "PHP syntax check did not find both runtime sources and static-analysis stubs." >&2
+            exit 1
+          fi
+          overlap="$(comm -12 "$runtime_list" "$stub_list")"
+          if [ -n "$overlap" ]; then
+            echo "A PHP file was classified as both runtime source and a static-analysis stub." >&2
+            printf '%s\n' "$overlap" >&2
+            exit 1
+          fi
+          cat "$runtime_list" "$stub_list" | LC_ALL=C sort > "$union_list"
+          if ! cmp -s "$union_list" "$all_list"; then
+            echo "PHP syntax coverage does not match every file under src." >&2
+            diff -u "$union_list" "$all_list" >&2 || true
+            exit 1
+          fi
+          bad_runtime="$(mktemp)"
+          bad_stub="$(mktemp)"
+          printf '%s\n' '<?php this is not valid php' > "$bad_runtime"
+          printf '%s\n' '<?php function {' > "$bad_stub"
+          if php -l "$bad_runtime" >/dev/null 2>&1; then
+            echo "Runtime syntax check accepted invalid PHP." >&2
+            exit 1
+          fi
+          if php -n -l "$bad_stub" >/dev/null 2>&1; then
+            echo "Stub syntax check accepted invalid PHP." >&2
+            exit 1
+          fi
+          rm -f "$bad_runtime" "$bad_stub"
+          while IFS= read -r file; do
+            php -l "$file"
+          done < "$runtime_list"
+          while IFS= read -r file; do
+            php -n -l "$file"
+          done < "$stub_list"
+
+      - name: PHPUnit
+        run: vendor/bin/phpunit --do-not-cache-result --colors=never

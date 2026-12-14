@@ -1,0 +1,133 @@
+# Cross-package qualification. Not a release workflow and not the pull-request CI job.
+# Checks out this repository and gemvc/cli-dev at a fixed commit so ../cli-dev exists.
+# The standalone ci.yml job does not do this and is expected to skip the 21 sibling tests.
+name: cross-package
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sibling:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout library
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: gemvc
+
+      - name: Checkout cli-dev at the S5-qualified commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: gemvc/cli-dev
+          ref: 7d762ba7a47a7fdc238dc358526dfeba070333eb
+          path: cli-dev
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: "8.5"
+          extensions: mbstring, curl, dom, openssl, bcmath, pdo_sqlite
+          coverage: pcov
+          tools: composer
+
+      - name: Record commits
+        run: |
+          git -C gemvc rev-parse HEAD
+          git -C cli-dev rev-parse HEAD
+
+      - name: Install library dependencies
+        working-directory: gemvc
+        run: composer update --no-interaction --prefer-dist --no-progress
+
+      - name: Check platform requirements
+        working-directory: gemvc
+        run: composer check-platform-reqs --no-interaction
+
+      - name: PHPUnit
+        working-directory: gemvc
+        run: vendor/bin/phpunit --do-not-cache-result --colors=never --display-skipped --log-junit "${GITHUB_WORKSPACE}/cross-package-junit.xml"
+
+      - name: Verify the 21 sibling tests executed
+        run: |
+          php -r '
+          $xml = simplexml_load_file("cross-package-junit.xml");
+          if ($xml === false) { fwrite(STDERR, "junit unreadable\n"); exit(1); }
+          $required = [
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testGenuineComposerProxyIsGeneratedAndAnnotated",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testHelpFromForeignCwdWithoutAutoloaderUsesProjectAProxy",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testHelpFromForeignCwdWithDecoyAutoloadDoesNotExecuteDecoy",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testCrossProjectInvocationOfProjectBFromProjectACwdFailsSafely",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testDbInitSucceedsInCorrectRootAndCreatesSqlite",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testAutoloadFilesNotExecutedOnRejectedCrossProjectCommand",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testProjectLocalCommandRecordsChildProcessEvidence",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testRejectedCrossProjectProbeDoesNotLoadOrRunForeignAppCommand",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testLocalGeneratedWrapperAndGlobalStyleSymlinkHelp",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testPathSymlinkInstallUsesComposerProxyNotResolvedLibraryDir",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testMirroredInstallConsumerHelpAndCwdGate",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testDirectLibraryCheckoutHelpFromForeignCwd",
+            "Tests\\Unit\\CLI\\Phase8a2ComposerIntegrationTest::testMissingAutoloadPrerequisitesFailClosed",
+            "Tests\\Unit\\CLI\\Phase8b1ComposerCommandCategoriesTest::testPathSymlinkConsumerLoadsLibraryCommandCategoriesAndHelpHints",
+            "Tests\\Unit\\CLI\\Phase8b1ComposerCommandCategoriesTest::testMirroredConsumerLoadsLibraryCommandCategories",
+            "Tests\\Unit\\CLI\\Phase8b1ComposerCommandCategoriesTest::testOptimizedAutoloadStillResolvesLibraryCommandCategories",
+            "Tests\\Unit\\CLI\\Phase8b1ComposerCommandCategoriesTest::testReversedPsr4RegistrationStillResolvesLibraryCommandCategories",
+            "Tests\\Unit\\CLI\\Phase8b1ComposerCommandCategoriesTest::testPublishedLibrary5212WithCorrectedCliDev",
+            "Tests\\Unit\\CLI\\Phase8b1ComposerCommandCategoriesTest::testWtCliDevBootstrapStillUsesLibraryCommandCategories",
+            "Tests\\Integration\\Phase1bCrossPackageAutoloadTest::testLocalSiblingCliDevDbInitIsNonTerminatingWhenPresent",
+            "Tests\\Integration\\Phase1bCrossPackageAutoloadTest::testLocalSiblingSourcesAreNotVendorCopiesWhenBothPresent",
+          ];
+          $environment = [
+            "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguousDistinctCliCommandsDirectories",
+            "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguityWithExactCanonicalLowercaseMapping",
+            "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguityWithArrayMappingContainingCanonicalPath",
+            "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguityWhenCliCommandsMappingMissing",
+            "Tests\\Unit\\CLI\\Phase7bDockerSafetyTest::testConfigurationOnlyComposeValidationWhenAvailable",
+          ];
+          $optIn = [
+            "Tests\\Unit\\CLI\\Phase7dIntegrationTest::testGenuineComposerProxyOptIn",
+            "Tests\\Unit\\CLI\\Phase7dIntegrationTest::testProjectRootDependentSqliteCommandF97",
+            "Tests\\Unit\\CLI\\Phase8c1CrossPackageNestedExecutionTest::testActualSetAdminStopsAfterRealDbMigrateFailureOnSqlite",
+            "Tests\\Unit\\CLI\\Phase8c1CrossPackageNestedExecutionTest::testProductionDbInitContinuesAfterRealDbConnectAsRootFailure",
+            "Tests\\Unit\\CLI\\Phase8c1CrossPackageNestedExecutionTest::testEnabledIntegrationFailsWhenCliDevCheckoutInvalid",
+          ];
+          $found = [];
+          foreach ($xml->xpath("//testcase") as $case) {
+            $class = (string) $case["class"];
+            if ($class === "") { $class = str_replace(".", "\\", (string) $case["classname"]); }
+            $id = $class . "::" . (string) $case["name"];
+            $reason = "";
+            if (isset($case->skipped)) { $reason = trim((string) $case->skipped); }
+            elseif (isset($case->incomplete)) { $reason = trim((string) $case->incomplete); }
+            $found[$id][] = [
+              "skipped" => isset($case->skipped) || isset($case->incomplete),
+              "failed" => isset($case->failure) || isset($case->error),
+              "reason" => $reason,
+            ];
+          }
+          $exit = 0;
+          foreach ($required as $id) {
+            if (!isset($found[$id])) { fwrite(STDERR, "missing required $id\n"); $exit = 1; continue; }
+            foreach ($found[$id] as $row) {
+              if ($row["skipped"] || $row["failed"]) { fwrite(STDERR, "required not executed $id {$row["reason"]}\n"); $exit = 1; }
+            }
+          }
+          foreach ($found as $id => $rows) {
+            foreach ($rows as $row) {
+              if (!$row["skipped"] || in_array($id, $required, true)) { continue; }
+              $kind = in_array($id, $environment, true) ? "environment" : (in_array($id, $optIn, true) ? "opt-in" : "unclassified");
+              echo "skip $kind $id {$row["reason"]}\n";
+              if ($kind === "unclassified") { fwrite(STDERR, "unclassified skip $id\n"); $exit = 1; }
+            }
+          }
+          echo "required sibling tests checked: " . count($required) . "\n";
+          exit($exit);
+          '
