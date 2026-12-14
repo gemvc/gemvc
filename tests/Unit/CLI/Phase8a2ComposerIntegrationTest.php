@@ -441,6 +441,7 @@ require ' . var_export(self::$libraryRoot . '/bin/gemvc', true) . ';
             'autoload' => [
                 'psr-4' => [
                     'App\\' => 'app/',
+                    'App\\CLI\\Commands\\' => 'app/CLI/commands/',
                 ],
                 'files' => [
                     'app/p8a2_autoload_files.php',
