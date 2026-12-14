@@ -103,7 +103,7 @@ Use after the layer guides, or when onboarding / ops / tooling.
 Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals. GEMVC Mesh identity is a different document: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md).
 
 ### [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)
-Operational GEMVC Mesh (Packagist): contracts `0.4.1`, identity `0.1.3`, http `0.2.1`, registry `0.1.0`, sync `0.1.0`, optional JWT adapter `mesh-auth-gemvc` `0.1.0` (requires library `5.22.5`), optional Aggregator `mesh-aggregator` `0.1.0` ([mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)). Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh. HMAC Fast Internal Trust is proposed and deferred.
+Operational GEMVC Mesh. HTTP foundation **COMPLETED — PUBLISHED AND VALIDATED** (technical preview). Index: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md). Roadmap: [mesh/ROADMAP.md](mesh/ROADMAP.md). Status: [mesh/PROJECT-STATUS.md](mesh/PROJECT-STATUS.md). Handover: [mesh/DEVELOPMENT-HANDOVER.md](mesh/DEVELOPMENT-HANDOVER.md). Deferred: [mesh/DEFERRED-IMPROVEMENTS.md](mesh/DEFERRED-IMPROVEMENTS.md). Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh.
 
 ### [architecture.md](guides/architecture.md)
 Framework internals and request flow: `src/` tree; design principles; Apache vs OpenSwoole diagrams; Bootstrap, ApiService, Controller, Security, Request/Response, Table; URL mapping. *Where code lives* — not Table schemas or JWT deep-dives.
@@ -171,3 +171,4 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - `gemvc/mesh-sync` (`0.1.0`) — optional Direct Broadcast+ACK Registry synchronization
 - `gemvc/mesh-auth-gemvc` (`0.1.0`) — optional GEMVC JWT `UserAuthenticator`
 - `gemvc/mesh-aggregator` (`0.1.0`) — optional default-deny HTTP ingress gateway (technical preview)
+- Mesh remaining work: [mesh/ROADMAP.md](mesh/ROADMAP.md) · [mesh/DEVELOPMENT-HANDOVER.md](mesh/DEVELOPMENT-HANDOVER.md)

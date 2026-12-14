@@ -2,8 +2,8 @@
 
 **Status:** Implemented and published as additive contracts `0.4.1`, identity `0.1.3`, http `0.2.1`, plus Phase 6D library `5.22.5` and `gemvc/mesh-auth-gemvc` `0.1.0`. This file is the design record. Aggregator 0.1.0 is published as an optional ingress gateway.  
 **Date:** 14 December 2026.  
-**Published sources:** library `5.22.5` `c77090c`, contracts `0.4.1` `04d7977`, identity `0.1.3` `f700ecb`, http `0.2.1` `592ccce`, registry `0.1.0` `30e1240`, sync `0.1.0` `eb3ba45`, adapter `0.1.0` `52f967d`.  
-**Permanent index:** [ARCHITECTURE.md](ARCHITECTURE.md).
+**Published sources:** library `5.22.5` `c77090c`, contracts `0.4.1` `04d7977`, identity `0.1.3` `f700ecb`, http `0.2.1` `592ccce`, registry `0.1.0` `30e1240`, sync `0.1.0` `eb3ba45`, adapter `0.1.0` `52f967d`, aggregator `0.1.0` `3810477`.  
+**Permanent index:** [ARCHITECTURE.md](ARCHITECTURE.md). This file is the Phase 6 design record. It is **not** an open proposal. Remaining phases: [ROADMAP.md](ROADMAP.md).
 
 Owner-approved direction (Phase 6A accepted): Option C; **D2 Delegator Grant**; no bearer forwarding; independent user and workload identities; existing RS256 only; no library JWT changes; ingress allowlist; multi-hop **disabled** (`hop_limit` must be `0`).
 

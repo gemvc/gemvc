@@ -31,7 +31,11 @@
 - docs/guides/security.md: JWT (HS256 + RS256 mint/verify), schema, rate limit, family trust HMAC
 - docs/guides/http-client.md: Outbound `gemvc/http-client` + family `ServiceCall` (`GEMVC_SERVICES_JSON`)
 - docs/guides/installation-recovery.md: Partial `gemvc init` recovery
-- docs/mesh/ARCHITECTURE.md: GEMVC Mesh (contracts 0.4.1, identity 0.1.3, http 0.2.1, registry 0.1.0, sync 0.1.0, mesh-auth-gemvc 0.1.0, mesh-aggregator 0.1.0, library 5.22.5); not family HMAC
+- docs/mesh/ARCHITECTURE.md: GEMVC Mesh HTTP foundation completed, published, validated (technical preview); not family HMAC
+- docs/mesh/ROADMAP.md: Phases 0–6 complete; 7 RabbitMQ, 8 Kafka, 9 docs federation not started
+- docs/mesh/PROJECT-STATUS.md: Qualification evidence vs estimates
+- docs/mesh/DEVELOPMENT-HANDOVER.md: Resume remaining phases
+- docs/mesh/DEFERRED-IMPROVEMENTS.md: Fast Internal Trust and operational backlog
 - docs/releases/README.md: When to read changelog vs release notes
 - docs/guides/http-lifecycle.md: Adapters, unified `Request`, classic vs worker delivery
 - docs/guides/openswoole.md: OpenSwoole isolation, Hyperf pooling, no-`die()`, FAQ

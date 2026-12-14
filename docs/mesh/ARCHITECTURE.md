@@ -1,23 +1,36 @@
 # GEMVC Mesh — framework index
 
-This file is the library-repo pointer. The operational identity document lives in [`gemvc/mesh-identity`](https://github.com/gemvc/mesh-identity) as `docs/ARCHITECTURE.md`. Wire rules live in [`gemvc/mesh-contracts`](https://github.com/gemvc/mesh-contracts) as `docs/WIRE.md`. Synchronization protocol lives in [`gemvc/mesh-sync`](https://github.com/gemvc/mesh-sync) as `docs/PROTOCOL.md`.
+**HTTP Mesh foundation: COMPLETED — PUBLISHED AND VALIDATED.** Mesh packages remain a **technical preview**. They are not a production capacity claim.
+
+This file is the architectural single source of truth in `gemvc/library`. Operational depth lives in the package repos: identity [`docs/ARCHITECTURE.md`](https://github.com/gemvc/mesh-identity/blob/main/docs/ARCHITECTURE.md), contracts [`docs/WIRE.md`](https://github.com/gemvc/mesh-contracts/blob/main/docs/WIRE.md), sync [`docs/PROTOCOL.md`](https://github.com/gemvc/mesh-sync/blob/main/docs/PROTOCOL.md).
 
 Library family HMAC (`InternalTrust`, `ServiceCall`, `GEMVC_INTERNAL_SECRET`) is a different product. It is not GEMVC Mesh workload authentication.
 
+| Document | Role |
+|---|---|
+| This file | Published baseline, invariants, Aggregator mapping |
+| [ROADMAP.md](ROADMAP.md) | Completed phases 0–6 and remaining 7–9 |
+| [PROJECT-STATUS.md](PROJECT-STATUS.md) | Qualification evidence vs estimates |
+| [DEFERRED-IMPROVEMENTS.md](DEFERRED-IMPROVEMENTS.md) | Fast Internal Trust and operational backlog |
+| [DEVELOPMENT-HANDOVER.md](DEVELOPMENT-HANDOVER.md) | Resume point for the next session |
+| [USER-IDENTITY-DELEGATION-DESIGN.md](USER-IDENTITY-DELEGATION-DESIGN.md) | Phase 6 design record (implemented) |
+
+Future phases must preserve the invariants below unless the owner explicitly approves an architectural change.
+
 ## Published packages
 
-Phase 5 workload HTTP is complete. Phase 6C user delegation is published as additive 0.4.1 / 0.1.3 / 0.2.1. Phase 6D publishes optional library `TOKEN_AUDIENCE` and the optional JWT adapter. Registry and sync remain 0.1.0. Phase 6E publishes optional `gemvc/mesh-aggregator` 0.1.0 (technical preview).
+The HTTP Mesh foundation (Phases 0–6) is complete, published on Packagist, and laboratory-validated. All Mesh packages are **technical preview**.
 
-| Package | Version | Commit | Role |
-|---|---|---|---|
-| `gemvc/library` | 5.22.5 | `c77090c4a790a261db9d21c8648454088b531bf6` | Optional `TOKEN_AUDIENCE` mint and verify. No mesh package dependency |
-| `gemvc/mesh-contracts` | 0.4.1 | `04d7977b97904fe8689c17120f0ada1ab50bb3be` | Payloads, membership types, invocation DTOs, additive Delegator Grant and user-delegation contracts |
-| `gemvc/mesh-identity` | 0.1.3 | `f700ecbdf570717562b3d034d71d9c85d4c76b6e` | RS256 enrollment, workload authentication, Delegator Grants, user-delegation statements. Requires `^0.4.1` |
-| `gemvc/mesh-http` | 0.2.1 | `592ccce1acdb348ed9f0a66072917c54f1c13fc9` | Authenticated HTTP plus optional Profile D. Profile W matches 0.2.0. Independent of Registry |
-| `gemvc/mesh-registry` | 0.1.0 | `30e12401563daa056c70c4be6eb4589a7e1f1dd4` | Local Registry file + writer/reader. No sync require |
-| `gemvc/mesh-sync` | 0.1.0 | `eb3ba45c1d3f8d7158f1ca9ceb4ca4f45776d9f8` | Direct Broadcast+ACK Registry synchronization. Optional `HttpSyncClient` via mesh-http |
-| `gemvc/mesh-auth-gemvc` | 0.1.0 | `52f967d666b0f376edf1f3053bd987b3f8225aff` | Optional GEMVC JWT → `UserAuthenticator`. Requires library `^5.22.5`, contracts `^0.4.1`, identity `^0.1.3`. No HTTP/Registry/Sync require |
-| `gemvc/mesh-aggregator` | 0.1.0 | `3810477adbd66e37ca3a3a9baf994359bee3ae57` | Optional default-deny HTTP ingress onto Mesh HTTP and Profile D. Independent processes. Not a Master Aggregator. Requires contracts `^0.4.1`, identity `^0.1.3`, http `^0.2.1`. Library, registry, sync, and JWT adapter are optional |
+| Package | Version | Published reference | GitHub | Packagist | Role / requires |
+|---|---|---|---|---|---|
+| `gemvc/library` | 5.22.5 | `c77090c4a790a261db9d21c8648454088b531bf6` | [gemvc/gemvc](https://github.com/gemvc/gemvc) | [gemvc/library](https://packagist.org/packages/gemvc/library) | Optional `TOKEN_AUDIENCE`. **No** mesh package dependency |
+| `gemvc/mesh-contracts` | 0.4.1 | `04d7977b97904fe8689c17120f0ada1ab50bb3be` | [mesh-contracts](https://github.com/gemvc/mesh-contracts) | [mesh-contracts](https://packagist.org/packages/gemvc/mesh-contracts) | Framework-independent payloads, membership, invocation, Delegator Grant. PHP ≥8.2 |
+| `gemvc/mesh-identity` | 0.1.3 | `f700ecbdf570717562b3d034d71d9c85d4c76b6e` | [mesh-identity](https://github.com/gemvc/mesh-identity) | [mesh-identity](https://packagist.org/packages/gemvc/mesh-identity) | RS256 enrollment, workload auth, grants, delegation statements. Requires contracts `^0.4.1` |
+| `gemvc/mesh-http` | 0.2.1 | `592ccce1acdb348ed9f0a66072917c54f1c13fc9` | [mesh-http](https://github.com/gemvc/mesh-http) | [mesh-http](https://packagist.org/packages/gemvc/mesh-http) | Authenticated HTTP + optional Profile D. Independent of Registry. Requires contracts `^0.4.1`, identity `^0.1.3` |
+| `gemvc/mesh-registry` | 0.1.0 | `30e12401563daa056c70c4be6eb4589a7e1f1dd4` | [mesh-registry](https://github.com/gemvc/mesh-registry) | [mesh-registry](https://packagist.org/packages/gemvc/mesh-registry) | Local Registry file. Requires contracts `^0.4.1`, identity `^0.1.3`. No sync require |
+| `gemvc/mesh-sync` | 0.1.0 | `eb3ba45c1d3f8d7158f1ca9ceb4ca4f45776d9f8` | [mesh-sync](https://github.com/gemvc/mesh-sync) | [mesh-sync](https://packagist.org/packages/gemvc/mesh-sync) | Direct Broadcast+ACK. Optional `HttpSyncClient`. Requires contracts `^0.4.1`, identity `^0.1.3` |
+| `gemvc/mesh-auth-gemvc` | 0.1.0 | `52f967d666b0f376edf1f3053bd987b3f8225aff` | [mesh-auth-gemvc](https://github.com/gemvc/mesh-auth-gemvc) | [mesh-auth-gemvc](https://packagist.org/packages/gemvc/mesh-auth-gemvc) | Optional GEMVC JWT → `UserAuthenticator`. Requires library `^5.22.5`, contracts `^0.4.1`, identity `^0.1.3` |
+| `gemvc/mesh-aggregator` | 0.1.0 | `3810477adbd66e37ca3a3a9baf994359bee3ae57` | [mesh-aggregator](https://github.com/gemvc/mesh-aggregator) | [mesh-aggregator](https://packagist.org/packages/gemvc/mesh-aggregator) | Optional default-deny ingress. Requires contracts `^0.4.1`, identity `^0.1.3`, http `^0.2.1`. Library, registry, sync, JWT adapter optional |
 
 `gemvc/library` does not depend on any mesh package. `gemvc/mesh-auth-gemvc` is optional and is not required by contracts, identity, HTTP, registry, or sync. `gemvc/mesh-aggregator` does not require `gemvc/library`.
 
@@ -27,35 +40,36 @@ Identity documentation on `main` after 0.1.2 includes [Fast Internal Trust](http
 
 ## Invariants
 
-- Application payloads are independent of serialization formats and of communication protocols.
-- Operational mesh packages depend on both contracts and identity. Identity verification is transport-independent.
+Do not weaken these without an explicit owner architectural change.
+
+- GEMVC Library remains independent of Mesh. Mesh Contracts remains framework-independent.
+- All operational Mesh packages depend on shared Mesh Contracts and Mesh Identity. There are no parallel identity or authentication implementations.
+- Mesh capabilities are optional. Any authorized GEMVC instance may host multiple Mesh capabilities. Configuration alone does not establish authorization.
+- No mandatory Master Node, central Registry, or central Aggregator. Internal services communicate directly. Multiple Aggregators may coexist independently; they are not automatic failover.
+- Registry synchronization uses Direct Broadcast + authenticated ACK. Recipients do not rebroadcast received changes. Delivery obligations are persisted and retried. Startup reconciliation uses canonical registry fingerprints. Periodic reconciliation defaults to **3600 seconds** and is configurable. Sync is eventual consistency, not distributed consensus.
+- User identity and workload identity remain independent. User delegation requires an authority-signed Delegator Grant. Original external bearer credentials are not forwarded. Delegated HTTP requires HTTPS by default. Multi-hop user delegation is disabled (`hop_limit` must be `0`).
+- Destination resource authorization remains mandatory. An ingress allowlist is not resource ownership.
+- Application payloads remain serialization-independent and protocol-independent. There is no mandatory JSON-only transport.
+- Reuse established technologies rather than reinventing brokers, cryptography, consensus, or streaming infrastructure.
+- Identity verification is transport-independent.
 - Transport-specific bindings belong to adapters. Identity compares an opaque binding string. A version 2 policy does not accept a version 1 binding.
-- Both `http` and `https` are supported. Plain HTTP is allowed on an explicitly authorized private network and still requires authentication. Plain HTTP has no confidentiality and no TLS server authentication. A private address is not identity.
+- Both `http` and `https` are supported for workload hops. Plain HTTP is allowed on an explicitly authorized private network and still requires authentication. A private address is not identity.
 - Live workload authentication and durable payload authenticity have different security semantics.
 - HTTP keeps request and response size limits. Message and event adapters must apply their own caps.
 - A request proof does not authenticate the response. mesh-http implements the response statement specified in contracts `docs/WIRE.md`.
-- User delegation (Profile D) is optional. It does not forward a GEMVC JWT. The optional adapter is `gemvc/mesh-auth-gemvc` 0.1.0. Aggregator is optional ingress, not a required hop.
+- User delegation (Profile D) is optional. The optional adapter is `gemvc/mesh-auth-gemvc` 0.1.0. Aggregator is optional ingress, not a required hop.
 - A current membership check is not publication-time authorization.
 - Synchronization is optional. After discovery, business nodes invoke each other directly. There is no leader and no shared Registry volume.
 - Revoke events are issuer-signed. Nodes reject a Revoke published as an ordinary member event.
 - `FileSyncStore` is fail-closed on `network_id` / `issuer_key_id` epoch mismatch.
 
-## Roadmap
+## Roadmap (summary)
 
-| Status | Item |
-|---|---|
-| **Shipped** | contracts 0.4.1, identity 0.1.3, http 0.2.1, registry 0.1.0, sync 0.1.0 |
-| **Shipped (Phase 6C)** | User delegation: Delegator Grant, Profile D HTTP, irreversible grant revocation. Design record: [USER-IDENTITY-DELEGATION-DESIGN.md](USER-IDENTITY-DELEGATION-DESIGN.md) |
-| **Shipped (Phase 6D)** | `gemvc/library` 5.22.5 optional `TOKEN_AUDIENCE`; `gemvc/mesh-auth-gemvc` 0.1.0 strict profile plus explicit legacy missing-audience |
-| **Shipped (Phase 6E)** | `gemvc/mesh-aggregator` 0.1.0 technical preview, published on Packagist at `3810477`. Independent Aggregators, default-deny allowlist, public ingress only onto public destinations, static catalog and dynamic local Registry as distinct routing modes |
-| **Not started** | `mesh-rabbitmq`, `mesh-kafka`, distributed replay storage, streaming, Documentation Federation |
-| **Deferred** | Fast Internal Trust HMAC-SHA256 (needs measured performance and a separate owner approval) |
-
-RabbitMQ, Kafka, Fast Internal Trust, distributed replay, streaming, and Documentation Federation are not started.
+Phases 0–6 are complete. Phases 7–9 are **not started**. Fast Internal Trust is **proposed — deferred**. Details: [ROADMAP.md](ROADMAP.md). Evidence: [PROJECT-STATUS.md](PROJECT-STATUS.md). Backlog: [DEFERRED-IMPROVEMENTS.md](DEFERRED-IMPROVEMENTS.md).
 
 ## Laboratory
 
-Docker qualification lives in `gemvc-mesh-lab` (unpublished). It consumes Packagist only. Destructive identity reset is explicit (`bootstrap-sync.sh`). Ordinary restart keeps identities and persisted stores.
+Docker qualification lives in unpublished `gemvc-mesh-lab`. It consumes Packagist only. Destructive identity reset is explicit (`bootstrap-sync.sh`). Ordinary restart keeps identities and persisted stores. Profiles: `compose.yaml`, `compose.sync.yaml`, `compose.sync-3-isolated.yaml`, `compose.sync-10-isolated.yaml`, `compose.delegation.yaml`, `compose.jwt-delegation.yaml`, `compose.aggregator-published.yaml`.
 
 Library 5.22.5 GitHub has no push PHPUnit workflow. The only library workflow is `workflow_dispatch` `release-qualification.yml`, which would fail two pre-existing suite cases that are not JWT/`TOKEN_AUDIENCE` regressions: `InitPhase2FileSafetyTest::testF23OpenSwooleConstructorHasNoComposerSideEffects` (`InitSwoole.php` contains `installPackage(`) and `Phase1bCrossPackageAutoloadTest::testLocalSiblingSourcesAreNotVendorCopiesWhenBothPresent` (sibling `cli-dev` `DbInit.php` matches the installed vendor copy). Adapter 0.1.0 GitHub Actions on PHP 8.2 and 8.5 passed `composer validate --strict`, 29 PHPUnit tests, and PHPStan level 9.
 

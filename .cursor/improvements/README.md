@@ -22,7 +22,7 @@ Done work lives in [docs/guides/](../../docs/guides/) and [RELEASE_NOTES](../../
 | Schema `primary` → runtime/DDL | Stretch | [database.md — Primary keys](../../docs/guides/database.md#primary-keys-ddl-runtime) |
 | Developer UI table list views | Future | Still **BASE TABLE** only in `DeveloperTable::getAllTables` |
 | gRPC (optional future runtime) | Not started | Candidate for a later minor |
-| Family mesh stretch | Not started | Redis registry / per-service HMAC / nonce store — build on shipped [security.md](../../docs/guides/security.md#family-trust-phase-2a) · [http-client.md](../../docs/guides/http-client.md#servicecall-phase-2b) |
+| Family mesh stretch | Not started | Redis registry / per-service HMAC / nonce store — family HMAC, **not** GEMVC Mesh (`docs/mesh/`). Build on shipped [security.md](../../docs/guides/security.md#family-trust-phase-2a) · [http-client.md](../../docs/guides/http-client.md#servicecall-phase-2b) |
 
 ## Related
 
