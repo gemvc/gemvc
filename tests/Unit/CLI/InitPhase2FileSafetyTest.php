@@ -531,13 +531,59 @@ PHP;
     public function testF23OpenSwooleConstructorHasNoComposerSideEffects(): void
     {
         $src = (string) file_get_contents((new ReflectionClass(InitSwoole::class))->getFileName() ?: '');
-        $this->assertDoesNotMatchRegularExpression(
-            '/function __construct\s*\([^\)]*\)\s*\{[^}]*composer/is',
-            $src
-        );
         $this->assertStringNotContainsString('installSwooleDependencies', $src);
-        $this->assertStringNotContainsString('installPackage(', $src);
-        $this->assertStringContainsString('assertRuntimePrerequisites', $src);
+        $this->assertStringContainsString('function assertRuntimePrerequisites', $src);
+        $this->assertStringContainsString('installPackage(', $src);
+
+        $reachable = $this->sourcesReachableFromConstructor(InitSwoole::class);
+        $this->assertNotEmpty($reachable);
+        foreach ($reachable as $methodSource) {
+            $this->assertFalse(
+                $this->sourceHasConstructorComposerSideEffect($methodSource),
+                'F-23: constructor reachability must not include Composer installation'
+            );
+        }
+
+        $spy = new class extends InitSwoole {
+            public int $installCalls = 0;
+            public int $prerequisiteCalls = 0;
+
+            protected function installPackage(string $packageName): bool
+            {
+                $this->installCalls++;
+
+                return false;
+            }
+
+            protected function assertRuntimePrerequisites(): void
+            {
+                $this->prerequisiteCalls++;
+            }
+        };
+        $this->assertSame(0, $spy->installCalls);
+        $this->assertSame(0, $spy->prerequisiteCalls);
+        $this->assertSame('swoole', (new ReflectionClass($spy))->getProperty('packageName')->getValue($spy));
+    }
+
+    public function testF23DetectorFlagsConstructorComposerSideEffects(): void
+    {
+        $direct = <<<'PHP'
+public function __construct(array $args = [], array $options = [])
+{
+    parent::__construct($args, $options);
+    $this->installPackage('gemvc/connection-openswoole:^2.0');
+}
+PHP;
+        $indirect = <<<'PHP'
+public function __construct(array $args = [], array $options = [])
+{
+    parent::__construct($args, $options);
+    $this->assertRuntimePrerequisites();
+}
+PHP;
+        $this->assertTrue($this->sourceHasConstructorComposerSideEffect($direct));
+        $this->assertTrue($this->sourceHasConstructorComposerSideEffect($indirect));
+        $this->assertFalse($this->sourceHasConstructorComposerSideEffect($this->methodSource(InitSwoole::class, '__construct')));
     }
 
     public function testMissingComposerJsonCreatesMinimalManifest(): void
@@ -602,5 +648,82 @@ PHP;
             $file->isDir() ? @rmdir($path) : @unlink($path);
         }
         @rmdir($dir);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sourcesReachableFromConstructor(string $class): array
+    {
+        $seen = [];
+        $pending = [[$class, '__construct']];
+        $sources = [];
+        while ($pending !== []) {
+            [$currentClass, $method] = array_shift($pending);
+            $reflection = new ReflectionClass($currentClass);
+            if (!$reflection->hasMethod($method)) {
+                continue;
+            }
+            $reflectionMethod = $reflection->getMethod($method);
+            $declaring = $reflectionMethod->getDeclaringClass()->getName();
+            $key = $declaring . '::' . $method;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $source = $this->methodSource($declaring, $method);
+            $sources[] = $source;
+            if (preg_match_all('/\$this->([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $source, $matches) > 0) {
+                foreach ($matches[1] as $called) {
+                    $owner = $this->declaringClassFor($declaring, $called);
+                    if ($owner !== null) {
+                        $pending[] = [$owner, $called];
+                    }
+                }
+            }
+            if (preg_match('/parent::__construct\s*\(/', $source) === 1) {
+                $parent = (new ReflectionClass($declaring))->getParentClass();
+                if ($parent instanceof ReflectionClass && $parent->hasMethod('__construct')) {
+                    $pending[] = [$parent->getName(), '__construct'];
+                }
+            }
+        }
+
+        return $sources;
+    }
+
+    private function declaringClassFor(string $class, string $method): ?string
+    {
+        $reflection = new ReflectionClass($class);
+        if (!$reflection->hasMethod($method)) {
+            return null;
+        }
+
+        return $reflection->getMethod($method)->getDeclaringClass()->getName();
+    }
+
+    private function methodSource(string $class, string $method): string
+    {
+        $reflectionMethod = (new ReflectionClass($class))->getMethod($method);
+        $file = $reflectionMethod->getFileName();
+        $start = $reflectionMethod->getStartLine();
+        $end = $reflectionMethod->getEndLine();
+        if ($file === false || $start === false || $end === false) {
+            return '';
+        }
+        $lines = file($file);
+        if ($lines === false) {
+            return '';
+        }
+
+        return implode('', array_slice($lines, $start - 1, $end - $start + 1));
+    }
+
+    private function sourceHasConstructorComposerSideEffect(string $source): bool
+    {
+        return preg_match(
+            '/installPackage\s*\(|assertRuntimePrerequisites\s*\(|assertComposerAvailable\s*\(|installSwooleDependencies\s*\(/',
+            $source
+        ) === 1;
     }
 }
