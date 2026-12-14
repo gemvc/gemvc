@@ -10,7 +10,7 @@
 [![FrankenPHP](https://img.shields.io/badge/FrankenPHP-Supported-000000.svg?style=flat-square)](https://frankenphp.dev/)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%209-brightgreen.svg?style=flat-square)](https://phpstan.org/)
 
-**Latest:** 5.22.4 — OpenSwoole returns the stored HTTP 400 when request parsing fails and does not dispatch that request. Live OpenSwoole was not run for this tag. See [release notes](docs/releases/RELEASE_NOTES.md).
+**Latest:** 5.22.5 — optional `TOKEN_AUDIENCE`. When it is unset, tokens are minted and verified without an audience check, as in 5.22.4. See [changelog](docs/releases/CHANGELOG.md). Previous tag 5.22.4: OpenSwoole returns the stored HTTP 400 when request parsing fails and does not dispatch that request. Live OpenSwoole was not run for 5.22.4.
 
 > **Upgrading to 5.18 (Behavioral Note):** Incoming REST strings are no longer HTML-entity encoded (`FILTER_SANITIZE_FULL_SPECIAL_CHARS` removed), PHP superglobals (`$_SERVER`/`$_POST`/`$_GET`) are no longer mutated by `StandardHttpRequest`, and `JsonResponse::show()` no longer runs `html_entity_decode()` (plus JSON is compact in production). **If you render user input in HTML views**, escape at output with `htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')`. **If an existing DB holds legacy HTML-encoded rows** (e.g. `AT&amp;T`), decode them once in a migration or in your Model getter. See [security.md](docs/guides/security.md) and [RELEASE_NOTES.md](docs/releases/RELEASE_NOTES.md).
 
