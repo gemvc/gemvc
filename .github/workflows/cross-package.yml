@@ -90,6 +90,9 @@ jobs:
             "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguityWithExactCanonicalLowercaseMapping",
             "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguityWithArrayMappingContainingCanonicalPath",
             "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4RejectsAmbiguityWhenCliCommandsMappingMissing",
+            "Tests\\Unit\\CLI\\AbstractInitTest::testPsr4AcceptsCaseInsensitiveSameDirectorySpellings",
+            "Tests\\Unit\\CLI\\ApacheHtaccessLiveProbeTest::testIsolatedApacheDeniesPrivateFixtures",
+            "Tests\\Unit\\CLI\\Phase7dIntegrationTest::testExecuteLifecycleReachesComposeUpWithFakeDocker",
             "Tests\\Unit\\CLI\\Phase7bDockerSafetyTest::testConfigurationOnlyComposeValidationWhenAvailable",
           ];
           $optIn = [
