@@ -47,7 +47,7 @@ Identity documentation on `main` after 0.1.2 includes [Fast Internal Trust](http
 | **Shipped** | contracts 0.4.1, identity 0.1.3, http 0.2.1, registry 0.1.0, sync 0.1.0 |
 | **Shipped (Phase 6C)** | User delegation: Delegator Grant, Profile D HTTP, irreversible grant revocation. Design record: [USER-IDENTITY-DELEGATION-DESIGN.md](USER-IDENTITY-DELEGATION-DESIGN.md) |
 | **Shipped (Phase 6D)** | `gemvc/library` 5.22.5 optional `TOKEN_AUDIENCE`; `gemvc/mesh-auth-gemvc` 0.1.0 strict profile plus explicit legacy missing-audience |
-| **Shipped (Phase 6E)** | `gemvc/mesh-aggregator` 0.1.0 technical preview. Independent Aggregators, default-deny allowlist, public ingress only onto public destinations, static catalog and dynamic local Registry as distinct routing modes |
+| **Shipped (Phase 6E)** | `gemvc/mesh-aggregator` 0.1.0 technical preview, published on Packagist at `3810477`. Independent Aggregators, default-deny allowlist, public ingress only onto public destinations, static catalog and dynamic local Registry as distinct routing modes |
 | **Not started** | `mesh-rabbitmq`, `mesh-kafka`, distributed replay storage, streaming, Documentation Federation |
 | **Deferred** | Fast Internal Trust HMAC-SHA256 (needs measured performance and a separate owner approval) |
 
@@ -96,4 +96,4 @@ A **502 `invalid_authenticated_response`** means the Aggregator did not accept a
 - 100-node evidence is in-process, not Docker Desktop capacity.
 - Classic SAPI replay is operator-owned (`FileReplayGuard` in the lab).
 - Multipart Mesh payloads are not claimed on Apache/`php://input`.
-- Aggregator 0.1.0 README in the tagged source still says unpublished; treat Packagist 0.1.0 as the published technical preview.
+- Aggregator 0.1.0 is published on Packagist. GitHub `main` documentation may be ahead of the frozen 0.1.0 tag.
