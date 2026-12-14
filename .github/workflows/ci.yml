@@ -59,7 +59,50 @@ jobs:
         run: composer check-platform-reqs --no-interaction
 
       - name: PHP syntax
-        run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: |
+          set -euo pipefail
+          runtime_list="$(mktemp)"
+          stub_list="$(mktemp)"
+          all_list="$(mktemp)"
+          union_list="$(mktemp)"
+          find src -path 'src/stubs' -prune -o -name '*.php' -print | LC_ALL=C sort > "$runtime_list"
+          find src/stubs -name '*.php' -print | LC_ALL=C sort > "$stub_list"
+          find src -name '*.php' -print | LC_ALL=C sort > "$all_list"
+          if [ ! -s "$runtime_list" ] || [ ! -s "$stub_list" ]; then
+            echo "PHP syntax check did not find both runtime sources and static-analysis stubs." >&2
+            exit 1
+          fi
+          overlap="$(comm -12 "$runtime_list" "$stub_list")"
+          if [ -n "$overlap" ]; then
+            echo "A PHP file was classified as both runtime source and a static-analysis stub." >&2
+            printf '%s\n' "$overlap" >&2
+            exit 1
+          fi
+          cat "$runtime_list" "$stub_list" | LC_ALL=C sort > "$union_list"
+          if ! cmp -s "$union_list" "$all_list"; then
+            echo "PHP syntax coverage does not match every file under src." >&2
+            diff -u "$union_list" "$all_list" >&2 || true
+            exit 1
+          fi
+          bad_runtime="$(mktemp)"
+          bad_stub="$(mktemp)"
+          printf '%s\n' '<?php this is not valid php' > "$bad_runtime"
+          printf '%s\n' '<?php function {' > "$bad_stub"
+          if php -l "$bad_runtime" >/dev/null 2>&1; then
+            echo "Runtime syntax check accepted invalid PHP." >&2
+            exit 1
+          fi
+          if php -n -l "$bad_stub" >/dev/null 2>&1; then
+            echo "Stub syntax check accepted invalid PHP." >&2
+            exit 1
+          fi
+          rm -f "$bad_runtime" "$bad_stub"
+          while IFS= read -r file; do
+            php -l "$file"
+          done < "$runtime_list"
+          while IFS= read -r file; do
+            php -n -l "$file"
+          done < "$stub_list"
 
       - name: PHPUnit
         run: vendor/bin/phpunit --do-not-cache-result --colors=never
