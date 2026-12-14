@@ -39,7 +39,7 @@ Complete ecosystem require of aggregator 0.1.0 + library 5.22.5 + auth-gemvc 0.1
 |---|---|---|
 | `mesh-auth-gemvc` 0.1.0 | 8.2 and 8.5 | `composer validate --strict`, 29 PHPUnit tests, PHPStan level 9 |
 | `mesh-aggregator` 0.1.0 | 8.2 and 8.5 | GitHub Actions run `49187379116`: 41 tests, PHPStan level 9 |
-| `gemvc/library` 5.22.5 | — | No push PHPUnit workflow. `release-qualification.yml` (`workflow_dispatch`) would fail two **pre-existing** suite cases documented in [DEFERRED-IMPROVEMENTS.md](DEFERRED-IMPROVEMENTS.md) |
+| `gemvc/library` | 8.2 and 8.5 | Push workflow `ci.yml` runs PHPUnit. The earlier statement that Library had no push PHPUnit workflow is obsolete. The two suite cases named in that statement were corrected before 5.22.6. |
 
 ## Docker laboratory (`gemvc-mesh-lab`)
 

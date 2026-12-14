@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.22.6]
+
+### Fixed
+
+- Three startup-template call sites parenthesize `new` before `->` so PHP 8.2 can parse them. The constructed object and the method call are unchanged.
+
+### Changed
+
+- CI lints `src/stubs` with `php -n -l`. Stub files and `phpstan.neon` are unchanged.
+- The Phase 8a2 fixture maps `App\CLI\Commands\` to `app/CLI/commands/`.
+- The cross-package checker classifies three environment-dependent skips and still fails an unknown skip or a skipped required sibling test.
+
+### Qualified
+
+- Standalone CI on PHP 8.2 and PHP 8.5.
+- Linux cross-package qualification, including all 21 required sibling-dependent tests.
+- Direct production dependency floors. This is not a raw transitive `--prefer-lowest` result.
+- Release qualification on PHP 8.2, 8.3, 8.4, and 8.5: PHPUnit, PHPStan level 9, MySQL and PostgreSQL live smoke, APCu TTL and rate-limit policy, Compose configuration validation, live Compose startup, and Linux HTTP smokes for Apache, Nginx, FrankenPHP classic, FrankenPHP worker, and OpenSwoole.
+
+### Limits
+
+- Windows, the macOS Apache private-file probe, a production Docker image build, and distributed Mesh were not qualified. The live Compose smoke used a path-repository-compatible service rewrite. A classified skip is not a passed test. Mesh remains Technical Preview. This version does not release other packages.
+
 ## [5.22.5] - 2026-12-13
 
 ### Added

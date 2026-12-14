@@ -143,7 +143,7 @@ Adapters and hardening; **[openswoole.md](guides/openswoole.md)** for OpenSwoole
 When to open release notes vs changelog. **AI: skip unless version/migration task.**
 
 ### [releases/RELEASE_NOTES.md](releases/RELEASE_NOTES.md)
-Narrative notes (what/why/migration). Current tag **5.22.5**. Earlier highlights: **5.22.1** opt-in `connection-openswoole`, **5.21.0** `app/mockResponse/`, **5.20.0** `response-json`, **5.19.0** `connection-contracts ^2.0`, **5.18.0** REST-safe normalization / `HttpKernel`, **5.17.0** GraphQL / RS256, **5.16.0** family `ServiceCall`, **5.15.0** family trust HMAC, **5.14.0** FrankenPHP, **5.13.0** unified `ApiService`, **5.12.0** rate-limit drivers, **5.11.0 ViewTable**.
+Narrative notes (what/why/migration). Current version **5.22.6**. Previous tag **5.22.5**. Earlier highlights: **5.22.1** opt-in `connection-openswoole`, **5.21.0** `app/mockResponse/`, **5.20.0** `response-json`, **5.19.0** `connection-contracts ^2.0`, **5.18.0** REST-safe normalization / `HttpKernel`, **5.17.0** GraphQL / RS256, **5.16.0** family `ServiceCall`, **5.15.0** family trust HMAC, **5.14.0** FrankenPHP, **5.13.0** unified `ApiService`, **5.12.0** rate-limit drivers, **5.11.0 ViewTable**.
 
 ### [releases/CHANGELOG.md](releases/CHANGELOG.md)
 Keep-a-Changelog bullets for “is feature X in version Y?”
