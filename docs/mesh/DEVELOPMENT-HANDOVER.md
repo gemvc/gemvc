@@ -85,7 +85,7 @@ Recorded 2026-12-14. Re-run `git status` before new work.
 
 | Repo | Branch | Notes |
 |---|---|---|
-| `gemvc` (`gemvc/library`) | `main` equals `origin/main` `d70acfdf56df` | Documentation commits `5737e9f`, `094b60c`, and `d70acfd` are on `origin/main`. Re-checked 2026-12-14 with `git ls-remote`. Do not retag 5.22.5. |
+| `gemvc` (`gemvc/library`) | Handover checkpoint `d70acfdf56df` | That checkpoint records documentation commits `5737e9f`, `094b60c`, and `d70acfd`. Later commits on `main` are outside this handover snapshot. Do not retag 5.22.5. |
 | `mesh-aggregator` | `main` matches origin | Docs-only `eef0135` on main; tag `0.1.0` still `3810477` |
 | `gemvc-mesh-lab` | `main` (no origin tracking in this workspace) | Qualification commit `173d8c9`; leftover untracked `reports/discovery-*` and `reports/packagist-7.json` are not this handover |
 | Published mesh-* / library tags | Unchanged | Do not retag |

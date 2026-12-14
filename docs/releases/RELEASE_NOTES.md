@@ -1,6 +1,31 @@
 ![gemvc_let](https://github.com/user-attachments/assets/d79203d4-f90f-44e4-9f53-ecc0f233609e)
-**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.22.4...5.22.5
+**Full Changelog**: https://github.com/gemvc/gemvc/compare/5.22.5...5.22.6
 # GEMVC Framework - Release Notes
+
+## Version 5.22.6 - PHP 8.2 templates and qualification
+
+**Type**: Patch. Minimum PHP remains 8.2. Production Composer constraints are unchanged. No new framework feature.
+
+**Previous tag**: `5.22.5`
+
+### Highlights
+
+- Three startup-template call sites parenthesize `new` before `->` in `IndexController` and `Apm`, so those templates parse on PHP 8.2. The constructed object and the method call are unchanged.
+- CI lints `src/stubs` with `php -n -l`. Stub files and `phpstan.neon` are unchanged.
+- Standalone CI passed on PHP 8.2 and PHP 8.5.
+- Linux cross-package qualification passed. All 21 required sibling-dependent tests passed. The JUnit checker classifies three environment-dependent skips and fails an unknown skip or a skipped required sibling test.
+- The Phase 8a2 fixture maps `App\CLI\Commands\` to `app/CLI/commands/`.
+- Direct production dependency floors were verified. That run is not a raw transitive `--prefer-lowest` result.
+- Release qualification passed on PHP 8.2, 8.3, 8.4, and 8.5 for library and CLI Dev: PHPUnit, PHPStan level 9, MySQL and PostgreSQL live smoke, APCu TTL and rate-limit policy, Compose configuration validation, live Compose startup, and Linux HTTP smokes for Apache, Nginx, FrankenPHP classic, FrankenPHP worker, and OpenSwoole.
+
+### Limits
+
+- Windows was not qualified.
+- The macOS Apache private-file probe was not qualified. A Linux Apache HTTP smoke does not replace it.
+- The live Compose smoke used a path-repository-compatible service rewrite. A production Docker image build was not qualified.
+- A classified skip is not a passed test.
+- Distributed Mesh was not qualified. Mesh remains Technical Preview.
+- This patch does not release Mesh Contracts, CLI Base, or any other ecosystem package.
 
 ## Version 5.22.5 - Optional TOKEN_AUDIENCE
 

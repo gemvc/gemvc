@@ -22,7 +22,7 @@ These narrative files are large (~1–2k lines). They are **not** part of the AI
 4. Drop finished rows from [`.cursor/improvements/`](../../.cursor/improvements/) (maintainer backlog); document shipped work in guides
 5. Optionally draft `github-X.Y.Z.md` → paste into GitHub Release → **delete the file** after publish
 
-Current published framework version: **5.22.5**. That tag is the release. Edits in this working tree are not a release, and **5.22.6 is not published**. See [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md). Optional `TOKEN_AUDIENCE`. Live OpenSwoole was not run for 5.22.4. 5.22.5 did not add an OpenSwoole runtime claim.
+Library version: **5.22.6**. Previous published tag: **5.22.5**. See [CHANGELOG](CHANGELOG.md) and [RELEASE_NOTES](RELEASE_NOTES.md). Optional `TOKEN_AUDIENCE` remains the 5.22.5 behavior. Live OpenSwoole was not run for 5.22.4. 5.22.6 records a Linux OpenSwoole HTTP smoke and does not add a separate production-image claim.
 
 S5, on PHP 8.5.6 only, accepted a library run whose direct production packages were helper 1.1.0, http-client 1.2.0, connection-contracts 2.0.0, connection-pdo 2.0.0, apm-contracts 1.6.0, apm-tracekit 2.2.0, cli-base 1.0.1, response-contracts 1.0.0, response-json 1.0.0, firebase/php-jwt v7.0.0, and symfony/dotenv v6.4.0. The raw `--prefer-lowest` process failed while PHPUnit was 10.1.0 and hyperf/support was v3.1.0. The accepted run used PHPUnit 10.5.67 and hyperf/support v3.1.65, with those GEMVC packages left at the versions above, and reported 2,224 tests, 6,225 assertions, and 31 skips because `../cli-dev` was absent. v3.1.65 was not shown to be the earliest Hyperf fix. That run is not a claim that every transitive minimum passed, and it is not a PHP 8.2 result.
 
