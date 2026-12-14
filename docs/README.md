@@ -103,7 +103,7 @@ Use after the layer guides, or when onboarding / ops / tooling.
 Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals. GEMVC Mesh identity is a different document: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md).
 
 ### [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)
-Operational GEMVC Mesh (Packagist): contracts `0.4.0`, identity `0.1.2`, http `0.2.0`, registry `0.1.0`, sync `0.1.0`. Phase 5 complete. Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh. HMAC Fast Internal Trust is proposed and deferred. Aggregator is not started.
+Operational GEMVC Mesh (Packagist): contracts `0.4.1`, identity `0.1.3`, http `0.2.1`, registry `0.1.0`, sync `0.1.0`, optional JWT adapter `mesh-auth-gemvc` `0.1.0` (requires library `5.22.5`), optional Aggregator `mesh-aggregator` `0.1.0` ([mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)). Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh. HMAC Fast Internal Trust is proposed and deferred.
 
 ### [architecture.md](guides/architecture.md)
 Framework internals and request flow: `src/` tree; design principles; Apache vs OpenSwoole diagrams; Bootstrap, ApiService, Controller, Security, Request/Response, Table; URL mapping. *Where code lives* — not Table schemas or JWT deep-dives.
@@ -164,8 +164,10 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - `gemvc/cli-base` — `vendor/gemvc/cli-base/AI-Assistant.md`
 - `gemvc/cli-dev` (`--dev`) — `create:*`, `db:init|list|describe|drop|unique`, `admin:*`
 - `gemvc/dev-ui` (`--dev`) — Developer SPA, Assistant, and Monitoring UI surfaces
-- `gemvc/mesh-contracts` (`0.4.0`) — mesh payload, membership, and invocation contracts (independent of this library)
-- `gemvc/mesh-identity` (`0.1.2`) — RS256 enrollment and workload authentication for GEMVC Mesh
-- `gemvc/mesh-http` (`0.2.0`) — optional authenticated HTTP transport (independent of Registry)
+- `gemvc/mesh-contracts` (`0.4.1`) — mesh payload, membership, invocation, and user-delegation contracts (independent of this library)
+- `gemvc/mesh-identity` (`0.1.3`) — RS256 enrollment, workload authentication, Delegator Grants
+- `gemvc/mesh-http` (`0.2.1`) — optional authenticated HTTP plus Profile D (independent of Registry)
 - `gemvc/mesh-registry` (`0.1.0`) — optional local Registry
 - `gemvc/mesh-sync` (`0.1.0`) — optional Direct Broadcast+ACK Registry synchronization
+- `gemvc/mesh-auth-gemvc` (`0.1.0`) — optional GEMVC JWT `UserAuthenticator`
+- `gemvc/mesh-aggregator` (`0.1.0`) — optional default-deny HTTP ingress gateway (technical preview)
