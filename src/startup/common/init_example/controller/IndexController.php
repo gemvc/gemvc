@@ -28,7 +28,7 @@ class IndexController extends Controller
         if (!ProjectHelper::isDevEnvironment() || !class_exists(DeveloperController::class)) {
             return Response::success('server running', 1, 'server running');
         }
-        return new DeveloperController($this->request)->devInfo();
+        return (new DeveloperController($this->request))->devInfo();
     }
 
     /**
@@ -65,7 +65,7 @@ class IndexController extends Controller
      */
     public function logo(): JsonResponse
     {
-        return new DeveloperController($this->request)->logo();
+        return (new DeveloperController($this->request))->logo();
     }
 
     /**
