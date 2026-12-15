@@ -31,7 +31,8 @@
 - docs/guides/security.md: JWT (HS256 + RS256 mint/verify), schema, rate limit, family trust HMAC
 - docs/guides/http-client.md: Outbound `gemvc/http-client` + family `ServiceCall` (`GEMVC_SERVICES_JSON`)
 - docs/guides/installation-recovery.md: Partial `gemvc init` recovery
-- docs/mesh/ARCHITECTURE.md: GEMVC Mesh HTTP foundation completed, published, validated (technical preview); not family HMAC
+- docs/mesh/DEVELOPING.md: How developers and AI assistants install and use GEMVC Mesh (technical preview)
+- docs/mesh/ARCHITECTURE.md: Phase 0–6 Mesh record; version table there stops before mesh-http 0.2.2 and mesh-docs 0.2.0
 - docs/mesh/ROADMAP.md: Phases 0–6 complete; 7 RabbitMQ, 8 Kafka, 9 docs federation not started
 - docs/mesh/PROJECT-STATUS.md: Qualification evidence vs estimates
 - docs/mesh/DEVELOPMENT-HANDOVER.md: Resume remaining phases

@@ -100,10 +100,10 @@ Covers: what `Table` / `ViewTable` abstract; skeleton; types/PKs; CRUD; soft del
 Use after the layer guides, or when onboarding / ops / tooling.
 
 ### [ARCHITECTURE.md](ARCHITECTURE.md)
-Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals. GEMVC Mesh identity is a different document: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md).
+Philosophical *why* (constraints, microservice assumptions). Not request-flow how-to — use [architecture.md](guides/architecture.md) for `src/` internals. GEMVC Mesh is a different product: [mesh/DEVELOPING.md](mesh/DEVELOPING.md).
 
-### [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md)
-Operational GEMVC Mesh. HTTP foundation **COMPLETED — PUBLISHED AND VALIDATED** (technical preview). Index: [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md). Roadmap: [mesh/ROADMAP.md](mesh/ROADMAP.md). Status: [mesh/PROJECT-STATUS.md](mesh/PROJECT-STATUS.md). Handover: [mesh/DEVELOPMENT-HANDOVER.md](mesh/DEVELOPMENT-HANDOVER.md). Deferred: [mesh/DEFERRED-IMPROVEMENTS.md](mesh/DEFERRED-IMPROVEMENTS.md). Library `ServiceCall` / `InternalTrust` is family HMAC, not this mesh.
+### [mesh/DEVELOPING.md](mesh/DEVELOPING.md)
+How to develop with GEMVC Mesh: which package to install, how a workload call differs from family HMAC, and how one service publishes and another catalogs OpenAPI JSON. Technical preview. Start here. Phase 0–6 history remains in [mesh/ARCHITECTURE.md](mesh/ARCHITECTURE.md).
 
 ### [architecture.md](guides/architecture.md)
 Framework internals and request flow: `src/` tree; design principles; Apache vs OpenSwoole diagrams; Bootstrap, ApiService, Controller, Security, Request/Response, Table; URL mapping. *Where code lives* — not Table schemas or JWT deep-dives.
@@ -164,11 +164,13 @@ GitHub Release paste files (`releases/github-X.Y.Z.md`) are **ephemeral** — no
 - `gemvc/cli-base` — `vendor/gemvc/cli-base/AI-Assistant.md`
 - `gemvc/cli-dev` (`--dev`) — `create:*`, `db:init|list|describe|drop|unique`, `admin:*`
 - `gemvc/dev-ui` (`--dev`) — Developer SPA, Assistant, and Monitoring UI surfaces
-- `gemvc/mesh-contracts` (`0.4.1`) — mesh payload, membership, invocation, and user-delegation contracts (independent of this library)
+- `gemvc/mesh-contracts` (`0.4.2`) — mesh payload, membership, invocation, delegation, and documentation descriptor (independent of this library)
 - `gemvc/mesh-identity` (`0.1.3`) — RS256 enrollment, workload authentication, Delegator Grants
-- `gemvc/mesh-http` (`0.2.1`) — optional authenticated HTTP plus Profile D (independent of Registry)
+- `gemvc/mesh-http` (`0.2.2`) — optional authenticated HTTP plus Profile D (independent of Registry)
+- `gemvc/mesh-docs` (`0.2.0`) — optional direct retrieval and catalog of service-owned OpenAPI JSON
+- `gemvc/documentation` (`1.3.0`) — OpenAPI JSON for an explicit endpoint list; no Mesh dependency
 - `gemvc/mesh-registry` (`0.1.0`) — optional local Registry
 - `gemvc/mesh-sync` (`0.1.0`) — optional Direct Broadcast+ACK Registry synchronization
 - `gemvc/mesh-auth-gemvc` (`0.1.0`) — optional GEMVC JWT `UserAuthenticator`
 - `gemvc/mesh-aggregator` (`0.1.0`) — optional default-deny HTTP ingress gateway (technical preview)
-- Mesh remaining work: [mesh/ROADMAP.md](mesh/ROADMAP.md) · [mesh/DEVELOPMENT-HANDOVER.md](mesh/DEVELOPMENT-HANDOVER.md)
+- How to use Mesh: [mesh/DEVELOPING.md](mesh/DEVELOPING.md)

@@ -244,7 +244,7 @@ Do not confuse with inbound `Gemvc\Http\Request` (library). Client = outbound.
 | OpenSwoole pooled DB | `gemvc/connection-openswoole` |
 | DB interfaces only | `gemvc/connection-contracts` |
 | Call external / sibling HTTP APIs | `gemvc/http-client` (+ library `ServiceCall` for family HMAC) |
-| GEMVC Mesh (optional, not required by library) | HTTP foundation completed/published/validated (technical preview): contracts `0.4.1`, identity `0.1.3`, http `0.2.1`, registry `0.1.0`, sync `0.1.0`, JWT adapter `mesh-auth-gemvc` `0.1.0` (library `5.22.5`), Aggregator `mesh-aggregator` `0.1.0` — [mesh/ARCHITECTURE.md](../mesh/ARCHITECTURE.md) · [mesh/ROADMAP.md](../mesh/ROADMAP.md) |
+| GEMVC Mesh (optional, not required by library) | Technical preview. Current published line includes contracts `0.4.2`, identity `0.1.3`, http `0.2.2`, docs `0.2.0`, documentation `1.3.0`, registry `0.1.0`, sync `0.1.0`, `mesh-auth-gemvc` `0.1.0`, aggregator `0.1.0`. How to use it: [mesh/DEVELOPING.md](../mesh/DEVELOPING.md) |
 | Distributed tracing | `gemvc/apm-contracts` + `gemvc/apm-tracekit` |
 | Project init / migrate | `gemvc/library` CLI |
 | Codegen / db:list / admin | `gemvc/cli-dev` (`--dev`) |

@@ -1,5 +1,7 @@
 # GEMVC Mesh — development handover
 
+> Current guide: [DEVELOPING.md](DEVELOPING.md). mesh-docs 0.2.0, mesh-http 0.2.2, mesh-contracts 0.4.2, and gemvc/documentation 1.3.0 are published. The resume note below is the Phase 0–6 record. Phases 7 and 8 are still not started.
+
 ## RESUME DEVELOPMENT HERE
 
 The HTTP Mesh foundation is complete. Do not reopen completed implementation phases.

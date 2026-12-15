@@ -16,7 +16,7 @@
 | **Ecosystem packages (`gemvc/*`)** | [../guides/ecosystem.md](../guides/ecosystem.md) |
 | **`gemvc/helper`** (`TypeChecker`, `CryptHelper`, …) | [../guides/helper.md](../guides/helper.md) |
 | **`gemvc/http-client`** & **`ServiceCall`** (family HMAC) | [../guides/http-client.md](../guides/http-client.md) |
-| **GEMVC Mesh** (HTTP foundation complete; remaining phases) | [../mesh/ARCHITECTURE.md](../mesh/ARCHITECTURE.md) · [../mesh/DEVELOPMENT-HANDOVER.md](../mesh/DEVELOPMENT-HANDOVER.md) |
+| **GEMVC Mesh** (how to install, call, publish, and catalog) | [../mesh/DEVELOPING.md](../mesh/DEVELOPING.md) |
 | **API layer** (schema, auth, list allowlists, rate limit) | [../guides/api.md](../guides/api.md) |
 | **GraphQL** (`POST /api/Graphql/query`) | [../guides/graphql.md](../guides/graphql.md) |
 | **Controller** (`createModel`, `createList`) | [../guides/controller.md](../guides/controller.md) |
